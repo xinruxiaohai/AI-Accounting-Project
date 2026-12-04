@@ -40,6 +40,10 @@ const LS_PAGE_SIZE = "ai-accounting-page-size";
 const LS_ACCOUNT_COLLAPSE = "ai-accounting-account-collapse";
 // auth-v012.js 里存用户 JSON 的键（那边在 IIFE 里取不到，这里照抄一份）
 const LS_AUTH_USER = "ai_accounting_user";
+/* v0.16.3（B3-04）：记一笔弹窗的「常用金额 / 最近分类」。
+ * 纯前端使用偏好，不参与任何账务计算，读写失败一律静默降级（见 readPreferenceList）。 */
+const LS_COMMON_AMOUNTS = "zhz_common_amounts";
+const LS_RECENT_CATEGORIES = "zhz_recent_categories";
 const PAGE_SIZE_OPTIONS = [20, 50, 100, 0];
 const INFINITE_STEP = 20;
 const DEFAULT_BUDGET = 3000;
@@ -1131,6 +1135,8 @@ function applyTypeUi() {
   // v0.13：支出/收入切换后网格跟着刷新（转账/借贷整块隐藏）
   hideCategoryFlyout();
   renderCategoryGrid();
+  // v0.16.3（B3-04）：最近分类按收支类型隔离，类型一变就要重画（转账/借贷直接隐藏）
+  renderRecentCategories();
 }
 
 /* ==================== 分类 ==================== */
@@ -5843,6 +5849,9 @@ function resetRecordForm() {
   state.recordOnlyCategories = [];
   // 上一次保存如果还卡在「保存中…」，先还原按钮，再复位文案
   setButtonBusy($("save-btn"), false);
+  // v0.16.3（B3-04）：连续记账每次打开弹窗都复位成关闭 —— 这就是「默认关闭」的唯一保证点，
+  // 不写 localStorage，避免用户上次开着、这次没注意又把窗口留住了
+  resetContinuousMode();
   clearFormErrors($("record-modal"));
   $("record-modal-title").textContent = "记一笔";
   $("save-btn").textContent = "保存";
@@ -5931,6 +5940,11 @@ function fillRecordForm(record) {
 function openRecordModal(options) {
   resetRecordForm();
 
+  // v0.16.3（B3-04）：每次打开都按 localStorage 重画快捷区（金额可能刚新增过）。
+  // 必须在 resetRecordForm() 之后：resetRecordForm → setType → applyTypeUi 会先画一遍分类区。
+  renderAmountShortcuts();
+  renderRecentCategories();
+
   const record = options && options.record ? options.record : null;
   if (record) {
     state.editingId = record.id;
@@ -5963,6 +5977,341 @@ function closeRecordModal() {
   state.recordOnlyCategories = [];
   if (recordModal) {
     recordModal.hide();
+  }
+}
+
+/* ==================== v0.16.3（B3-04）：常用金额 / 最近分类 / 连续记账 ====================
+ *
+ * 设计边界（重要）：
+ *   本区块只做「填值 / 清值 / 记忆 / 开关」四件事，**不碰任何账务逻辑**。
+ *   - 金额：只往 #amount 里写数字文本，解析、公式求值、>0 校验仍由原来的
+ *     amountFromInput() / collectRecordValues() 负责，一条都没绕开。
+ *   - 分类：只用 selectTopCategory() 走原来那套（写隐藏 select → 重建二级 →
+ *     同步网格高亮），快捷区只做「一级分类」这一档。
+ *   - 连续记账：只决定保存成功后要不要 closeRecordModal()，
+ *     写库 / 余额联动 / 缓存清理 / refresh() 的调用序列一行未改。
+ *
+ * 持久化一律走 localStorage，读写失败（隐私模式、配额满、被改成脏数据）
+ * 全部静默降级为空列表 —— 记忆功能坏掉不该拦住用户记账。
+ */
+
+// 固定提供的常用金额（元）。用户实际用过的金额会排在它们后面，见 renderAmountShortcuts()
+const COMMON_AMOUNT_PRESETS = [10, 20, 50, 100];
+// 记忆条数上限：常用金额最多 6 个、最近分类最多 5 个，防止 localStorage 越攒越长
+const COMMON_AMOUNT_MAX = 6;
+const RECENT_CATEGORY_MAX = 5;
+
+/** 读一个「数组」型偏好；不存在 / 存坏 / 非数组 一律当空数组 */
+function readPreferenceList(key) {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+/** 写一个「数组」型偏好；写不进去只影响「记住」，不影响本次记账 */
+function writePreferenceList(key, list) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch (error) {
+    // 隐私模式 / 配额满：静默跳过
+  }
+}
+
+/** 分位比较：0.1 + 0.2 那类浮点尾巴不该被当成「两个不同的金额」 */
+function sameAmount(a, b) {
+  return Math.abs(Number(a) - Number(b)) < 0.005;
+}
+
+/** 快捷标签文案：整数不带 .00，「¥10」比「¥10.00」好扫，也和预设值写法一致 */
+function amountChipText(value) {
+  return money(value).replace(/\.00$/, "");
+}
+
+/* ---------- 常用金额 ---------- */
+
+/** localStorage 里记过的金额（正数才有意义），按最近使用排序 */
+function commonAmounts() {
+  return readPreferenceList(LS_COMMON_AMOUNTS)
+    .map(function (item) {
+      return cents(item);
+    })
+    .filter(function (value) {
+      return Number.isFinite(value) && value > 0;
+    });
+}
+
+/** 保存成功后记一笔：去重 → 置顶 → 截断到 6 个 */
+function rememberCommonAmount(amount) {
+  const value = cents(amount);
+  if (!Number.isFinite(value) || value <= 0) {
+    return;
+  }
+  const kept = commonAmounts().filter(function (item) {
+    return !sameAmount(item, value);
+  });
+  kept.unshift(value);
+  writePreferenceList(LS_COMMON_AMOUNTS, kept.slice(0, COMMON_AMOUNT_MAX));
+}
+
+/** 渲染常用金额快捷行：固定预设在前，记忆金额在后（已存在的不重复出现） */
+function renderAmountShortcuts() {
+  const box = $("amount-shortcuts");
+  if (!box) {
+    return;
+  }
+  const presets = COMMON_AMOUNT_PRESETS.slice();
+  const memory = commonAmounts().filter(function (value) {
+    return !presets.some(function (preset) {
+      return sameAmount(preset, value);
+    });
+  });
+  const chips = presets
+    .map(function (value) {
+      return { value: value, recent: false };
+    })
+    .concat(
+      memory.map(function (value) {
+        return { value: value, recent: true };
+      })
+    );
+  // 整行连同外层 col 一起收起：空的 col 还会占掉 .row.g-3 的 1rem 行间距
+  const col = $("amount-shortcut-col");
+  if (col) {
+    col.classList.toggle("d-none", !chips.length);
+  }
+  if (!chips.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = chips
+    .map(function (chip) {
+      return (
+        '<button type="button" class="amount-chip' +
+        (chip.recent ? " is-recent" : "") +
+        '" data-amount="' +
+        escapeHtml(String(chip.value)) +
+        '" title="' +
+        (chip.recent ? "最近用过：" : "常用金额：") +
+        escapeHtml(money(chip.value)) +
+        '">' +
+        escapeHtml(amountChipText(chip.value)) +
+        "</button>"
+      );
+    })
+    .join("");
+}
+
+/**
+ * 点常用金额：把值写进 #amount，然后交给原有逻辑收尾。
+ * 先派发 input 事件，让绑在 .form-control 上的「清红框」监听照常工作，
+ * 再显式调 updateAmountHint()（它是公式提示的唯一出口）。
+ */
+function applyAmountShortcut(value) {
+  const input = $("amount");
+  if (!input) {
+    return;
+  }
+  input.value = String(cents(value));
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  clearFieldError(input);
+  updateAmountHint();
+  input.focus();
+  // 光标落到末尾，方便用户直接改末位数字
+  try {
+    input.setSelectionRange(input.value.length, input.value.length);
+  } catch (error) {
+    // 部分输入法 / 只读态下不支持选区，忽略
+  }
+}
+
+/* ---------- 最近分类 ---------- */
+
+/** localStorage 里记过的分类（只留 id / name / type 三个字段） */
+function recentCategories() {
+  return readPreferenceList(LS_RECENT_CATEGORIES)
+    .filter(function (item) {
+      return item && Number(item.id) > 0;
+    })
+    .map(function (item) {
+      return {
+        id: Number(item.id),
+        name: String(item.name || ""),
+        type: item.type === "income" ? "income" : "expense",
+      };
+    });
+}
+
+/**
+ * 保存成功后记一笔分类。二级分类统一记到它的一级父级上：
+ * 快捷区只做「选一级」这一档，避免用户以为能一键选到二级。
+ */
+function rememberRecentCategory(categoryId) {
+  const found = findCategory(categoryId);
+  if (!found) {
+    return;
+  }
+  const top = found.parent ? found.parent : found.node;
+  const id = Number(top.id);
+  const name = String(top.name || "").trim();
+  if (!id || !name) {
+    return;
+  }
+  const kept = recentCategories().filter(function (item) {
+    return item.id !== id;
+  });
+  kept.unshift({ id: id, name: name, type: (top.type || "expense") === "income" ? "income" : "expense" });
+  writePreferenceList(LS_RECENT_CATEGORIES, kept.slice(0, RECENT_CATEGORY_MAX));
+}
+
+/**
+ * 渲染「最近：」快捷区。
+ * 只显示**当前收支类型下仍然存在**的分类：分类被停用 / 删除 / 收支类型对不上时
+ * 直接不显示，绝不给用户一个点了选不中的按钮。
+ */
+function renderRecentCategories() {
+  const wrap = $("recent-cats-wrap");
+  const list = $("recent-cats-list");
+  if (!wrap || !list) {
+    return;
+  }
+  // 转账 / 借贷没有分类概念，整块跟着 #category-col 一起隐藏
+  if (isTransferType() || isDebtType()) {
+    wrap.classList.add("d-none");
+    list.innerHTML = "";
+    return;
+  }
+  const wantType = currentType() === "income" ? "income" : "expense";
+  const usable = [];
+  recentCategories().forEach(function (item) {
+    const found = findCategory(item.id);
+    if (!found) {
+      return;
+    }
+    const top = found.parent ? found.parent : found.node;
+    if (top.is_disabled || (top.type || "expense") !== wantType) {
+      return;
+    }
+    if (
+      usable.some(function (seen) {
+        return seen.id === Number(top.id);
+      })
+    ) {
+      return;
+    }
+    usable.push({ id: Number(top.id), name: String(top.name || "") });
+  });
+  if (!usable.length) {
+    wrap.classList.add("d-none");
+    list.innerHTML = "";
+    return;
+  }
+  list.innerHTML = usable
+    .map(function (item) {
+      return (
+        '<button type="button" class="recent-cat-chip" data-cat-top="' +
+        item.id +
+        '" title="选中分类：' +
+        escapeHtml(item.name) +
+        '">' +
+        escapeHtml(item.name) +
+        "</button>"
+      );
+    })
+    .join("");
+  wrap.classList.remove("d-none");
+}
+
+/** 点最近分类：复用 selectTopCategory，选完把二级浮层收起来（快捷区不该让它再弹） */
+function applyRecentCategory(topId) {
+  const found = findCategory(topId);
+  if (!found) {
+    return;
+  }
+  const top = found.parent ? found.parent : found.node;
+  selectTopCategory(Number(top.id), null);
+  hideCategoryFlyout();
+}
+
+/* ---------- 连续记账 ---------- */
+
+/** 连续记账是否开启（默认关闭；每次打开弹窗由 resetRecordForm 复位成关闭） */
+function isContinuousModeOn() {
+  const input = $("continuous-mode");
+  return Boolean(input && input.checked);
+}
+
+/** 复位成关闭状态 —— 「默认关闭」的唯一保证点 */
+function resetContinuousMode() {
+  const input = $("continuous-mode");
+  if (input) {
+    input.checked = false;
+  }
+}
+
+/**
+ * 连续记账的「清场」：只清金额（含公式提示），分类 / 账户 / 时间 / 手续费原样保留，
+ * 光标回到 #amount 让用户直接敲下一笔。
+ * 备注按需求规格「只清空金额」保留原值 —— 若产品希望连备注一起清，
+ * 在这里加一行 $("note").value = "" 即可。
+ */
+function prepareNextContinuousRecord() {
+  const amount = $("amount");
+  if (!amount) {
+    return;
+  }
+  amount.value = "";
+  const hint = $("amount-hint");
+  if (hint) {
+    hint.textContent = "";
+    hint.classList.remove("is-error");
+  }
+  // 上一笔如果留下红框（例如中途校验失败过），这里一并清掉
+  clearFormErrors($("record-modal"));
+  amount.focus();
+}
+
+/** 绑定快捷区事件 —— 只绑一次，innerHTML 重绘不影响（事件挂在容器上） */
+function bindRecordShortcuts() {
+  const amountBox = $("amount-shortcuts");
+  if (amountBox && amountBox.dataset.bound !== "1") {
+    amountBox.dataset.bound = "1";
+    amountBox.addEventListener("click", function (event) {
+      const chip = event.target.closest(".amount-chip");
+      if (!chip) {
+        return;
+      }
+      const value = Number(chip.getAttribute("data-amount"));
+      if (Number.isFinite(value) && value > 0) {
+        applyAmountShortcut(value);
+      }
+    });
+  }
+
+  const catBox = $("recent-cats-list");
+  if (catBox && catBox.dataset.bound !== "1") {
+    catBox.dataset.bound = "1";
+    catBox.addEventListener("click", function (event) {
+      const chip = event.target.closest("[data-cat-top]");
+      if (!chip) {
+        return;
+      }
+      applyRecentCategory(Number(chip.getAttribute("data-cat-top")));
+    });
+  }
+
+  // 开关本身不是提交按钮：焦点停在它上面按回车，别被弹窗级的 Enter=保存 抢走
+  const toggle = $("continuous-mode");
+  if (toggle && toggle.dataset.bound !== "1") {
+    toggle.dataset.bound = "1";
+    toggle.addEventListener("keydown", function (event) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    });
   }
 }
 
@@ -6004,6 +6353,9 @@ async function saveRecord() {
   }
 
   // 3) 按钮内嵌 Spinner，不 disabled，避免按钮突然发灰
+  // v0.16.3（B3-04）：连续记账只对「新增」生效 —— 编辑态保存完必须关窗回到账单，
+  // 否则同一个 editingId 会被反复提交成「改同一条」。
+  const continuousNext = !state.editingId && isContinuousModeOn();
   const button = $("save-btn");
   setButtonBusy(button, true, "保存中…");
   try {
@@ -6040,18 +6392,33 @@ async function saveRecord() {
       // v0.14.0-TST：手动记账与 AI 气泡彻底解绑。
       // 气泡里那个「哪里不对直接说，比如：改成微信」的输入框只属于「AI 快记」；
       // 手动填表成功后只给一条普通 Toast，避免用户以为还得再跟 AI 对话一轮。
-      toast("记账成功", "success");
+      toast(continuousNext ? "已记一笔，可以接着记下一笔" : "记账成功", "success");
       // 新账目按时间倒序排在第一页，回到首页才看得见
       resetPaging();
       void created;
     }
-    closeRecordModal();
+    // v0.16.3（B3-04）：先记住这笔的金额与分类，喂给下一次的快捷区。
+    // 纯前端偏好（localStorage），不写库、不参与账务计算，读写失败静默跳过。
+    rememberCommonAmount(values.amount);
+    if (values.category_id) {
+      rememberRecentCategory(values.category_id);
+    }
+    // 连续记账开启时：不关窗，弹窗原地等下一笔；关闭时保持历史版本「保存即关窗」
+    if (!continuousNext) {
+      closeRecordModal();
+    }
     await refresh();
     // v0.14.0-TST：强制重渲染「近 7 天账单」。
     // refresh() → renderDashboard() 里已经渲染过一次，这里再显式补一次并清空搜索词：
     // 搜索框里有残留关键词时近 7 天会按关键词过滤，新记的账看起来像「没刷新」。
     clearSearchForNewRecord();
     refreshRecentPanel();
+    if (continuousNext) {
+      // 写库 / 余额联动 / 缓存清理 / refresh() 都已按原样走完，这里只做「清场 + 重画快捷区」
+      prepareNextContinuousRecord();
+      renderAmountShortcuts();
+      renderRecentCategories();
+    }
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -8993,6 +9360,8 @@ function bindEvents() {
 
   // 保存
   $("save-btn").addEventListener("click", saveRecord);
+  // v0.16.3（B3-04）：常用金额 / 最近分类 / 连续记账开关的事件（只绑一次）
+  bindRecordShortcuts();
 
   // 弹窗内 Enter = 提交；Esc 关闭交给 Bootstrap 的 data-bs-keyboard
   $("record-form").addEventListener("submit", function (event) {
