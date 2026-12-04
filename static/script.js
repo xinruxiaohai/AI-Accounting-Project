@@ -12119,6 +12119,7 @@ function buildBillsTree() {
 
 function renderBillsTable() {
   const tbody = $("bills-tbody");
+  const cardFeed = $("bills-card-feed");
   if (!tbody) {
     return;
   }
@@ -12126,10 +12127,15 @@ function renderBillsTable() {
   renderBillsSummary(list);
   if (!list.length) {
     tbody.innerHTML = '<tr class="bills-empty-row"><td colspan="9">没有符合条件的账单</td></tr>';
+    if (cardFeed) {
+      cardFeed.innerHTML = '<p class="feed-empty">没有符合条件的账单</p>';
+    }
     return;
   }
   const snapshots = balanceSnapshots(state.allRecords || []);
   let html = "";
+  // v0.16：移动端卡片流与表格同源同遍历，一次循环出两份 DOM，避免二次请求与口径漂移
+  let cards = "";
   let currentMonth = "";
   list.forEach(function (record) {
     const key = dateKeyOf(record);
@@ -12162,6 +12168,27 @@ function renderBillsTable() {
         " · 支 " +
         money(summary.expense) +
         "</span></td></tr>";
+      // 卡片流：同一份月折叠状态（同一个 localStorage key），展开/收起两端口径一致
+      cards +=
+        '<div class="bills-card-month' +
+        (collapsed ? " is-collapsed" : "") +
+        '" data-bills-month-toggle="' +
+        monthKey +
+        '" role="button" tabindex="0" aria-expanded="' +
+        (collapsed ? "false" : "true") +
+        '">' +
+        '<span class="bills-card-month-label">' +
+        monthKey.slice(0, 4) +
+        "年" +
+        Number(monthKey.slice(5, 7)) +
+        "月</span>" +
+        '<span class="bills-month-sub">' +
+        monthRecords.length +
+        " 笔 · 收 " +
+        money(summary.income) +
+        " · 支 " +
+        money(summary.expense) +
+        "</span></div>";
       if (collapsed) {
         return;
       }
@@ -12172,6 +12199,44 @@ function renderBillsTable() {
     const balance = snapshots[record.id];
     const batchOn = state.batchMode === "records";
     const batchSelected = batchOn && state.batchRecordIds.indexOf(Number(record.id)) >= 0;
+    // 卡片副标题：日 + 时间 · 账户 · 备注（空项自动省略，长文本 CSS 省略号收口）
+    const cardMetaParts = [key.slice(5) + " " + timeOf(record)];
+    if (record.account) {
+      cardMetaParts.push(escapeHtml(record.account));
+    }
+    if (record.note) {
+      cardMetaParts.push(escapeHtml(record.note));
+    }
+    cards +=
+      '<div class="feed-row bills-card' +
+      (batchOn ? " is-batch" : "") +
+      (batchSelected ? " is-batch-selected" : "") +
+      '" role="listitem" tabindex="0" data-record-id="' +
+      record.id +
+      '">' +
+      (batchOn
+        ? '<span class="bills-card-check"><input type="checkbox" class="batch-check" data-batch-record="' +
+          record.id +
+          '"' +
+          (batchSelected ? " checked" : "") +
+          ' tabindex="-1" aria-label="选择账单"></span>'
+        : "") +
+      '<span class="feed-badge">' +
+      entityIconHtml("category", record.type === "transfer" ? "转账" : record.category, 34) +
+      "</span>" +
+      '<span class="feed-main">' +
+      '<span class="feed-cat">' +
+      categoryLabel(record) +
+      "</span>" +
+      '<span class="feed-note">' +
+      cardMetaParts.join(" · ") +
+      "</span></span>" +
+      '<span class="feed-right">' +
+      '<span class="feed-amount">' +
+      billsAmountHtml(record) +
+      "</span>" +
+      (balance === undefined ? "" : '<span class="feed-balance">余额 ' + money(balance) + "</span>") +
+      "</span></div>";
     html +=
       '<tr data-record-id="' +
       record.id +
@@ -12217,6 +12282,9 @@ function renderBillsTable() {
       "</td></tr>";
   });
   tbody.innerHTML = html;
+  if (cardFeed) {
+    cardFeed.innerHTML = cards;
+  }
 }
 
 function renderBillsPage() {
@@ -13836,6 +13904,57 @@ function bindV010Events() {
       if (row) {
         openRecordDetail(Number(row.getAttribute("data-record-id")));
       }
+    });
+  }
+
+  // v0.16：移动端账单卡片流——月折叠 / 点卡片开详情 / 批量态点卡片=勾选
+  // 与表格共用 LS_BILLS_MONTH、state.batchRecordIds 与 openRecordDetail，不新增状态
+  const cardFeed = $("bills-card-feed");
+  if (cardFeed) {
+    cardFeed.addEventListener("click", function (event) {
+      const target = event.target;
+      if (!target.closest) {
+        return;
+      }
+      const monthHead = target.closest("[data-bills-month-toggle]");
+      if (monthHead) {
+        toggleCollapseState(LS_BILLS_MONTH, monthHead.getAttribute("data-bills-month-toggle"));
+        renderBillsTable();
+        return;
+      }
+      const card = target.closest(".bills-card[data-record-id]");
+      if (!card) {
+        return;
+      }
+      const rawId = card.getAttribute("data-record-id");
+      if (state.batchMode === "records") {
+        event.preventDefault();
+        if (event.ctrlKey || event.metaKey) {
+          toggleBatchRecord(rawId);
+        } else {
+          state.batchRecordIds = [Number(rawId)];
+          updateBatchBar();
+        }
+        renderBillsTable();
+        return;
+      }
+      openRecordDetail(Number(rawId));
+    });
+    // 键盘可达：Enter / Space 等价于点击（卡片是 div，不是原生 button）
+    cardFeed.addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" && event.key !== " ") {
+        return;
+      }
+      const target = event.target;
+      if (!target.closest) {
+        return;
+      }
+      const hit = target.closest(".bills-card[data-record-id], [data-bills-month-toggle]");
+      if (!hit) {
+        return;
+      }
+      event.preventDefault();
+      hit.click();
     });
   }
 
