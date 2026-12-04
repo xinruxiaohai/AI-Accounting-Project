@@ -542,6 +542,19 @@ function toast(message, type, options) {
   TOAST_TIMERS.add(hideTimer);
 }
 
+/**
+ * 本地校验失败专用：只显示校验原因，绝不拼接「网络开小差了」这类随机文案。
+ * v0.14.1-FIX-P3：本地输入校验（本金必须大于 0、请选择账户…）和网络故障是两回事，
+ * 旧实现走 toast(msg, "error") 被追加上网络话术，用户会误以为是自己网络有问题。
+ * 真·网络/服务端错误（catch 里的 error.message）继续走 toast()，保留随机押韵的调性。
+ * @param {string} message 校验原因（必须具体，能直接告诉用户改哪个字段）
+ * @param {object} [options] 传 { duration: ms } 可覆盖默认时长
+ */
+function toastValidation(message, options) {
+  const opts = Object.assign({ exclusive: true }, options || {});
+  toast(message, "error", opts);
+}
+
 /* ==================== 表单防呆：字段错误提示 ==================== */
 
 /** 必填标记，和 style.css 的 .req 配套 */
@@ -622,7 +635,7 @@ function reportIssues(scope, issues) {
 
   const first = issues[0];
   const extra = issues.length > 1 ? "（另有 " + (issues.length - 1) + " 项待完善）" : "";
-  toast(first.message + extra, "error");
+  toastValidation(first.message + extra);
   if (first.field && typeof first.field.focus === "function") {
     first.field.focus();
   }
@@ -2482,11 +2495,11 @@ async function saveAccountEdit(form) {
   const balance = Number((balanceInput && balanceInput.value) || 0);
   const nextType = String((typeInput && typeInput.value) || "normal");
   if (!newName) {
-    toast("账户名不能为空", "error");
+    toastValidation("账户名不能为空");
     return;
   }
   if (!isFinite(balance)) {
-    toast("余额必须是数字", "error");
+    toastValidation("余额必须是数字");
     return;
   }
   const current = findAccount(name);
@@ -2626,7 +2639,7 @@ async function openBalanceAdjustModal(accountName) {
     return item.name === accountName;
   })[0];
   if (!account) {
-    toast("账户不存在，请刷新后重试", "error");
+    toastValidation("账户不存在，请刷新后重试");
     return;
   }
   balanceAdjustTarget = account.name;
@@ -2659,7 +2672,7 @@ async function submitBalanceAdjust() {
   const input = $("balance-adjust-input");
   const raw = String((input && input.value) || "").trim();
   if (!raw) {
-    toast("请输入调整后余额", "error");
+    toastValidation("请输入调整后余额");
     if (input) {
       input.focus();
     }
@@ -2667,14 +2680,14 @@ async function submitBalanceAdjust() {
   }
   const value = Number(raw);
   if (!Number.isFinite(value)) {
-    toast("金额格式不对", "error");
+    toastValidation("金额格式不对");
     if (input) {
       input.focus();
     }
     return;
   }
   if (!balanceAdjustTarget) {
-    toast("没有选中账户", "error");
+    toastValidation("没有选中账户");
     return;
   }
 
@@ -5419,7 +5432,7 @@ function askConfirm(key, message) {
     return true;
   }
   pendingConfirmKey = key;
-  toast(message + "，3 秒内再点一次确认", "error");
+  toastValidation(message + "，3 秒内再点一次确认");
   window.setTimeout(function () {
     if (pendingConfirmKey === key) {
       pendingConfirmKey = "";
@@ -5620,7 +5633,7 @@ async function saveContact() {
   const name = $("contact-name").value.trim();
   if (!name) {
     $("contact-name").classList.add("is-invalid");
-    toast("联系人姓名不能为空", "error");
+    toastValidation("联系人姓名不能为空");
     return;
   }
   const payload = {
@@ -6695,7 +6708,7 @@ function buildDetailBody(record) {
 function openRecordDetail(recordId) {
   const record = findRecordById(Number(recordId));
   if (!record) {
-    toast("找不到这条账单，可能已经被删除了", "error");
+    toastValidation("找不到这条账单，可能已经被删除了");
     return;
   }
   showRecordDetail(record);
@@ -6967,7 +6980,7 @@ function openMergeModal(categoryId) {
   const errorBox = $("merge-error");
   const confirmButton = $("merge-confirm-btn");
   if (!found || !modalElement || !select || !sourceText) {
-    toast("分类不存在，请刷新后重试", "error");
+    toastValidation("分类不存在，请刷新后重试");
     return;
   }
 
@@ -7646,7 +7659,7 @@ function saveBudget() {
   const value = Number(String(input.value).trim());
   if (!Number.isFinite(value) || value <= 0) {
     input.classList.add("is-invalid");
-    toast("预算要填一个大于 0 的数字", "error");
+    toastValidation("预算要填一个大于 0 的数字");
     input.focus();
     return;
   }
@@ -7793,7 +7806,7 @@ async function uploadShotQueue(files) {
     return /^image\//.test(String((file && file.type) || ""));
   });
   if (!list.length) {
-    toast("只能选图片文件（jpg / png / webp）", "error");
+    toastValidation("只能选图片文件（jpg / png / webp）");
     return;
   }
   let successCount = 0;
@@ -8086,7 +8099,7 @@ async function openAlbumRecord(recordId) {
     record = findRecordById(recordId);
   }
   if (!record) {
-    toast("找不到这条账单，可能已经被删除了", "error");
+    toastValidation("找不到这条账单，可能已经被删除了");
     return;
   }
   window.setTimeout(function () {
@@ -8137,7 +8150,7 @@ function openImagePreview(url) {
   const current = $("detail-image-thumb") && $("detail-image-thumb").getAttribute("src");
   const target = String(url || current || "");
   if (!target) {
-    toast("这条账单没有截图", "error");
+    toastValidation("这条账单没有截图");
     return;
   }
   if ($("image-preview-img")) {
@@ -9858,7 +9871,7 @@ function bindEvents() {
       if (state.detailAccount) {
         openBalanceAdjustModal(state.detailAccount);
       } else {
-        toast("先点一个账户", "error");
+        toastValidation("先点一个账户");
       }
     });
   }
@@ -9880,7 +9893,7 @@ function bindEvents() {
   // 快捷记账
   $("quick-add-btn").addEventListener("click", function () {
     if (!state.detailAccount) {
-      toast("先点一个账户", "error");
+      toastValidation("先点一个账户");
       return;
     }
     openRecordModal({ account: state.detailAccount });
@@ -10320,7 +10333,7 @@ function appendAiImages(files) {
     return /^image\//.test(String((file && file.type) || ""));
   });
   if (!list.length) {
-    toast("只能选图片文件（jpg / png / webp）", "error");
+    toastValidation("只能选图片文件（jpg / png / webp）");
     return;
   }
   list.forEach(function (file) {
@@ -10511,7 +10524,7 @@ function onHeroBgPick(event) {
     return;
   }
   if (!/^image\//.test(file.type)) {
-    toast("请选择图片文件", "error");
+    toastValidation("请选择图片文件");
     return;
   }
   const reader = new FileReader();
@@ -10531,20 +10544,20 @@ function onHeroBgPick(event) {
       try {
         dataUrl = canvas.toDataURL("image/jpeg", 0.82);
       } catch (error) {
-        toast("图片读取失败，换一张试试", "error");
+        toastValidation("图片读取失败，换一张试试");
         return;
       }
       try {
         window.localStorage.setItem(HERO_BG_KEY, dataUrl);
       } catch (error) {
-        toast("图片太大，换一张小一点的", "error");
+        toastValidation("图片太大，换一张小一点的");
         return;
       }
       applyHeroBg();
       toast("背景已更新", "success");
     };
     img.onerror = function () {
-      toast("图片读取失败，换一张试试", "error");
+      toastValidation("图片读取失败，换一张试试");
     };
     img.src = String(reader.result || "");
   };
@@ -10827,7 +10840,7 @@ async function submitRepay() {
   }
   const amount = Number($("repay-amount").value);
   if (!(amount > 0)) {
-    toast("请输入大于 0 的金额", "error");
+    toastValidation("请输入大于 0 的金额");
     return;
   }
   const button = $("repay-confirm");
@@ -10884,11 +10897,11 @@ async function submitReimburse() {
   const amount = Number($("reimburse-amount").value);
   const account = $("reimburse-account").value;
   if (!(amount > 0)) {
-    toast("请输入大于 0 的金额", "error");
+    toastValidation("请输入大于 0 的金额");
     return;
   }
   if (!account) {
-    toast("请选择入账账户", "error");
+    toastValidation("请选择入账账户");
     return;
   }
   const button = $("reimburse-confirm");
@@ -10936,7 +10949,7 @@ async function submitDebtEdit() {
   }
   const amount = Number($("debt-edit-amount").value);
   if (!(amount > 0)) {
-    toast("本金必须大于 0", "error");
+    toastValidation("本金必须大于 0");
     return;
   }
   const button = $("debt-edit-confirm");
@@ -11315,15 +11328,15 @@ async function submitFdForm(event) {
     remark: (($("fd-remark") || {}).value || "").trim(),
   };
   if (!(payload.principal > 0)) {
-    toast("本金必须大于 0", "error");
+    toastValidation("本金必须大于 0");
     return;
   }
   if (!(payload.term_months > 0)) {
-    toast("存期必须大于 0 个月", "error");
+    toastValidation("存期必须大于 0 个月");
     return;
   }
   if (!payload.start_date || !payload.maturity_date) {
-    toast("请填写起存日与到期日", "error");
+    toastValidation("请填写起存日与到期日");
     return;
   }
   const button = $("fd-save-btn");
@@ -11569,15 +11582,15 @@ async function submitInvForm(event) {
     remark: (($("inv-remark") || {}).value || "").trim(),
   };
   if (!payload.title) {
-    toast("请填写发票抬头", "error");
+    toastValidation("请填写发票抬头");
     return;
   }
   if (!(payload.amount > 0)) {
-    toast("发票金额必须大于 0", "error");
+    toastValidation("发票金额必须大于 0");
     return;
   }
   if (!payload.invoice_date) {
-    toast("请填写开票日期", "error");
+    toastValidation("请填写开票日期");
     return;
   }
   const button = $("inv-save-btn");
@@ -11662,7 +11675,7 @@ async function onStatDetailAction(action, id) {
       return Number(item.id) === Number(id);
     });
     if (!debt) {
-      toast("借贷记录不存在", "error");
+      toastValidation("借贷记录不存在");
       return;
     }
     if (action === "repay") {
@@ -11958,16 +11971,16 @@ async function saveReimb() {
     const contactSelect = $("reimb-contact");
     contactId = contactSelect && contactSelect.value ? Number(contactSelect.value) : null;
     if (!contactId) {
-      toast("请选择报销人", "error");
+      toastValidation("请选择报销人");
       return;
     }
     total = cents(Number($("reimb-total") ? $("reimb-total").value : 0));
     if (!(total > 0)) {
-      toast("报销金额要大于 0", "error");
+      toastValidation("报销金额要大于 0");
       return;
     }
     if (total > cents(record.amount) + 0.005) {
-      toast("报销金额不能超过账目金额", "error");
+      toastValidation("报销金额不能超过账目金额");
       return;
     }
     paid = $("reimb-paid") && $("reimb-paid").checked ? total : 0;
@@ -12157,7 +12170,7 @@ function copyRecordText(record) {
     if (ok) {
       done();
     } else {
-      toast("复制失败，浏览器不允许访问剪贴板", "error");
+      toastValidation("复制失败，浏览器不允许访问剪贴板");
     }
   };
 
@@ -12178,7 +12191,7 @@ function onCtxMenuClick(event) {
   closeCtxMenu();
 
   if (!record) {
-    toast("这条账单已经不在了，刷新看看", "error");
+    toastValidation("这条账单已经不在了，刷新看看");
     return;
   }
   if (action === "edit") {
@@ -14390,7 +14403,7 @@ function openRecordCorrectModal() {
   const recordId = state.detailRecordId;
   const record = recordId ? findRecordById(recordId) : null;
   if (!record) {
-    toast("找不到这条账单，请刷新后再试", "error");
+    toastValidation("找不到这条账单，请刷新后再试");
     return;
   }
   const modal = ensureCorrectModal();
