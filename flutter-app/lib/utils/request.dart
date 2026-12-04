@@ -26,7 +26,7 @@ class ApiClient {
   /// flutter run --dart-define=ZHZ_API_BASE=http://192.168.1.10:5000/api
   static const String baseUrl = String.fromEnvironment(
     'ZHZ_API_BASE',
-    defaultValue: 'http://8.134.12.135/api',
+    defaultValue: 'http://8.148.195.195/api',
   );
 
   static final Dio dio = Dio(

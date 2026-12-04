@@ -1,6 +1,6 @@
 # 智汇账 · Flutter 全平台客户端（v0.15.0）
 
-把现有 Flask 后端（`http://8.134.12.135`）包装成 iOS / Android / Windows / macOS 原生应用。
+把现有 Flask 后端（`http://8.148.195.195`）包装成 iOS / Android / Windows / macOS 原生应用。
 **本目录完全独立，不修改任何现有 Web 端（`templates/`、`static/`）与后端（`*.py`）代码。**
 
 ## 1. 环境
@@ -52,7 +52,7 @@ flutter run -d windows --dart-define=ZHZ_API_BASE=http://127.0.0.1:5000/api
 ```dart
 static const String baseUrl = String.fromEnvironment(
   'ZHZ_API_BASE',
-  defaultValue: 'http://8.134.12.135/api',   // ← 改成你的局域网 IP
+  defaultValue: 'http://8.148.195.195/api',   // ← 改成你的局域网 IP
 );
 ```
 
