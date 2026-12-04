@@ -11819,7 +11819,13 @@ function recentFilterLabel(snapshot) {
     parts.push((snapshot.dateFrom || "起") + "~" + (snapshot.dateTo || "今"));
   }
   if (snapshot.amountMin !== "" || snapshot.amountMax !== "") {
-    parts.push("¥" + (snapshot.amountMin || "0") + "~" + (snapshot.amountMax || "∞"));
+    if (snapshot.amountMin !== "" && snapshot.amountMax !== "") {
+      parts.push("¥" + snapshot.amountMin + "~" + snapshot.amountMax);
+    } else if (snapshot.amountMin !== "") {
+      parts.push("¥≥" + snapshot.amountMin);
+    } else {
+      parts.push("¥≤" + snapshot.amountMax);
+    }
   }
   if (snapshot.month) {
     parts.push(snapshot.month);
