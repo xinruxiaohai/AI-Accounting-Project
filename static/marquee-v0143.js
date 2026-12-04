@@ -3,8 +3,9 @@
  * ------------------------------------------------------------
  * 首页 / 登录页 / 注册页 / 管理后台共用这一份：
  *   1. 页面加载即请求 GET /api/notices/active_temp（公开接口，未登录也能取）；
- *   2. 有生效条目就在顶部渲染 #global-marquee 并开始滚动，
- *      多条用「|」隔开，复制一份做无缝循环；
+ *   2. 有生效条目就在顶部渲染 #global-marquee：
+ *      多条用「|」隔开；文案一屏放得下就静态显示一份（不克隆、不滚动，
+ *      避免同屏出现两段相同文字），放不下才铺满并克隆做无缝循环；
  *   3. 到结束时间自动隐藏；隐藏时、服务器版本变化时、网络恢复时
  *      各触发一次全量数据刷新（页面自己暴露 window.__zhRefresh）；
  *   4. 每 60 秒再对一次时，后台改了通知不用刷新页面就能生效。
@@ -95,6 +96,48 @@
     return group;
   }
 
+  var STATIC_PADDING = 12;  // 静态单份时的左右留白（px）
+
+  /* 量「纯文案宽度」：group 自带 0 56px（手机 0 32px）的左右留白，
+     直接拿 rect.width 会把这部分算进去，短文案会被误判成「放不下」。 */
+  function measureContentWidth(group) {
+    var width = group.getBoundingClientRect().width;
+    if (!width) {
+      width = group.scrollWidth || 0;
+    }
+    var padding = 0;
+    try {
+      var style = window.getComputedStyle(group);
+      if (style) {
+        padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      }
+    } catch (error) {
+      padding = 0;
+    }
+    return Math.max(0, Math.round(width - padding));
+  }
+
+  /* 回到 CSS 基线（长文案滚动前，把静态模式塞的 inline 样式清干净） */
+  function resetTrackLayout(track, group) {
+    track.style.animation = "";
+    track.style.animationDuration = "";
+    track.style.margin = "";
+    track.style.willChange = "";
+    if (group) {
+      group.style.padding = "";
+    }
+  }
+
+  /* 短文案：一屏装得下 → 只渲染一份，不克隆、不滚动，静态居中 */
+  function renderStatic(track, group) {
+    group.style.padding = "0 " + STATIC_PADDING + "px";
+    track.style.animation = "none";   // 干掉 CSS 里的 animation-name
+    track.style.animationDuration = "";
+    track.style.margin = "0 auto";    // 容器 flex 下等价于水平居中
+    track.style.willChange = "auto";  // 不滚动就不占合成层
+    applyPlayState();
+  }
+
   function render(notices) {
     var node = ensureNode();
     var track = node.querySelector(".global-marquee-track");
@@ -108,32 +151,49 @@
     node.hidden = false;
     document.body.classList.add("has-global-marquee");
 
-    // 先铺一份，量出这一组有多宽
+    // 先铺一份，量出这一组到底有多宽
     var firstGroup = buildGroup(notices);
     track.appendChild(firstGroup);
+    resetTrackLayout(track, null);
+
+    var viewport = node.clientWidth || window.innerWidth || 360;
+    var contentWidth = measureContentWidth(firstGroup);
+    if (!contentWidth) {
+      hide();
+      return;
+    }
+
+    // ① 短文案：一屏放得下 → 同屏只留一份，不克隆、不滚动
+    if (contentWidth <= viewport) {
+      renderStatic(track, firstGroup);
+      return;
+    }
+
+    // ② 长文案：必须滚动 → 先铺满一屏，再整份克隆做无缝循环
     var groupWidth = firstGroup.getBoundingClientRect().width || track.scrollWidth;
     if (!groupWidth) {
       hide();
       return;
     }
-
-    // 内容太短时多铺几份，保证滚起来不会留一大片空白
-    var viewport = node.clientWidth || window.innerWidth || 360;
+    // 内容偏短时多铺几份，保证滚起来不会留一大片空白
     var copies = Math.max(1, Math.ceil(viewport / groupWidth));
     if (copies > 8) {
       copies = 8;
     }
-    while (copies > 1) {
-      track.appendChild(buildGroup(notices));
-      copies -= 1;
+    var placed = 1;
+    while (placed < copies) {
+      var extra = buildGroup(notices);
+      extra.setAttribute("aria-hidden", "true");  // 重复内容不重复朗读
+      track.appendChild(extra);
+      placed += 1;
     }
 
     // 再整份复制一次：translateX(-50%) 正好回到同一个起点，无缝衔接
-    var totalCopies = 0;
-    var children = Array.prototype.slice.call(track.childNodes);
-    children.forEach(function (child) {
-      track.appendChild(child.cloneNode(true));
-      totalCopies += 1;
+    var originals = Array.prototype.slice.call(track.childNodes);
+    originals.forEach(function (child) {
+      var copy = child.cloneNode(true);
+      copy.setAttribute("aria-hidden", "true");
+      track.appendChild(copy);
     });
 
     var speed = isMobile() ? MOBILE_SPEED : DESKTOP_SPEED;
@@ -144,6 +204,7 @@
     void track.offsetWidth;  // 强制回流，让动画从头开始
     track.style.animation = "";
     track.style.animationDuration = duration + "s";
+    applyPlayState();
   }
 
   function hide() {
@@ -152,6 +213,52 @@
       node.hidden = true;
     }
     document.body.classList.remove("has-global-marquee");
+  }
+
+  /* ---------- 不可见就停摆 ---------- */
+
+  /* 容器真的看得见吗：切到后台标签、hidden 属性、display:none / 零尺寸都算不可见 */
+  function isMarqueeVisible() {
+    if (document.visibilityState === "hidden") {
+      return false;
+    }
+    var node = document.getElementById("global-marquee");
+    if (!node || node.hidden) {
+      return false;
+    }
+    var rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  /* 不可见时暂停滚动动画，回来继续跑（CSS 动画交给合成器，暂停即零开销） */
+  function applyPlayState() {
+    var node = document.getElementById("global-marquee");
+    if (!node) {
+      return;
+    }
+    var track = node.querySelector(".global-marquee-track");
+    if (!track) {
+      return;
+    }
+    track.style.animationPlayState = isMarqueeVisible() ? "running" : "paused";
+  }
+
+  /* 后台标签不轮询接口；回到前台立刻补一次，保证通知不过期也不白跑请求。
+     注意：只跟页面可见性联动——跑马灯自身 hidden（当前没通知）时必须继续
+     轮询，否则新通知永远起不来。 */
+  function startPoll() {
+    if (state.pollTimer || document.visibilityState === "hidden") {
+      return;
+    }
+    state.pollTimer = window.setInterval(load, POLL_MS);
+  }
+
+  function stopPoll() {
+    if (!state.pollTimer) {
+      return;
+    }
+    window.clearInterval(state.pollTimer);
+    state.pollTimer = 0;
   }
 
   /* ---------- 刷新联动 ---------- */
@@ -276,7 +383,29 @@
     state.booted = true;
     ensureNode();
     load();
-    state.pollTimer = window.setInterval(load, POLL_MS);
+    startPoll();
+
+    // 切后台就停轮询 + 停动画，回前台补一次数据再继续
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "hidden") {
+        stopPoll();
+        applyPlayState();
+        return;
+      }
+      startPoll();
+      load();
+      applyPlayState();
+    });
+
+    // 容器的 hidden / class 变化（有通知 ↔ 没通知）同步暂停或恢复动画
+    var marqueeNode = document.getElementById("global-marquee");
+    if (marqueeNode && window.MutationObserver) {
+      new MutationObserver(applyPlayState).observe(marqueeNode, {
+        attributes: true,
+        attributeFilter: ["hidden", "class", "style"]
+      });
+    }
+    window.addEventListener("resize", applyPlayState);
 
     // 网络恢复：纯在线系统，没有本地待同步账单，直接拉一次最新数据
     window.addEventListener("online", function () {

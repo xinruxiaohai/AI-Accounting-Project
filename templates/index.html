@@ -1390,9 +1390,22 @@
               <div class="formula-hint" id="amount-hint"></div>
             </div>
 
+            <!-- v0.16.3（B3-04）：常用金额快捷行。点一下只做「填值」，
+                 解析 / 公式 / 校验仍走原有 amountFromInput + updateAmountHint，不绕开任何账务逻辑；
+                 内容由 script.js 的 renderAmountShortcuts() 按 localStorage 渲染 -->
+            <div class="col-12" id="amount-shortcut-col">
+              <div class="amount-shortcuts" id="amount-shortcuts" role="group" aria-label="常用金额"></div>
+            </div>
+
             <!-- v0.13：可视化分类网格（大图标 + 二级浮层），隐藏 select 只做状态存储 -->
             <div class="col-12" id="category-col">
               <label class="form-label">分类<span class="req">*</span></label>
+              <!-- v0.16.3（B3-04）：最近用过的分类，点一下直接选中一级分类
+                   （复用 selectTopCategory，不新增任何选择逻辑） -->
+              <div class="recent-cats d-none" id="recent-cats-wrap">
+                <span class="recent-cats-label">最近：</span>
+                <div class="recent-cats-list" id="recent-cats-list" role="group" aria-label="最近用过的分类"></div>
+              </div>
               <div class="cat-picker" id="cat-picker">
                 <div class="cat-grid" id="category-grid" role="listbox" aria-label="分类"></div>
                 <div class="cat-flyout d-none" id="category-flyout" role="dialog" aria-label="二级分类">
@@ -1491,6 +1504,14 @@
       </div>
 
       <div class="modal-footer">
+        <!-- v0.16.3（B3-04）：连续记账开关。默认关闭（每次打开弹窗复位），
+             关闭时保存即关窗，行为与历史版本完全一致 -->
+        <label class="continuous-switch" for="continuous-mode"
+               title="开启后保存成功不关窗，分类 / 账户 / 时间保留，可以接着记下一笔">
+          <input type="checkbox" id="continuous-mode">
+          <span class="continuous-switch-track"><span class="continuous-switch-dot"></span></span>
+          <span class="continuous-switch-text">连续记账</span>
+        </label>
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
         <button type="button" class="btn btn-primary" id="save-btn">保存</button>
       </div>

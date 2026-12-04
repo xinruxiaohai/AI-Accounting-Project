@@ -15737,3 +15737,238 @@ body.is-sidebar-collapsed #sidebar-toggle {
     white-space: nowrap !important;
   }
 }
+
+/* ==========================================================================
+ * v0.16.3（H1 / B3-04）记一笔体验：常用金额 / 最近分类 / 连续记账
+ * 追加于文件末尾，选择器全部是本次新增的（#amount-shortcuts / .amount-chip /
+ * .recent-cats / .continuous-switch），不命中任何既有节点，桌面端既有布局零影响。
+ * 颜色一律取主题变量，深浅两档自动跟随，不再单独写 [data-theme="dark"] 覆盖。
+ * 移动端微调统一收在本文件最末的 max-width:768px 块里。
+ * ========================================================================== */
+
+/* ---------- 1. 常用金额快捷行 ---------- */
+/* 单行横向滚动：金额 chip 数量会随记忆增长（最多 4 预设 + 6 记忆），
+   换行会把弹窗撑高、把分类网格往下推，所以宁可横滑也不折行。 */
+.amount-shortcuts {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0 2px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.amount-shortcuts::-webkit-scrollbar {
+  display: none;
+}
+
+.amount-shortcuts:empty {
+  display: none;
+}
+
+.amount-chip {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease,
+    transform 0.12s ease;
+}
+
+.amount-chip:hover {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+  color: var(--brand-blue-ink);
+}
+
+.amount-chip:active {
+  transform: scale(0.96);
+}
+
+.amount-chip:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+/* 记忆金额（最近用过）用虚线区分，和固定预设一眼能分开 */
+.amount-chip.is-recent {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.amount-chip.is-recent:hover {
+  color: var(--brand-blue-ink);
+}
+
+/* ---------- 2. 「最近：」分类快捷区 ---------- */
+.recent-cats {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.recent-cats.d-none {
+  display: none;
+}
+
+.recent-cats-label {
+  flex: 0 0 auto;
+  padding-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.recent-cats-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.recent-cat-chip {
+  flex: 0 0 auto;
+  min-height: 26px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background 0.16s ease, color 0.16s ease,
+    transform 0.12s ease;
+}
+
+.recent-cat-chip:hover {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+  color: var(--brand-blue-ink);
+}
+
+.recent-cat-chip:active {
+  transform: scale(0.96);
+}
+
+.recent-cat-chip:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+/* ---------- 3. 连续记账开关（复用 .reimb-switch 的视觉语言，色改用品牌蓝） ---------- */
+/* margin-right:auto 把它顶到 footer 左侧，取消/保存仍在右侧，不改动按钮顺序 */
+.continuous-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  flex: 0 0 auto;
+  cursor: pointer;
+  user-select: none;
+}
+
+.continuous-switch input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.continuous-switch-track {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.continuous-switch-dot {
+  position: absolute;
+  top: 50%;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  margin-top: -7.5px;
+  border: 1.5px solid var(--text-dim);
+  border-radius: 50%;
+  background: transparent;
+  transition: left 0.18s ease, background 0.18s ease, border-color 0.18s ease;
+}
+
+.continuous-switch input:checked + .continuous-switch-track {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.continuous-switch input:checked + .continuous-switch-track .continuous-switch-dot {
+  left: 20px;
+  border-color: var(--brand-blue);
+  background: var(--brand-blue);
+}
+
+/* 键盘聚焦也要看得见（input 本身 opacity:0，焦点环画在轨道上） */
+.continuous-switch input:focus-visible + .continuous-switch-track {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+.continuous-switch-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+/* ==========================================================================
+ * 移动端（仅 max-width:768px）：只调尺寸，不改结构；桌面 ≥769px 完全不受影响
+ * ========================================================================== */
+@media (max-width: 768px) {
+  /* chip 略收窄，390px 宽度下 4 个预设金额能一屏看全（实测 4×58+3×6=250 < 342 内容宽） */
+  .amount-shortcuts {
+    gap: 6px;
+    padding: 0;
+  }
+  .amount-chip {
+    min-height: 28px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+
+  .recent-cats {
+    gap: 5px;
+    margin-bottom: 6px;
+  }
+  .recent-cat-chip {
+    min-height: 24px;
+    padding: 3px 9px;
+    font-size: 11.5px;
+  }
+
+  /* footer 本来就是 flex-wrap:wrap（见 12344 一带的移动端规则），
+     这里只把开关文案收到 12px，保证「开关 + 取消 + 保存」仍在一行内，
+     不额外撑高吸底 footer（#record-modal .modal-body 的 88px 底部留白是按单行 footer 算的） */
+  .continuous-switch {
+    gap: 6px;
+    margin-right: auto;
+  }
+  .continuous-switch-text {
+    font-size: 12px;
+  }
+}
