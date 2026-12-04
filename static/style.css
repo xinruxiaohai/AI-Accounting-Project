@@ -16228,3 +16228,126 @@ body.is-sidebar-collapsed #sidebar-toggle {
     font-size: 12.8px;
   }
 }
+
+/* =====================================================================
+ * v0.16.3（N2）：图表卡「全屏查看」——对标木木记账 EchartLandscapePage
+ * ---------------------------------------------------------------------
+ * 1) 本段全部是新增选择器，未覆盖任何既有规则，默认态（未点 ⤢）布局零影响；
+ * 2) .is-fullscreen 只在 JS 点击后挂到单张卡上，同一时间只有一张；
+ * 3) 桌面（>768px）也支持全屏，卡片留 3vh/3vw 边距让遮罩可见可点；
+ *    手机（≤768px）铺满整屏，退出统一走右上角 ✕ / Esc / 点遮罩。
+ * ===================================================================== */
+
+/* ---------- 卡片头右上角的全屏按钮（小、不抢标题位置） ---------- */
+.chart-fullscreen-btn {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  margin-left: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.chart-fullscreen-btn:hover {
+  color: var(--text-strong);
+  border-color: var(--line-strong);
+  background: var(--surface-3);
+}
+.chart-fullscreen-btn:active {
+  transform: scale(0.92);
+}
+.chart-fullscreen-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+/* 有全屏按钮的卡片头：标题靠左，指标切换 + 按钮整体靠右（无按钮的卡不受影响） */
+.chart-card-head:has(> .chart-fullscreen-btn) > h3 {
+  margin-right: auto;
+}
+
+/* ---------- 全屏态：遮罩 + 卡片铺开 ---------- */
+.chart-fs-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1199;
+  background: rgba(9, 14, 24, 0.55);
+}
+body.chart-fs-open {
+  overflow: hidden;
+}
+/* .main 才是移动端的权威滚动容器，全屏时一并锁住，避免底层页面跟着滑 */
+body.chart-fs-open .main {
+  overflow-y: hidden;
+}
+
+.chart-card.is-fullscreen {
+  position: fixed;
+  inset: 3vh 3vw;
+  z-index: 1200;
+  margin: 0;
+  max-height: none;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(9, 14, 24, 0.35);
+}
+/* 全屏内：卡片头钉在顶部，画布吃掉剩余高度（height:auto 覆盖 306/232px 定高） */
+.chart-card.is-fullscreen > .chart-card-head {
+  flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.chart-card.is-fullscreen > .chart-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  height: auto !important;
+}
+/* 全屏时 ✕ 更醒目一点，避免用户找不到退出 */
+.chart-card.is-fullscreen .chart-fullscreen-btn {
+  color: var(--text-strong);
+  background: var(--surface-3);
+}
+
+/* ---------- 手机：铺满整屏 + 触屏热区 ---------- */
+@media (max-width: 768px) {
+  .chart-card.is-fullscreen {
+    inset: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding-top: calc(env(safe-area-inset-top, 0px) + 10px);
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .chart-card.is-fullscreen > .chart-card-head {
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+  .chart-card.is-fullscreen > .chart-canvas {
+    height: auto !important;
+  }
+  /* 22px 在手指上按不准，放到 30px；仍小于标题行高，不会把卡片头顶高太多 */
+  .chart-fullscreen-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+    border-radius: 9px;
+  }
+}
