@@ -16351,3 +16351,46 @@ body.chart-fs-open .main {
     border-radius: 9px;
   }
 }
+
+/* ==========================================================================
+ * AI 快记入口：手机端改为与顶栏其它图标一致的线性风格（2026-12-04 用户反馈）
+ * 原因：.btn-ai 原为蓝紫渐变 + 蓝色光晕（style.css:3734），桌面端有「AI 快记」
+ *       文字时合理；但手机端 12175 处把文字隐藏、压成 34×34 方块后，它成了
+ *       顶栏一排线性灰色图标里唯一的高饱和实心色块，视觉突兀。
+ * 处理：仅手机端改成透明底 + 灰色线性图标，按下/悬停给浅灰底反馈；
+ *       桌面端 .btn-ai 保持渐变强调不变。
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .ai-entry-btn.btn-ai {
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-muted) !important;
+    border-radius: 10px !important;
+    width: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .ai-entry-btn.btn-ai:hover,
+  .ai-entry-btn.btn-ai:active,
+  .ai-entry-btn.btn-ai:focus-visible {
+    background: var(--surface-3) !important;
+    color: var(--text-main) !important;
+  }
+  .ai-entry-btn.btn-ai .ai-entry-star {
+    width: 19px;
+    height: 19px;
+    color: currentColor;
+  }
+  [data-theme="dark"] .ai-entry-btn.btn-ai {
+    color: var(--text-muted) !important;
+  }
+  [data-theme="dark"] .ai-entry-btn.btn-ai:hover,
+  [data-theme="dark"] .ai-entry-btn.btn-ai:active,
+  [data-theme="dark"] .ai-entry-btn.btn-ai:focus-visible {
+    background: var(--surface-3) !important;
+    color: var(--text-main) !important;
+  }
+}
