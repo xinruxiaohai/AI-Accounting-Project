@@ -1295,6 +1295,134 @@
     }
   }
 
+  /* ================= v0.16.3（N2）：图表卡全屏查看 =================
+   * 对标木木记账 EchartLandscapePage：点卡片右上角 ⤢ 让该图表铺满视口，
+   * 退出后必须对 ECharts 实例 resize()，否则画布仍停在旧尺寸上被拉伸。
+   * 全屏只影响表现层，不改任何取数 / 聚合 / 统计逻辑。
+   */
+  var FULLSCREEN_INSTANCE_MAP = {
+    "chart-trend-card": "chart",
+    "chart-compare-card": "compareChart",
+    "chart-category-card": "categoryChart",
+    "chart-cumulative-card": "cumulativeChart",
+  };
+  var fsState = {
+    cardId: null,
+    mask: null,
+    // 记住进入全屏前焦点，退出后还回去（键盘用户不至于丢失位置）
+    lastFocus: null,
+  };
+
+  function fsInstance(cardId) {
+    var key = FULLSCREEN_INSTANCE_MAP[cardId];
+    if (!key) {
+      return null;
+    }
+    return pageState[key] || null;
+  }
+
+  /** 全屏态切换后容器尺寸变了，必须让 ECharts 重算画布。
+   *  立刻来一次（rAF 保证布局已生效）+ 260ms 后再来一次（兜住 CSS 过渡） */
+  function fsResize(cardId) {
+    var run = function () {
+      var instance = fsInstance(cardId);
+      if (instance && typeof instance.resize === "function") {
+        instance.resize();
+      }
+    };
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(function () {
+        window.setTimeout(run, 0);
+      });
+    } else {
+      window.setTimeout(run, 0);
+    }
+    window.setTimeout(run, 300);
+  }
+
+  function fsSyncButton(card, active) {
+    var button = card ? card.querySelector(".chart-fullscreen-btn") : null;
+    if (!button) {
+      return;
+    }
+    button.textContent = active ? "✕" : "⤢";
+    button.setAttribute("aria-pressed", active ? "true" : "false");
+    button.setAttribute("aria-label", active ? "退出全屏" : "全屏查看");
+    button.setAttribute("title", active ? "退出全屏（Esc）" : "全屏查看");
+  }
+
+  function fsRemoveMask() {
+    if (fsState.mask && fsState.mask.parentNode) {
+      fsState.mask.parentNode.removeChild(fsState.mask);
+    }
+    fsState.mask = null;
+  }
+
+  function fsEnsureMask() {
+    if (!fsState.mask) {
+      var mask = document.createElement("div");
+      mask.className = "chart-fs-mask";
+      mask.setAttribute("aria-hidden", "true");
+      // 点遮罩（全屏卡之外）退出；桌面端卡片留了边距，遮罩可见可点
+      mask.addEventListener("click", function () {
+        fsExit();
+      });
+      document.body.appendChild(mask);
+      fsState.mask = mask;
+    }
+    return fsState.mask;
+  }
+
+  function fsExit() {
+    var cardId = fsState.cardId;
+    if (!cardId) {
+      return;
+    }
+    var card = $(cardId);
+    fsState.cardId = null;
+    if (card) {
+      card.classList.remove("is-fullscreen");
+      fsSyncButton(card, false);
+    }
+    document.body.classList.remove("chart-fs-open");
+    fsRemoveMask();
+    if (fsState.lastFocus && typeof fsState.lastFocus.focus === "function") {
+      try {
+        fsState.lastFocus.focus();
+      } catch (error) {
+        /* 焦点元素已卸载，忽略 */
+      }
+    }
+    fsState.lastFocus = null;
+    // 退出后恢复原尺寸：不 resize 图表会留在全屏的画布尺寸
+    fsResize(cardId);
+  }
+
+  function fsEnter(cardId) {
+    var card = $(cardId);
+    if (!card) {
+      return;
+    }
+    // 同一时间只允许一张卡全屏：先关旧的
+    fsExit();
+    var trigger = card.querySelector(".chart-fullscreen-btn");
+    fsState.lastFocus = trigger || null;
+    fsEnsureMask();
+    card.classList.add("is-fullscreen");
+    document.body.classList.add("chart-fs-open");
+    fsState.cardId = cardId;
+    fsSyncButton(card, true);
+    fsResize(cardId);
+  }
+
+  function fsToggle(cardId) {
+    if (fsState.cardId === cardId) {
+      fsExit();
+    } else {
+      fsEnter(cardId);
+    }
+  }
+
   function bind() {
     var prev = $("chart-prev");
     var next = $("chart-next");
@@ -1312,6 +1440,13 @@
     }
 
     document.addEventListener("click", function (event) {
+      // v0.16.3（N2）：全屏按钮优先，避免被下面的图表交互分支吃掉
+      var fsButton = event.target.closest("[data-chart-fullscreen]");
+      if (fsButton) {
+        event.preventDefault();
+        fsToggle(fsButton.getAttribute("data-chart-fullscreen"));
+        return;
+      }
       var periodButton = event.target.closest("[data-chart-period]");
       if (periodButton) {
         var period = periodButton.getAttribute("data-chart-period");
@@ -1342,6 +1477,17 @@
         scrollToCard(section);
         flashCard(cardOfSection(section));
         storeSection(section);
+      }
+    });
+
+    // v0.16.3（N2）：Esc 退出全屏（浏览器原生全屏无此需求，这里是页面内全屏态）
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" && event.key !== "Esc") {
+        return;
+      }
+      if (fsState.cardId) {
+        event.preventDefault();
+        fsExit();
       }
     });
 
