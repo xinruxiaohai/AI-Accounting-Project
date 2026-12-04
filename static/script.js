@@ -9388,6 +9388,62 @@ function bindEvents() {
     });
   }
 
+  // v0.16.2 借贷管理台账：入口 / 列表业务按钮 / 类型与状态筛选
+  if ($("open-debt-manager-btn")) {
+    $("open-debt-manager-btn").addEventListener("click", openDebtManager);
+  }
+  if ($("debt-manager-modal")) {
+    $("debt-manager-modal").addEventListener("click", function (event) {
+      const action = event.target.closest("[data-stat-action]");
+      if (action) {
+        event.stopPropagation();
+        onDebtManagerAction(
+          action.getAttribute("data-stat-action"),
+          action.getAttribute("data-id")
+        ).catch(function (error) {
+          toast(error.message || "操作失败", "error");
+        });
+        return;
+      }
+      const typeChip = event.target.closest("[data-debt-type]");
+      if (typeChip) {
+        debtManagerType = typeChip.getAttribute("data-debt-type");
+        Array.prototype.forEach.call(
+          document.querySelectorAll("[data-debt-type]"),
+          function (item) {
+            item.classList.toggle("active", item === typeChip);
+          }
+        );
+        renderDebtManagerList();
+        return;
+      }
+      const statusChip = event.target.closest("[data-debt-status]");
+      if (statusChip) {
+        debtManagerStatus = statusChip.getAttribute("data-debt-status");
+        Array.prototype.forEach.call(
+          document.querySelectorAll("[data-debt-status]"),
+          function (item) {
+            item.classList.toggle("active", item === statusChip);
+          }
+        );
+        renderDebtManagerList();
+      }
+    });
+  }
+  // 还款 / 编辑弹窗关闭后，若台账仍打开则刷新，保证数字与列表一致
+  ["debt-repay-modal", "debt-edit-modal"].forEach(function (modalId) {
+    const modalEl = $(modalId);
+    if (!modalEl) {
+      return;
+    }
+    modalEl.addEventListener("hidden.bs.modal", function () {
+      const manager = $("debt-manager-modal");
+      if (manager && manager.classList.contains("show")) {
+        loadDebtManager();
+      }
+    });
+  });
+
   // v0.13.8：三个业务弹窗的确认按钮
   if ($("repay-confirm")) {
     $("repay-confirm").addEventListener("click", submitRepay);
@@ -10814,6 +10870,131 @@ async function submitDebtEdit() {
     toast(error.message, "error");
   } finally {
     setButtonBusy(button, false);
+  }
+}
+
+/* ============================================================================
+ * v0.16.2 借贷管理台账（对标木木记账 LoanManagerPage）
+ * 汇总（待收/待还/已结清）+ 类型筛选（全部/借出/借入）+ 状态筛选（全部/未结清/已结清）
+ * 完全复用现有 /api/debts、debtStatCardHtml、openRepayModal、openDebtEditModal
+ * ========================================================================== */
+let debtManagerType = "all";
+let debtManagerStatus = "all";
+let debtManagerCache = [];
+let debtManagerInstance = null;
+
+async function loadDebtManager() {
+  const list = $("debt-manager-list");
+  if (!list) {
+    return;
+  }
+  list.innerHTML =
+    '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
+  let debts = [];
+  try {
+    const data = await api("/api/debts");
+    debts = data.debts || [];
+  } catch (error) {
+    debts = [];
+  }
+  debtManagerCache = debts;
+  // 汇总按全局口径（不受下方列表筛选影响），让用户始终看到总账
+  let lendOpen = 0;
+  let borrowOpen = 0;
+  let paidCount = 0;
+  debts.forEach(function (debt) {
+    const remain = Number(
+      debt.remaining === undefined || debt.remaining === null
+        ? debt.amount
+        : debt.remaining
+    );
+    if (debt.status === "paid") {
+      paidCount += 1;
+      return;
+    }
+    if (debt.type === "lend") {
+      lendOpen += remain;
+    } else if (debt.type === "borrow") {
+      borrowOpen += remain;
+    }
+  });
+  if ($("debt-sum-lend")) {
+    $("debt-sum-lend").textContent = money(cents(lendOpen));
+  }
+  if ($("debt-sum-borrow")) {
+    $("debt-sum-borrow").textContent = money(cents(borrowOpen));
+  }
+  if ($("debt-sum-paid")) {
+    $("debt-sum-paid").textContent = paidCount + " 笔";
+  }
+  renderDebtManagerList();
+}
+
+function renderDebtManagerList() {
+  const list = $("debt-manager-list");
+  if (!list) {
+    return;
+  }
+  const rows = debtManagerCache.filter(function (debt) {
+    if (debtManagerType !== "all" && debt.type !== debtManagerType) {
+      return false;
+    }
+    if (debtManagerStatus !== "all" && debt.status !== debtManagerStatus) {
+      return false;
+    }
+    return true;
+  });
+  if (!rows.length) {
+    list.innerHTML = emptyBlockHtml(
+      debtManagerCache.length
+        ? "当前筛选下没有借贷记录"
+        : "还没有借贷记录；在「记一笔」里选「借贷」即可记录"
+    );
+    return;
+  }
+  list.innerHTML = rows.map(debtStatCardHtml).join("");
+}
+
+function openDebtManager() {
+  const el = $("debt-manager-modal");
+  if (!el || !window.bootstrap) {
+    return;
+  }
+  if (!debtManagerInstance) {
+    debtManagerInstance = new window.bootstrap.Modal(el);
+  }
+  loadDebtManager();
+  debtManagerInstance.show();
+}
+
+async function onDebtManagerAction(action, id) {
+  const debt = debtManagerCache.find(function (item) {
+    return Number(item.id) === Number(id);
+  });
+  if (action === "repay") {
+    if (debt) {
+      openRepayModal(debt);
+    }
+    return;
+  }
+  if (action === "edit-debt") {
+    if (debt) {
+      openDebtEditModal(debt);
+    }
+    return;
+  }
+  if (action === "delete-debt") {
+    if (!askConfirm("debtmgr-" + id, "删除这条借贷？关联账户余额会一起回退")) {
+      return;
+    }
+    try {
+      await api("/api/debts/" + id, { method: "DELETE" });
+      toast("借贷记录已删除，余额已回滚", "success");
+      await refresh();
+      await loadDebtManager();
+    } catch (error) {
+      toast(error.message, "error");
+    }
   }
 }
 

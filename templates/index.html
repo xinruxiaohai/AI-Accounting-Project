@@ -962,6 +962,18 @@
             </div>
           </div>
 
+        <!-- ============ 借贷管理：完整借贷台账（借出 / 借入 / 已结清，含筛选与汇总） ============ -->
+        <div class="panel debt-manager-card" id="debt-manager-card">
+          <div class="export-head">
+            <h3>借贷管理</h3>
+            <span class="export-badge">别人欠我 / 我欠别人</span>
+          </div>
+          <p class="debts-hint" id="debt-manager-hint">借出未收、借入未还，一笔一笔看清楚；临近到期会标红提醒。</p>
+          <div class="profile-actions">
+            <button class="btn btn-light btn-sm" type="button" id="open-debt-manager-btn">查看借贷台账</button>
+          </div>
+        </div>
+
         <!-- ============ 通讯录：收缩成与「我的账本」同尺寸的小卡片，内容进弹窗 ============ -->
         <div class="panel contacts-panel" id="contacts-panel">
           <div class="export-head">
@@ -1091,6 +1103,47 @@
             </div>
             <div class="modal-body">
               <div id="stat-detail-list" class="stat-detail-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 借贷管理：完整台账（借出/借入/已结清，含筛选与汇总） ============ -->
+      <div class="modal fade" id="debt-manager-modal" tabindex="-1" aria-labelledby="debt-manager-modal-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable debt-manager-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title" id="debt-manager-modal-title">借贷管理</h2>
+              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+              <div class="debt-summary" id="debt-summary">
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">待收（借出）</span>
+                  <strong class="debt-summary-value amt-income" id="debt-sum-lend">¥0.00</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">待还（借入）</span>
+                  <strong class="debt-summary-value amt-expense" id="debt-sum-borrow">¥0.00</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">已结清</span>
+                  <strong class="debt-summary-value" id="debt-sum-paid">0 笔</strong>
+                </div>
+              </div>
+              <div class="debt-filters" role="group" aria-label="借贷筛选">
+                <div class="debt-filter-row">
+                  <button class="debt-filter-chip active" type="button" data-debt-type="all">全部</button>
+                  <button class="debt-filter-chip" type="button" data-debt-type="lend">借出</button>
+                  <button class="debt-filter-chip" type="button" data-debt-type="borrow">借入</button>
+                </div>
+                <div class="debt-filter-row">
+                  <button class="debt-filter-chip active" type="button" data-debt-status="all">全部状态</button>
+                  <button class="debt-filter-chip" type="button" data-debt-status="unpaid">未结清</button>
+                  <button class="debt-filter-chip" type="button" data-debt-status="paid">已结清</button>
+                </div>
+              </div>
+              <div class="stat-detail-list" id="debt-manager-list" aria-live="polite"></div>
             </div>
           </div>
         </div>
