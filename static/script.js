@@ -73,14 +73,40 @@ function cents(value) {
   return Math.round(Number(value || 0) * 100) / 100;
 }
 
+/**
+ * v0.16 性能：千分位正则提到模块级预编译。
+ * 正则字面量写在函数体里时，每次求值都会新建一个 RegExp 对象；而 money() 在
+ * count-up 动画里每帧都调（500ms × 60fps），白白产生大量临时对象。
+ * 带 g 的正则在 String.replace 内部会自动重置 lastIndex，复用是安全的。
+ */
+const THOUSANDS_RE = /\B(?=(\d{3})+(?!\d))/g;
+
+/** money() 结果的有界缓存：列表/汇总会反复渲染同一个金额，命中即省掉格式化 */
+const MONEY_CACHE = new Map();
+const MONEY_CACHE_LIMIT = 1000;
+
 function money(value) {
   const number = cents(value);
+  // 缓存键就是 cents 之后的值：不同入参只要分位一致，输出必然一致
+  const hit = MONEY_CACHE.get(number);
+  if (hit !== undefined) {
+    return hit;
+  }
   const sign = number < 0 ? "-" : "";
   // v0.13.2：金额统一带千分位。核心大数字要做滚动，若列表/汇总不带逗号，
   // 同一屏会出现「¥2,544.01」与「¥2544.01」两种写法，比不加更显粗糙。
-  const parts = Math.abs(number).toFixed(2).split(".");
-  parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return sign + "¥" + parts.join(".");
+  // 优化：toFixed(2) 一定只含一个小数点，直接按位置切分，省掉 split/join 的数组分配；
+  // 无小数点时（NaN / Infinity）退化为整串参与替换，与旧版 split/join 结果一致。
+  const fixed = Math.abs(number).toFixed(2);
+  const dot = fixed.indexOf(".");
+  const intPart = dot === -1 ? fixed : fixed.slice(0, dot);
+  const fracPart = dot === -1 ? "" : fixed.slice(dot);
+  const text = sign + "¥" + intPart.replace(THOUSANDS_RE, ",") + fracPart;
+  if (MONEY_CACHE.size >= MONEY_CACHE_LIMIT) {
+    MONEY_CACHE.clear();
+  }
+  MONEY_CACHE.set(number, text);
+  return text;
 }
 
 /* ==================== v0.13.2：核心金额数字滚动（Count-up，零依赖） ==================== */
@@ -3994,7 +4020,12 @@ function renderRecentGroups() {
   if ($("recent-summary")) {
     $("recent-summary").textContent = query
       ? "搜索「" + state.searchQuery.trim() + "」命中的近 7 天账单"
-      : "近 7 天共 " + recent.length + " 笔，点任意一条看详情";
+      : countText({
+          count: recent.length,
+          scope: "近 7 天",
+          keepZero: true,
+          suffix: "，点任意一条看详情",
+        });
   }
 
   if (!groups.length) {
@@ -4397,9 +4428,54 @@ function pageButtonsHtml(pageCount) {
   return html;
 }
 
+/**
+ * 统一计数文案口径（B2-06）。
+ *
+ * 全站出现的「共 N 笔」家族以前是散在各处手拼字符串，口径容易走偏（有的带
+ * 「当前筛选」前缀、有的用「账单」、有的用「近 7 天」）。这里收成一个出口：
+ *
+ *   countText({count: 12})                        → "共 12 笔"
+ *   countText({count: 12, filtered: true})        → "当前筛选共 12 笔"
+ *   countText({count: 12, scope: "账单"})          → "账单共 12 笔"
+ *   countText({count: 0, filtered: true})         → "当前筛选无账单"
+ *   countText({count: 0})                         → "共 0 笔"
+ *
+ * 纯重构：所有调用点的输出与改造前逐字一致，不改变任何用户可见文案。
+ *
+ * @param {Object} opts
+ * @param {number} opts.count 条数
+ * @param {string} [opts.scope] 计数范围前缀，如「账单」「近 7 天」（不计入筛选态）
+ * @param {boolean} [opts.filtered] 是否筛选态，优先级高于 scope
+ * @param {string} [opts.empty] 空态文案覆盖（默认按筛选态取「当前筛选无账单」/「共 0 笔」）
+ * @param {boolean} [opts.keepZero] 数量为 0 也走计数句式（如「账单共 0 笔」）
+ * @param {string} [opts.countMarkup] 数字位的 HTML 覆盖，如 "<b>12</b>"
+ * @param {string} [opts.suffix] 追加后缀，如「，点任意一条看详情」
+ * @returns {string}
+ */
+function countText(opts) {
+  opts = opts || {};
+  const total = Number(opts.count || 0);
+  const filtered = Boolean(opts.filtered);
+  const suffix = opts.suffix || "";
+
+  if (!total && !opts.keepZero) {
+    const empty = typeof opts.empty === "string"
+      ? opts.empty
+      : filtered
+      ? "当前筛选无账单"
+      : "共 0 笔";
+    return empty + suffix;
+  }
+
+  // 筛选态一律用「当前筛选共」，不看 scope，避免出现「当前筛选近 7 天共」这种怪组合
+  const label = filtered ? "当前筛选共 " : (opts.scope || "") + "共 ";
+  const number = opts.countMarkup != null ? opts.countMarkup : total;
+  return label + number + " 笔" + suffix;
+}
+
 /** 计数空态口径：筛选后无结果要明说，别让用户误以为库里一条账单都没有 */
 function emptyCountText(filtered) {
-  return filtered ? "当前筛选无账单" : "共 0 笔";
+  return countText({ count: 0, filtered: filtered });
 }
 
 /** 首页账单流是否处于筛选态（搜索词为本地过滤，账户筛选由后端做） */
@@ -4435,9 +4511,8 @@ function renderPager(total, filtered) {
   if (!state.pageSize) {
     const shown = Math.min(state.renderedCount, total);
     info.textContent =
-      (filtered ? "当前筛选共 " : "共 ") +
-      total +
-      " 笔 · 已展示 " +
+      countText({ count: total, filtered: filtered }) +
+      " · 已展示 " +
       shown +
       " 笔" +
       (shown < total ? "（滚动到底自动加载）" : "");
@@ -4450,9 +4525,8 @@ function renderPager(total, filtered) {
   const start = total ? (state.pageIndex - 1) * state.pageSize + 1 : 0;
   const end = Math.min(total, state.pageIndex * state.pageSize);
   info.textContent =
-    (filtered ? "当前筛选共 " : "共 ") +
-    total +
-    " 笔 · 第 " +
+    countText({ count: total, filtered: filtered }) +
+    " · 第 " +
     start +
     "–" +
     end +
@@ -4465,13 +4539,14 @@ function renderPager(total, filtered) {
 }
 
 function sentinelText(rendered, total) {
+  const filtered = hasRecordFilter();
   if (!total) {
-    return emptyCountText(hasRecordFilter());
+    return countText({ count: 0, filtered: filtered });
   }
   const left = Math.max(0, total - rendered);
   return left
     ? "继续往下滚，自动加载剩余 " + left + " 条…"
-    : "已经到底啦，" + (hasRecordFilter() ? "当前筛选共 " : "共 ") + total + " 笔";
+    : "已经到底啦，" + countText({ count: total, filtered: filtered });
 }
 
 function sentinelRowHtml(rendered, total) {
@@ -11252,15 +11327,18 @@ function renderBillsSummary(list) {
   }
   const filtered = hasBillsFilter();
   if (!list.length) {
-    element.textContent = filtered ? "当前筛选无账单" : "共 0 笔";
+    element.textContent = countText({ count: 0, filtered: filtered });
     return;
   }
   const summary = summarize(list);
   element.innerHTML =
-    (filtered ? "当前筛选共 " : "账单共 ") +
-    "<b>" +
-    list.length +
-    "</b> 笔 · 收 " +
+    countText({
+      count: list.length,
+      filtered: filtered,
+      scope: "账单",
+      countMarkup: "<b>" + list.length + "</b>",
+    }) +
+    " · 收 " +
     '<span class="amt-income">' +
     money(summary.income) +
     "</span> · 支 " +
@@ -11359,7 +11437,7 @@ function buildBillsTree() {
   // 与右侧「当前筛选共 N 笔」区分开；修掉一直停在 HTML 初始值「共 0 笔」的同屏矛盾
   const treeSum = $("bills-tree-sum");
   if (treeSum) {
-    treeSum.textContent = "账单共 " + records.length + " 笔";
+    treeSum.textContent = countText({ count: records.length, scope: "账单", keepZero: true });
   }
 }
 

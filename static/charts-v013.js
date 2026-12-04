@@ -30,6 +30,93 @@
     net: "#64748b",
   };
 
+  /* ============ B3-01：子菜单高亮 + 记住上次选择（样式在本文件注入，不改 style.css） ============ */
+
+  var SECTION_STORAGE_KEY = "zhz_chart_section";
+  var SECTION_CARD_MAP = {
+    overview: "chart-overview",
+    trend: "chart-trend-card",
+    compare: "chart-compare-card",
+    category: "chart-category-card",
+    cumulative: "chart-cumulative-card",
+    summary: "chart-summary-card",
+  };
+  var SECTION_LIST = ["overview", "trend", "compare", "category", "cumulative", "summary"];
+  // 高亮类名带 v013 前缀，注入的 @keyframes / 规则也都挂在这一个类上，避免污染全站样式
+  var FLASH_CLASS = "charts-v013-flash";
+  var FLASH_MS = 900;
+
+  /** 注入一次性的短暂高亮样式（带 id 幂等，二次调用直接返回） */
+  function ensureFlashStyle() {
+    if (document.getElementById("charts-v013-flash-style")) {
+      return;
+    }
+    var style = document.createElement("style");
+    style.id = "charts-v013-flash-style";
+    style.textContent =
+      "@keyframes chartsV013FlashRing{" +
+      "0%{box-shadow:0 0 0 0 rgba(37,99,235,0),0 0 0 0 rgba(37,99,235,0);}" +
+      "10%{box-shadow:0 0 0 3px rgba(37,99,235,.6),0 14px 30px -14px rgba(37,99,235,.55);}" +
+      "62%{box-shadow:0 0 0 3px rgba(37,99,235,.32),0 10px 22px -16px rgba(37,99,235,.3);}" +
+      "100%{box-shadow:0 0 0 0 rgba(37,99,235,0),0 0 0 0 rgba(37,99,235,0);}}" +
+      ".charts-v013-flash{animation:chartsV013FlashRing " +
+      FLASH_MS +
+      "ms ease-out 1;}" +
+      "@media (prefers-reduced-motion: reduce){.charts-v013-flash{animation:none;outline:2px solid rgba(37,99,235,.55);outline-offset:2px;}}";
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  /** 给目标卡片打一次 900ms 的高亮，重复点击同一项会重置计时器 */
+  function flashCard(element) {
+    if (!element) {
+      return;
+    }
+    ensureFlashStyle();
+    element.classList.remove(FLASH_CLASS);
+    // 强制重排，保证连续点击同一张卡也能重放动画
+    void element.offsetWidth;
+    element.classList.add(FLASH_CLASS);
+    if (element.__zhzFlashTimer) {
+      window.clearTimeout(element.__zhzFlashTimer);
+    }
+    element.__zhzFlashTimer = window.setTimeout(function () {
+      element.classList.remove(FLASH_CLASS);
+      element.__zhzFlashTimer = null;
+    }, FLASH_MS);
+  }
+
+  /** 读上次选中的子菜单，非法值 / 读不到一律回落 overview */
+  function readStoredSection() {
+    try {
+      var saved = window.localStorage.getItem(SECTION_STORAGE_KEY);
+      if (saved && SECTION_LIST.indexOf(saved) >= 0) {
+        return saved;
+      }
+    } catch (error) {
+      /* 隐私模式 / 配额异常 → 用默认值 */
+    }
+    return "overview";
+  }
+
+  function storeSection(section) {
+    if (SECTION_LIST.indexOf(section) < 0) {
+      return;
+    }
+    try {
+      window.localStorage.setItem(SECTION_STORAGE_KEY, section);
+    } catch (error) {
+      /* 写不进去不影响当前交互 */
+    }
+  }
+
+  /** 把 active 态同步到某个子菜单项（不滚动，供进入页面 / 重绘时温和恢复） */
+  function syncSectionButtons(section) {
+    var buttons = document.querySelectorAll("[data-chart-section]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      button.classList.toggle("active", button.getAttribute("data-chart-section") === section);
+    });
+  }
+
   /**
    * 取当前主题下的语义色：支出红 / 收入绿 / 结余灰。
    * 必须在每次渲染时调用（不能在本 IIFE 顶层读死），否则切主题后颜色不跟着变。
@@ -281,6 +368,100 @@
       netEl.textContent = moneySafe(totals.net);
       netEl.classList.toggle("is-negative", totals.net < 0);
     }
+  }
+
+  /* ============ B3-03：统计卡「较上期」对比文案（全部本算，不发新请求） ============ */
+
+  /** 中性 muted 色：优先取当前主题的 --text-muted，取不到退回 palette.text */
+  function mutedColor() {
+    var value = "";
+    try {
+      value = window.getComputedStyle(document.documentElement).getPropertyValue("--text-muted");
+    } catch (error) {
+      value = "";
+    }
+    value = String(value || "").trim();
+    if (value) {
+      return value;
+    }
+    var tokens = chartTokens();
+    return tokens.text || "#64748b";
+  }
+
+  /**
+   * 上一周期合计：复用 periodRange / shiftAnchor / aggregate / totalsOf，
+   * 只把本地已取到的 records 再分一次桶，不触发任何后端请求。
+   */
+  function previousTotals(records) {
+    var prevAnchor = shiftAnchor(pageState.period, pageState.anchor, -1);
+    var prevRange = periodRange(pageState.period, prevAnchor);
+    return totalsOf(aggregate(records || [], prevRange));
+  }
+
+  /**
+   * 对比文案：两期都无数据 → 留白；上期没有正数基数（0 / 负结余）→ 「较上期 —」；
+   * 其余给 ↑ / ↓ + 整数百分比；不足 0.5% 说「持平」，不显示 0% 与 NaN。
+   */
+  function deltaText(current, previous) {
+    var cur = Number(current || 0);
+    var prev = Number(previous || 0);
+    if (!(cur > 0) && !(prev > 0)) {
+      return "";
+    }
+    if (!(prev > 0)) {
+      return "较上期 —";
+    }
+    var pct = ((cur - prev) / prev) * 100;
+    var rounded = Math.round(Math.abs(pct));
+    if (rounded === 0) {
+      return "较上期 持平";
+    }
+    return "较上期 " + (pct > 0 ? "↑ " : "↓ ") + rounded + "%";
+  }
+
+  /** 把文案挂进统计卡所在的 .chart-metric（复用同一节点，避免每次重绘堆 span） */
+  function renderMetricDelta(targetId, current, previous, color) {
+    var valueEl = $(targetId);
+    if (!valueEl || !valueEl.parentNode) {
+      return;
+    }
+    var host = valueEl.parentNode;
+    var node = host.querySelector(".chart-metric-delta");
+    var text = deltaText(current, previous);
+    if (!text) {
+      // 无数据一律留白，并把节点收起来，避免多出一行空白撑高卡片
+      if (node) {
+        node.textContent = "";
+        node.style.display = "none";
+      }
+      return;
+    }
+    if (!node) {
+      node = document.createElement("span");
+      node.className = "chart-metric-delta";
+      host.appendChild(node);
+    }
+    node.textContent = text;
+    node.style.display = "";
+    // 内联样式：本文件无权改 style.css，且 .chart-metric 是 flex + gap:8px，负 margin 收一下行距
+    node.style.marginTop = "-4px";
+    node.style.fontSize = "11px";
+    node.style.lineHeight = "1.25";
+    node.style.fontWeight = "500";
+    node.style.letterSpacing = "0.01em";
+    node.style.whiteSpace = "nowrap";
+    node.style.textAlign = "center";
+    node.style.fontVariantNumeric = "tabular-nums";
+    // 统一中性色 + 箭头：对比百分比不代表收支好坏，刻意不用红绿
+    node.style.color = color || "";
+  }
+
+  function renderOverviewDeltas(totals, records) {
+    var prev = previousTotals(records);
+    var color = mutedColor();
+    renderMetricDelta("chart-total-expense", totals.expense, prev.expense, color);
+    renderMetricDelta("chart-total-income", totals.income, prev.income, color);
+    renderMetricDelta("chart-total-net", totals.net, prev.net, color);
   }
 
   function trendOption(buckets, seriesKey) {
@@ -1023,8 +1204,11 @@
     var records = pageState.records || [];
     var range = periodRange(pageState.period, pageState.anchor);
     var buckets = aggregate(records, range);
+    var totals = totalsOf(buckets);
     renderPeriodLabel(range);
-    renderOverview(totalsOf(buckets));
+    renderOverview(totals);
+    // B3-03：三张统计卡下方补一句「较上期」对比（纯本地计算，上期无基数就留白/破折号）
+    renderOverviewDeltas(totals, records);
     renderTrend(buckets);
     // v0.15.5：两张新图跟着周期 / 翻页 / 换肤一起重绘
     renderCompare(buckets, range);
@@ -1034,6 +1218,8 @@
     renderSummary(buckets, range);
     syncPeriodButtons();
     syncSeriesButtons();
+    // B3-01：进页面 / 重绘时温和恢复上次选中的子菜单高亮（不强制滚动，避免打断阅读）
+    syncSectionButtons(readStoredSection());
   }
 
   /** script.js 的 state 是全局词法变量（const），只能按名字取，不在 window 上 */
@@ -1097,16 +1283,12 @@
     }
   }
 
+  function cardOfSection(section) {
+    return $(SECTION_CARD_MAP[section] || "chart-overview");
+  }
+
   function scrollToCard(section) {
-    var map = {
-      overview: "chart-overview",
-      trend: "chart-trend-card",
-      compare: "chart-compare-card",
-      category: "chart-category-card",
-      cumulative: "chart-cumulative-card",
-      summary: "chart-summary-card",
-    };
-    var target = $(map[section] || "chart-overview");
+    var target = cardOfSection(section);
     if (target) {
       target.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -1153,13 +1335,12 @@
       }
       var subnavButton = event.target.closest("[data-chart-section]");
       if (subnavButton) {
-        Array.prototype.forEach.call(
-          document.querySelectorAll("[data-chart-section]"),
-          function (item) {
-            item.classList.toggle("active", item === subnavButton);
-          }
-        );
-        scrollToCard(subnavButton.getAttribute("data-chart-section"));
+        var section = subnavButton.getAttribute("data-chart-section");
+        syncSectionButtons(section);
+        // B3-01：切完定位 + 目标卡片短暂高亮，并记住这次选择（下次进页面温和恢复）
+        scrollToCard(section);
+        flashCard(cardOfSection(section));
+        storeSection(section);
       }
     });
 
