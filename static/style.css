@@ -16653,3 +16653,228 @@ body.chart-fs-open .main {
     font-size: 12.5px;
   }
 }
+
+/* ============================================================================
+ * v0.16.5 投资总览（「我的」页卡片 + 跨账户弹窗）
+ * 只新增选择器，不改任何既有规则；汇总卡复用 .debt-mgr-*，
+ * 盈亏配色沿用 .is-up（涨/赚，红）/ .is-down（跌/亏，绿）的中国股市习惯。
+ * ========================================================================== */
+.invest-overview-dialog {
+  max-width: 640px;
+}
+
+.io-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.io-summary {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-bottom: 10px;
+}
+
+/* .debt-mgr-value 自带 color:var(--text-main)，盈亏色选择器要比它更具体才生效 */
+.io-summary .debt-mgr-value.is-up {
+  color: var(--color-expense);
+}
+
+.io-summary .debt-mgr-value.is-down {
+  color: var(--color-income);
+}
+
+.io-note {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.io-section-title {
+  margin: 14px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.io-account-list,
+.io-holding-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- 账户摘要行：名称 / 持仓数 | 市值 / 盈亏 ---------- */
+.io-account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.io-account-name {
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.io-account-count {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.io-account-mv {
+  color: var(--text-main);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.io-account-pl {
+  min-width: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+  text-align: right;
+  grid-column: 3;
+}
+
+.io-account-pl.is-up {
+  color: var(--color-expense);
+}
+
+.io-account-pl.is-down {
+  color: var(--color-income);
+}
+
+/* ---------- 持仓行：抬头一行 + 归属一行 + 四项数值网格 ---------- */
+.io-holding-row {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.io-holding-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.io-holding-name {
+  min-width: 0;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.io-holding-ticker {
+  margin-left: 6px;
+  font-weight: 400;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.io-holding-pl {
+  flex: 0 0 auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.io-holding-pl.is-up {
+  color: var(--color-expense);
+}
+
+.io-holding-pl.is-down {
+  color: var(--color-income);
+}
+
+.io-holding-where {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* 4 列数值区：minmax(0,1fr) 保证 390 窄屏也不横向溢出 */
+.io-holding-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px 8px;
+  margin-top: 8px;
+}
+
+.io-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+
+.io-kv em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.io-kv b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .io-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 账户摘要窄屏两行：第一行名称+持仓数，第二行市值+盈亏 */
+  .io-account-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .io-account-count {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+  .io-account-mv {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: left;
+  }
+  .io-account-pl {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .io-head-actions .btn {
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+}

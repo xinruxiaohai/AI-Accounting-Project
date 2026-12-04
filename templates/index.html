@@ -962,6 +962,18 @@
             </div>
           </div>
 
+        <!-- ============ 投资总览：所有投资账户的持仓与盈亏汇总 ============ -->
+        <div class="panel invest-overview-card" id="invest-overview-card">
+          <div class="export-head">
+            <h3>投资总览</h3>
+            <span class="export-badge">持仓 / 盈亏</span>
+          </div>
+          <p class="debts-hint" id="invest-overview-hint">基金、股票、黄金各账户的市值与盈亏，一眼看全。</p>
+          <div class="profile-actions">
+            <button class="btn btn-light btn-sm" type="button" id="open-invest-overview-btn">查看投资总览</button>
+          </div>
+        </div>
+
         <!-- ============ 借贷管理：完整借贷台账（借出 / 借入 / 已结清，含筛选与汇总） ============ -->
         <div class="panel debt-manager-card" id="debt-manager-card">
           <div class="export-head">
@@ -1245,6 +1257,49 @@
               </form>
 
               <div class="fd-list" id="fd-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 投资总览：跨账户持仓与盈亏汇总（只读，数字全部由服务端算好） ============ -->
+      <div class="modal fade invest-overview-modal" id="invest-overview-modal" tabindex="-1" aria-labelledby="invest-overview-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable debt-manager-dialog invest-overview-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title" id="invest-overview-title">投资总览</h2>
+              <div class="io-head-actions">
+                <button class="btn btn-sm btn-light" type="button" id="invest-overview-refresh">刷新</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+              </div>
+            </div>
+            <div class="modal-body">
+              <div class="debt-mgr-summary io-summary" id="invest-overview-summary">
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">持仓市值</span>
+                  <strong class="debt-mgr-value" id="io-sum-market-value">¥0.00</strong>
+                </div>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">总成本</span>
+                  <strong class="debt-mgr-value" id="io-sum-cost">¥0.00</strong>
+                </div>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">总盈亏</span>
+                  <strong class="debt-mgr-value" id="io-sum-total-pl">—</strong>
+                </div>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">当日盈亏</span>
+                  <strong class="debt-mgr-value" id="io-sum-day-pl">—</strong>
+                </div>
+              </div>
+
+              <p class="io-note" id="invest-overview-note" hidden></p>
+
+              <h3 class="io-section-title">账户分组</h3>
+              <div class="io-account-list" id="invest-overview-accounts" aria-live="polite"></div>
+
+              <h3 class="io-section-title">持仓明细</h3>
+              <div class="io-holding-list" id="invest-overview-holdings" aria-live="polite"></div>
             </div>
           </div>
         </div>
