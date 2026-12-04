@@ -974,6 +974,18 @@
           </div>
         </div>
 
+        <!-- ============ 定存管理：存款台账（本金 / 利率 / 到期 / 预计利息） ============ -->
+        <div class="panel fixed-deposit-card" id="fixed-deposit-card">
+          <div class="export-head">
+            <h3>定存管理</h3>
+            <span class="export-badge">到期提醒</span>
+          </div>
+          <p class="debts-hint" id="fixed-deposit-hint">记录定期存款的本金、利率与到期日，自动算预计利息，到期提前提醒。</p>
+          <div class="profile-actions">
+            <button class="btn btn-light btn-sm" type="button" id="open-fixed-deposit-btn">查看定存台账</button>
+          </div>
+        </div>
+
         <!-- ============ 通讯录：收缩成与「我的账本」同尺寸的小卡片，内容进弹窗 ============ -->
         <div class="panel contacts-panel" id="contacts-panel">
           <div class="export-head">
@@ -1144,6 +1156,83 @@
                 </div>
               </div>
               <div class="stat-detail-list" id="debt-manager-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 定存管理：存款台账（列表 + 新增/编辑表单） ============ -->
+      <div class="modal fade" id="fixed-deposit-modal" tabindex="-1" aria-labelledby="fixed-deposit-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable debt-manager-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title" id="fixed-deposit-title">定存管理</h2>
+              <div class="fd-head-actions">
+                <button class="btn btn-sm btn-primary" type="button" id="fd-add-btn">+ 新增定存</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+              </div>
+            </div>
+            <div class="modal-body">
+              <div class="debt-summary fd-summary" id="fd-summary">
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">存续本金</span>
+                  <strong class="debt-summary-value" id="fd-sum-principal">¥0.00</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">预计利息</span>
+                  <strong class="debt-summary-value amt-income" id="fd-sum-interest">¥0.00</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">已到期</span>
+                  <strong class="debt-summary-value" id="fd-sum-matured">0 笔</strong>
+                </div>
+              </div>
+
+              <!-- 新增 / 编辑表单（默认隐藏） -->
+              <form class="fd-form" id="fd-form" hidden autocomplete="off">
+                <input type="hidden" id="fd-id" value="">
+                <div class="fd-form-grid">
+                  <label class="fd-field">
+                    <span>名称</span>
+                    <input class="form-control form-control-sm" id="fd-name" type="text" maxlength="30" placeholder="如：招行一年定存">
+                  </label>
+                  <label class="fd-field">
+                    <span>本金<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="fd-principal" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                  </label>
+                  <label class="fd-field">
+                    <span>年利率 %<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="fd-rate" type="number" min="0" step="0.01" inputmode="decimal" placeholder="如 2.75">
+                  </label>
+                  <label class="fd-field">
+                    <span>存期(月)<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="fd-term" type="number" min="1" step="1" inputmode="numeric" placeholder="12">
+                  </label>
+                  <label class="fd-field">
+                    <span>起存日<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="fd-start" type="date">
+                  </label>
+                  <label class="fd-field">
+                    <span>到期日<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="fd-maturity" type="date">
+                  </label>
+                  <label class="fd-field">
+                    <span>关联账户</span>
+                    <input class="form-control form-control-sm" id="fd-account" type="text" maxlength="30" placeholder="如：储蓄卡">
+                  </label>
+                  <label class="fd-field">
+                    <span>备注</span>
+                    <input class="form-control form-control-sm" id="fd-remark" type="text" maxlength="60" placeholder="可不填">
+                  </label>
+                </div>
+                <div class="fd-form-hint" id="fd-form-hint">预计利息按“本金 × 年利率 ÷ 100 × 存期月 ÷ 12”自动计算。</div>
+                <div class="fd-form-actions">
+                  <button class="btn btn-sm btn-outline-secondary" type="button" id="fd-cancel-btn">取消</button>
+                  <button class="btn btn-sm btn-primary" type="submit" id="fd-save-btn">保存</button>
+                </div>
+              </form>
+
+              <div class="fd-list" id="fd-list" aria-live="polite"></div>
             </div>
           </div>
         </div>

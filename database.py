@@ -1777,6 +1777,188 @@ def _migrate_email_verification(conn):
     )
 
 
+def _migrate_fixed_deposit(conn):
+    """v0.16.3 定存（FixedDeposit）迁移（幂等）：建 fixed_deposits 表 + 索引。
+
+    只 CREATE IF NOT EXISTS，绝不 ALTER / DROP 任何既有表。
+    - annual_rate 存百分比数值（2.75 表示年化 2.75%）
+    - interest 为预计利息 = 本金 × annual_rate/100 × term_months/12（四舍五入到分）
+    - status: active（存续中）/ matured（已到期未取）/ withdrawn（已取出）
+    - 关联资金账户用 account 名称字符串，与 records.account 口径一致，便于取出时生成流水
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS fixed_deposits (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id       INTEGER NOT NULL,
+            name          TEXT    NOT NULL DEFAULT '',
+            principal     REAL    NOT NULL,
+            annual_rate   REAL    NOT NULL,
+            term_months   INTEGER NOT NULL,
+            start_date    TEXT    NOT NULL,
+            maturity_date TEXT    NOT NULL,
+            account       TEXT    NOT NULL DEFAULT '',
+            interest      REAL    NOT NULL DEFAULT 0,
+            status        TEXT    NOT NULL DEFAULT 'active',
+            remark        TEXT    NOT NULL DEFAULT '',
+            created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_fixed_deposits_user_status "
+        "ON fixed_deposits(user_id, status)"
+    )
+
+
+FIXED_DEPOSIT_STATUSES = ("active", "matured", "withdrawn")
+
+
+def _fixed_deposit_interest(principal, annual_rate, term_months):
+    """预计利息 = 本金 × 年利率/100 × 存期月/12，四舍五入到分。"""
+    try:
+        return round(
+            float(principal) * float(annual_rate) / 100.0 * float(term_months) / 12.0,
+            2,
+        )
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _row_to_fixed_deposit(row):
+    d = dict(row)
+    d["principal"] = round(float(d.get("principal") or 0), 2)
+    d["annual_rate"] = round(float(d.get("annual_rate") or 0), 4)
+    d["interest"] = round(float(d.get("interest") or 0), 2)
+    d["term_months"] = int(d.get("term_months") or 0)
+    # days_left：距到期日天数（正=还差几天，负=已过几天，None=无到期日）
+    d["days_left"] = None
+    try:
+        from datetime import date as _date
+
+        mat = str(d.get("maturity_date") or "")[:10]
+        if mat:
+            y, m, dd = [int(x) for x in mat.split("-")]
+            d["days_left"] = (_date(y, m, dd) - _date.today()).days
+    except Exception:
+        d["days_left"] = None
+    return d
+
+
+def list_fixed_deposits(status=None):
+    conn = get_conn()
+    try:
+        sql = "SELECT * FROM fixed_deposits WHERE user_id = ?"
+        params = [_uid()]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY start_date DESC, id DESC"
+        return [_row_to_fixed_deposit(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def get_fixed_deposit(deposit_id):
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM fixed_deposits WHERE id = ? AND user_id = ?",
+            (deposit_id, _uid()),
+        ).fetchone()
+        return _row_to_fixed_deposit(row) if row else None
+    finally:
+        conn.close()
+
+
+def create_fixed_deposit(payload):
+    conn = get_conn()
+    try:
+        principal = round(float(payload.get("principal") or 0), 2)
+        annual_rate = float(payload.get("annual_rate") or 0)
+        term_months = int(payload.get("term_months") or 0)
+        interest = _fixed_deposit_interest(principal, annual_rate, term_months)
+        status = payload.get("status")
+        if status not in FIXED_DEPOSIT_STATUSES:
+            status = "active"
+        with conn:
+            cur = conn.execute(
+                """INSERT INTO fixed_deposits
+                   (user_id, name, principal, annual_rate, term_months,
+                    start_date, maturity_date, account, interest, status, remark)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    _uid(),
+                    (payload.get("name") or "").strip(),
+                    principal,
+                    annual_rate,
+                    term_months,
+                    str(payload.get("start_date") or "").strip(),
+                    str(payload.get("maturity_date") or "").strip(),
+                    (payload.get("account") or "").strip(),
+                    interest,
+                    status,
+                    (payload.get("remark") or "").strip(),
+                ),
+            )
+            new_id = cur.lastrowid
+        return get_fixed_deposit(new_id)
+    finally:
+        conn.close()
+
+
+def update_fixed_deposit(deposit_id, payload):
+    current = get_fixed_deposit(deposit_id)
+    if not current:
+        return None
+    conn = get_conn()
+    try:
+        principal = round(float(payload.get("principal", current["principal"]) or 0), 2)
+        annual_rate = float(payload.get("annual_rate", current["annual_rate"]) or 0)
+        term_months = int(payload.get("term_months", current["term_months"]) or 0)
+        interest = _fixed_deposit_interest(principal, annual_rate, term_months)
+        status = payload.get("status") or current["status"]
+        if status not in FIXED_DEPOSIT_STATUSES:
+            status = current["status"]
+        with conn:
+            conn.execute(
+                """UPDATE fixed_deposits SET
+                   name=?, principal=?, annual_rate=?, term_months=?,
+                   start_date=?, maturity_date=?, account=?, interest=?, status=?, remark=?
+                   WHERE id=? AND user_id=?""",
+                (
+                    (payload.get("name", current["name"]) or "").strip(),
+                    principal,
+                    annual_rate,
+                    term_months,
+                    str(payload.get("start_date", current["start_date"]) or "").strip(),
+                    str(payload.get("maturity_date", current["maturity_date"]) or "").strip(),
+                    (payload.get("account", current["account"]) or "").strip(),
+                    interest,
+                    status,
+                    (payload.get("remark", current["remark"]) or "").strip(),
+                    deposit_id,
+                    _uid(),
+                ),
+            )
+        return get_fixed_deposit(deposit_id)
+    finally:
+        conn.close()
+
+
+def delete_fixed_deposit(deposit_id):
+    conn = get_conn()
+    try:
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM fixed_deposits WHERE id = ? AND user_id = ?",
+                (deposit_id, _uid()),
+            )
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
 def save_email_code(email, code_hash, purpose, ttl_seconds):
     """写 / 覆盖一条验证码（同一 email+purpose 只保留最新一条），返回 created_at（epoch 秒）。"""
     now = time.time()
@@ -2576,6 +2758,11 @@ def init_db():
         # records 表零改动；首页卡片偏好复用 app_settings，本节不建表。
         with conn:
             ensure_phase2_tables(conn)
+
+        # v0.16.3 定存（FixedDeposit）：全新独立表（幂等 CREATE IF NOT EXISTS），
+        # 只建 fixed_deposits，records / accounts 等既有表零改动。
+        with conn:
+            _migrate_fixed_deposit(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动

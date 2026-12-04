@@ -5869,6 +5869,73 @@ def reimburse_record(record_id):
     return jsonify(record=record, flow=flow, message="已标记报销并入账")
 
 
+# ---------------- v0.16.3 定存（FixedDeposit） ----------------
+
+
+def _validate_fixed_deposit_payload(data, creating):
+    """定存新增/编辑的公共校验。creating=True 时本金/存期/起存日/到期日必填。"""
+    try:
+        if data.get("principal") is not None and float(data.get("principal")) <= 0:
+            return "本金必须大于 0"
+        if data.get("annual_rate") is not None and float(data.get("annual_rate")) < 0:
+            return "年利率不能为负"
+        if data.get("term_months") is not None and int(data.get("term_months")) <= 0:
+            return "存期必须大于 0 个月"
+    except (TypeError, ValueError):
+        return "本金 / 年利率 / 存期格式不正确"
+    if creating:
+        if data.get("principal") is None or data.get("term_months") is None:
+            return "请填写本金与存期"
+        if not str(data.get("start_date") or "").strip():
+            return "请填写起存日期"
+        if not str(data.get("maturity_date") or "").strip():
+            return "请填写到期日期"
+    return None
+
+
+@app.route("/api/fixed-deposits", methods=["GET"])
+def list_fixed_deposits_api():
+    """定存列表；?status=active|matured|withdrawn 可选筛选。"""
+    status = (request.args.get("status") or "").strip()
+    if status and status not in database.FIXED_DEPOSIT_STATUSES:
+        return jsonify(error="status 只能是 active / matured / withdrawn"), 400
+    deposits = database.list_fixed_deposits(status=status or None)
+    return jsonify(count=len(deposits), deposits=deposits)
+
+
+@app.route("/api/fixed-deposits", methods=["POST"])
+def create_fixed_deposit_api():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+    error = _validate_fixed_deposit_payload(data, creating=True)
+    if error:
+        return jsonify(error=error), 400
+    deposit = database.create_fixed_deposit(data)
+    return jsonify(deposit), 201
+
+
+@app.route("/api/fixed-deposits/<int:deposit_id>", methods=["PUT"])
+def update_fixed_deposit_api(deposit_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+    error = _validate_fixed_deposit_payload(data, creating=False)
+    if error:
+        return jsonify(error=error), 400
+    deposit = database.update_fixed_deposit(deposit_id, data)
+    if deposit is None:
+        return jsonify(error="定存记录不存在"), 404
+    return jsonify(deposit)
+
+
+@app.route("/api/fixed-deposits/<int:deposit_id>", methods=["DELETE"])
+def delete_fixed_deposit_api(deposit_id):
+    if not database.delete_fixed_deposit(deposit_id):
+        return jsonify(error="定存记录不存在"), 404
+    return jsonify(ok=True)
+
+
 # ---------------- 图标素材库（v0.12.3） ----------------
 
 

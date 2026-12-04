@@ -9444,6 +9444,52 @@ function bindEvents() {
     });
   });
 
+  // v0.16.3 定存管理：入口 / 新增·取消·提交 / 列表编辑·取出·删除 / 利息实时预览
+  if ($("open-fixed-deposit-btn")) {
+    $("open-fixed-deposit-btn").addEventListener("click", openFixedDeposit);
+  }
+  if ($("fd-add-btn")) {
+    $("fd-add-btn").addEventListener("click", function () {
+      openFdForm(null);
+    });
+  }
+  if ($("fd-cancel-btn")) {
+    $("fd-cancel-btn").addEventListener("click", closeFdForm);
+  }
+  if ($("fd-form")) {
+    $("fd-form").addEventListener("submit", submitFdForm);
+  }
+  ["fd-principal", "fd-rate", "fd-term"].forEach(function (id) {
+    const el = $(id);
+    if (el) {
+      el.addEventListener("input", updateFdHint);
+    }
+  });
+  if ($("fd-list")) {
+    $("fd-list").addEventListener("click", function (event) {
+      const edit = event.target.closest("[data-fd-edit]");
+      if (edit) {
+        const id = edit.getAttribute("data-fd-edit");
+        const deposit = fdCache.find(function (item) {
+          return Number(item.id) === Number(id);
+        });
+        if (deposit) {
+          openFdForm(deposit);
+        }
+        return;
+      }
+      const statusBtn = event.target.closest("[data-fd-status]");
+      if (statusBtn) {
+        markFdWithdrawn(statusBtn.getAttribute("data-fd-status"));
+        return;
+      }
+      const del = event.target.closest("[data-fd-del]");
+      if (del) {
+        deleteFd(del.getAttribute("data-fd-del"));
+      }
+    });
+  }
+
   // v0.13.8：三个业务弹窗的确认按钮
   if ($("repay-confirm")) {
     $("repay-confirm").addEventListener("click", submitRepay);
@@ -10996,6 +11042,306 @@ async function onDebtManagerAction(action, id) {
       toast(error.message, "error");
     }
   }
+}
+
+/* ============================================================================
+ * v0.16.3 定存管理（FixedDeposit）：本金/利率/存期/到期日 + 自动算预计利息
+ * 后端 /api/fixed-deposits，表 fixed_deposits（纯新增，不动 records/accounts）
+ * 取出只改本表状态，不自动生成账务流水，避免污染账本
+ * ========================================================================== */
+let fdCache = [];
+let fdInstance = null;
+
+const FD_STATUS_LABEL = { active: "存续中", matured: "已到期", withdrawn: "已取出" };
+
+async function loadFixedDeposits() {
+  const list = $("fd-list");
+  if (!list) {
+    return;
+  }
+  list.innerHTML =
+    '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
+  let deposits = [];
+  try {
+    const data = await api("/api/fixed-deposits");
+    deposits = data.deposits || [];
+  } catch (error) {
+    deposits = [];
+  }
+  fdCache = deposits;
+  let principal = 0;
+  let interest = 0;
+  let matured = 0;
+  deposits.forEach(function (d) {
+    if (d.status === "active") {
+      principal += Number(d.principal || 0);
+      interest += Number(d.interest || 0);
+      if (typeof d.days_left === "number" && d.days_left <= 0) {
+        matured += 1;
+      }
+    } else if (d.status === "matured") {
+      matured += 1;
+    }
+  });
+  if ($("fd-sum-principal")) {
+    $("fd-sum-principal").textContent = money(cents(principal));
+  }
+  if ($("fd-sum-interest")) {
+    $("fd-sum-interest").textContent = money(cents(interest));
+  }
+  if ($("fd-sum-matured")) {
+    $("fd-sum-matured").textContent = matured + " 笔";
+  }
+  renderFixedDepositList();
+}
+
+function fdCardHtml(d) {
+  const st = d.status || "active";
+  const daysLeft = typeof d.days_left === "number" ? d.days_left : null;
+  const overdue = st === "active" && daysLeft !== null && daysLeft <= 0;
+  const soon = st === "active" && daysLeft !== null && daysLeft > 0 && daysLeft <= 30;
+  let badgeText = FD_STATUS_LABEL[st] || st;
+  let badgeCls = "is-unpaid";
+  if (st === "withdrawn") {
+    badgeCls = "is-paid";
+  } else if (st === "matured" || overdue) {
+    badgeText = "已到期";
+    badgeCls = "is-overdue";
+  } else if (soon) {
+    badgeText = "即将到期";
+    badgeCls = "is-overdue";
+  }
+  const dayText =
+    st === "active" && daysLeft !== null
+      ? daysLeft > 0
+        ? "还剩 " + daysLeft + " 天到期"
+        : "已过期 " + Math.abs(daysLeft) + " 天"
+      : "";
+  const meta =
+    '<div class="stat-card-meta">' +
+    "<span>年利率 " +
+    escapeHtml(String(d.annual_rate)) +
+    "%</span>" +
+    "<span>存期 " +
+    escapeHtml(String(d.term_months)) +
+    " 个月</span>" +
+    "<span>" +
+    escapeHtml(String(d.start_date || "").slice(0, 10)) +
+    " → " +
+    escapeHtml(String(d.maturity_date || "").slice(0, 10)) +
+    "</span>" +
+    "</div>";
+  const moneyRow =
+    '<div class="stat-card-money">' +
+    '<span class="stat-card-remain">本金 ' +
+    money(cents(d.principal)) +
+    "</span>" +
+    '<span class="stat-card-repaid">预计利息 ' +
+    money(cents(d.interest)) +
+    "</span>" +
+    "</div>";
+  const sub =
+    dayText || d.account
+      ? '<div class="fd-dayleft">' +
+        escapeHtml(
+          [dayText, d.account ? "账户 " + d.account : "", d.remark || ""]
+            .filter(Boolean)
+            .join(" · ")
+        ) +
+        "</div>"
+      : "";
+  const actions =
+    '<div class="stat-card-actions">' +
+    '<button type="button" class="btn btn-sm btn-outline-secondary" data-fd-edit="' +
+    d.id +
+    '">编辑</button>' +
+    (st !== "withdrawn"
+      ? '<button type="button" class="btn btn-sm btn-outline-primary" data-fd-status="' +
+        d.id +
+        '">标记取出</button>'
+      : "") +
+    '<button type="button" class="btn btn-sm btn-outline-danger" data-fd-del="' +
+    d.id +
+    '">删除</button>' +
+    "</div>";
+  return (
+    '<div class="stat-card' +
+    (st !== "active" ? " is-settled" : "") +
+    '">' +
+    '<div class="stat-card-head">' +
+    '<span class="stat-card-title">' +
+    escapeHtml(d.name || "未命名定存") +
+    "</span>" +
+    statStatusBadge(badgeText, badgeCls) +
+    "</div>" +
+    meta +
+    moneyRow +
+    sub +
+    actions +
+    "</div>"
+  );
+}
+
+function renderFixedDepositList() {
+  const list = $("fd-list");
+  if (!list) {
+    return;
+  }
+  if (!fdCache.length) {
+    list.innerHTML = emptyBlockHtml(
+      "还没有定存记录，点右上角「+ 新增定存」把定期存款记下来"
+    );
+    return;
+  }
+  list.innerHTML = fdCache.map(fdCardHtml).join("");
+}
+
+function updateFdHint() {
+  const hint = $("fd-form-hint");
+  if (!hint) {
+    return;
+  }
+  const p = Number(($("fd-principal") || {}).value || 0);
+  const r = Number(($("fd-rate") || {}).value || 0);
+  const t = Number(($("fd-term") || {}).value || 0);
+  if (p > 0 && r >= 0 && t > 0) {
+    const interest = Math.round((p * r) / 100 * (t / 12) * 100) / 100;
+    hint.textContent =
+      "预计利息 " +
+      money(cents(interest)) +
+      "，到期本息合计 " +
+      money(cents(p + interest)) +
+      "。";
+  } else {
+    hint.textContent = "预计利息按「本金 × 年利率 ÷ 100 × 存期月 ÷ 12」自动计算。";
+  }
+}
+
+function openFdForm(deposit) {
+  const form = $("fd-form");
+  if (!form) {
+    return;
+  }
+  form.hidden = false;
+  $("fd-id").value = deposit ? deposit.id : "";
+  $("fd-name").value = deposit ? deposit.name || "" : "";
+  $("fd-principal").value = deposit ? String(deposit.principal) : "";
+  $("fd-rate").value = deposit ? String(deposit.annual_rate) : "";
+  $("fd-term").value = deposit ? String(deposit.term_months) : "";
+  $("fd-start").value = deposit
+    ? String(deposit.start_date || "").slice(0, 10)
+    : todayText();
+  $("fd-maturity").value = deposit
+    ? String(deposit.maturity_date || "").slice(0, 10)
+    : "";
+  $("fd-account").value = deposit ? deposit.account || "" : "";
+  $("fd-remark").value = deposit ? deposit.remark || "" : "";
+  updateFdHint();
+  try {
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    /* 老内核不支持平滑滚动，忽略 */
+  }
+  if ($("fd-principal")) {
+    $("fd-principal").focus();
+  }
+}
+
+function closeFdForm() {
+  const form = $("fd-form");
+  if (form) {
+    form.hidden = true;
+  }
+}
+
+async function submitFdForm(event) {
+  if (event) {
+    event.preventDefault();
+  }
+  const id = ($("fd-id") || {}).value || "";
+  const payload = {
+    name: (($("fd-name") || {}).value || "").trim(),
+    principal: Number((($("fd-principal") || {}).value || "") || 0),
+    annual_rate: Number((($("fd-rate") || {}).value || "") || 0),
+    term_months: Number((($("fd-term") || {}).value || "") || 0),
+    start_date: ($("fd-start") || {}).value || "",
+    maturity_date: ($("fd-maturity") || {}).value || "",
+    account: (($("fd-account") || {}).value || "").trim(),
+    remark: (($("fd-remark") || {}).value || "").trim(),
+  };
+  if (!(payload.principal > 0)) {
+    toast("本金必须大于 0", "error");
+    return;
+  }
+  if (!(payload.term_months > 0)) {
+    toast("存期必须大于 0 个月", "error");
+    return;
+  }
+  if (!payload.start_date || !payload.maturity_date) {
+    toast("请填写起存日与到期日", "error");
+    return;
+  }
+  const button = $("fd-save-btn");
+  setButtonBusy(button, true, "保存中…");
+  try {
+    if (id) {
+      await api("/api/fixed-deposits/" + id, jsonOptions("PUT", payload));
+      toast("定存已更新", "success");
+    } else {
+      await api("/api/fixed-deposits", jsonOptions("POST", payload));
+      toast("定存已添加", "success");
+    }
+    closeFdForm();
+    await loadFixedDeposits();
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setButtonBusy(button, false);
+  }
+}
+
+async function markFdWithdrawn(id) {
+  if (
+    !askConfirm(
+      "fd-withdraw-" + id,
+      "标记为已取出？本金与利息请记得记入账户（本功能不自动生成流水）"
+    )
+  ) {
+    return;
+  }
+  try {
+    await api("/api/fixed-deposits/" + id, jsonOptions("PUT", { status: "withdrawn" }));
+    toast("已标记为取出", "success");
+    await loadFixedDeposits();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function deleteFd(id) {
+  if (!askConfirm("fd-del-" + id, "删除这条定存记录？不会影响已记的账目")) {
+    return;
+  }
+  try {
+    await api("/api/fixed-deposits/" + id, { method: "DELETE" });
+    toast("已删除", "success");
+    await loadFixedDeposits();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function openFixedDeposit() {
+  const el = $("fixed-deposit-modal");
+  if (!el || !window.bootstrap) {
+    return;
+  }
+  if (!fdInstance) {
+    fdInstance = new window.bootstrap.Modal(el);
+  }
+  closeFdForm();
+  loadFixedDeposits();
+  fdInstance.show();
 }
 
 async function reopenStatDetail() {
