@@ -16069,3 +16069,162 @@ body.is-sidebar-collapsed #sidebar-toggle {
     outline-offset: 1px;
   }
 }
+
+/* ============================================================
+   v0.16 · 移动端账单卡片流（模块 N）
+   ------------------------------------------------------------
+   背景：账单页在手机上是 9 列横向大表格，必须左右拖着看，这是
+   和木木记账最直观的差距。这里让表格只在桌面出现，≤768px 一律
+   换成「月份分组头 + 单笔卡片」的纵向流。
+
+   约束：
+   1. 新增的 .bills-card-feed 默认 display:none，桌面端零影响；
+      隐藏表格只在 max-width:768px 内生效，不动 1280 布局。
+   2. 卡片与表格同一份数据、同一份筛选结果、同一个
+      LS_BILLS_MONTH 折叠状态，两端口径不会漂移。
+   3. 只做呈现：金额语义色继续走 .amt-income / .amt-expense /
+      .amt-neutral，不新增财务配色。
+   ============================================================ */
+
+.bills-card-feed {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* 1) 9 列大表格在手机上让位（!important 因为 .table-responsive 自身有 display） */
+  .bills-table-wrap {
+    display: none !important;
+  }
+
+  .bills-card-feed {
+    display: block;
+    margin: 2px 0 4px;
+    padding: 0 2px 2px;
+  }
+
+  /* 2) 月份分组头：与表格共用折叠 key，点它两端一起收起/展开 */
+  .bills-card-month {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    min-height: 40px;
+    padding: 12px 4px 6px;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text-strong);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .bills-card-month:first-child {
+    padding-top: 4px;
+  }
+  .bills-card-month::before {
+    content: "−";
+    flex: 0 0 auto;
+    width: 14px;
+    margin-right: -4px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--text-dim);
+    text-align: center;
+  }
+  .bills-card-month.is-collapsed::before {
+    content: "+";
+  }
+  .bills-card-month-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bills-card-month .bills-month-sub {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .bills-card-month:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
+
+  /* 3) 单笔卡片：左侧分类图标 / 中间分类+副标题 / 右侧金额+余额 */
+  .bills-card-feed .bills-card {
+    grid-template-columns: 38px minmax(0, 1fr) auto;
+    gap: 10px;
+    width: 100%;
+    min-height: 58px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    -webkit-tap-highlight-color: transparent;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  }
+  .bills-card-feed .bills-card + .bills-card {
+    margin-top: 8px;
+  }
+  .bills-card-feed .bills-card:hover {
+    background: var(--surface-2);
+    border-color: var(--line-strong);
+  }
+  .bills-card-feed .bills-card:active {
+    transform: scale(0.994);
+    background: var(--surface-2);
+  }
+  .bills-card-feed .bills-card:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 1px;
+  }
+  /* 批量态：最左多一列复选框，仍在同一行内不换行 */
+  .bills-card-feed .bills-card.is-batch {
+    grid-template-columns: 20px 38px minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .bills-card-feed .bills-card.is-batch-selected {
+    border-color: var(--warm-accent);
+    background: var(--warm-accent-soft);
+  }
+  .bills-card-check {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .bills-card-check .batch-check {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+  }
+
+  /* 4) 字号微调：手机上分类要一眼看清，金额要压过副标题 */
+  .bills-card-feed .feed-main {
+    gap: 3px;
+  }
+  .bills-card-feed .feed-cat {
+    font-size: 13.5px;
+  }
+  .bills-card-feed .feed-note {
+    font-size: 11.5px;
+    line-height: 1.35;
+  }
+  .bills-card-feed .feed-amount {
+    font-size: 14.5px;
+    white-space: nowrap;
+  }
+  .bills-card-feed .feed-balance {
+    font-size: 10.5px;
+    white-space: nowrap;
+  }
+
+  /* 5) 空态 / 加载态复用 .feed-empty，与首页账单流观感一致 */
+  .bills-card-feed .feed-empty {
+    padding: 30px 12px;
+    text-align: center;
+    color: var(--text-muted);
+    font-size: 12.8px;
+  }
+}
