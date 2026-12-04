@@ -2099,6 +2099,9 @@ def _init_db_mysql_schema_guard():
             _ensure_temp_notice_schema(conn)
             # v0.15.2：截图去重指纹两列（同样只做幂等 ADD COLUMN）
             _ensure_record_fingerprint_schema(conn)
+            # v0.16 Phase2：7 张全新独立表（标签/预算/分账/分期/退款/合并），
+            # 只走 CREATE TABLE / INDEX IF NOT EXISTS，绝不 ALTER 既有表。
+            ensure_phase2_tables(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -2563,6 +2566,17 @@ def init_db():
         with conn:
             _ensure_temp_notice_schema(conn)
 
+        # 同步协议 v1：旁路同步表（幂等 CREATE IF NOT EXISTS）。
+        # 只在旁路建 sync_meta / sync_state，绝不 ALTER / DROP 任何业务表。
+        with conn:
+            _ensure_sync_schema(conn)
+
+        # v0.16 Phase 2：标签 / 预算 / 分账 / 分期 / 退款 / 合并 7 张全新独立表。
+        # 独占一个 with conn: 块（DDL 会隐式提交），只 CREATE IF NOT EXISTS，
+        # records 表零改动；首页卡片偏好复用 app_settings，本节不建表。
+        with conn:
+            ensure_phase2_tables(conn)
+
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
         with conn:
@@ -2729,6 +2743,19 @@ def create_category(name, parent_id=None, category_type="expense", icon_key="", 
             except sqlite3.IntegrityError:
                 # 并发窗口内的同名插入：转成「已存在」语义，app.py 靠这四个字判 409
                 return None, "同级下已存在同名分类"
+            # 同步钩子：分类新增
+            _sync_write_meta(
+                conn,
+                "category",
+                _sync_entity_key(uid, cur.lastrowid),
+                str(cur.lastrowid),
+                "upsert",
+                _sync_row_payload(
+                    conn, "categories", "id = ? AND user_id = ?", (cur.lastrowid, uid)
+                )
+                or {"user_id": uid, "id": cur.lastrowid, "name": name},
+                user_id=uid,
+            )
             return {
                 "id": cur.lastrowid,
                 "user_id": uid,
@@ -2787,6 +2814,19 @@ def rename_category(category_id, name):
                 "  FROM categories WHERE id = ?",
                 (category_id,),
             ).fetchone()
+            # 同步钩子：分类改名 / 编辑 → rev 自增
+            _sync_write_meta(
+                conn,
+                "category",
+                _sync_entity_key(uid, category_id),
+                str(category_id),
+                "upsert",
+                _sync_row_payload(
+                    conn, "categories", "id = ? AND user_id = ?", (category_id, uid)
+                )
+                or {"user_id": uid, "id": category_id, "name": name},
+                user_id=uid,
+            )
             return _row_to_category(updated), None
     finally:
         conn.close()
@@ -2820,7 +2860,20 @@ def delete_category(category_id):
             if used:
                 return False, "还有 %d 条账目在用这个分类，删了会让它们失去分类" % used
 
+            deleted_payload = _sync_row_payload(
+                conn, "categories", "id = ? AND user_id = ?", (category_id, uid)
+            ) or {"user_id": uid, "id": category_id, "name": row["name"]}
             conn.execute("DELETE FROM categories WHERE id = ? AND user_id = ?", (category_id, uid))
+            # 同步钩子：分类删除 → 墓碑
+            _sync_write_meta(
+                conn,
+                "category",
+                _sync_entity_key(uid, category_id),
+                str(category_id),
+                "delete",
+                deleted_payload,
+                user_id=uid,
+            )
             return True, None
     finally:
         conn.close()
@@ -2883,8 +2936,9 @@ def set_category_disabled(category_id, disabled):
             if row is None:
                 return None, "分类不存在"
 
+            affected_ids = [category_id]
             if disabled:
-                _disable_category_scope(conn, uid, category_id)
+                affected_ids = _disable_category_scope(conn, uid, category_id) or [category_id]
             else:
                 # 取舍 3：父级仍停用时不允许恢复子级（否则子级在默认树里永远不显示）
                 if row["parent_id"] is not None:
@@ -2899,6 +2953,14 @@ def set_category_disabled(category_id, disabled):
                 )
 
             updated = _category_row(conn, category_id, uid)
+            # 停用 / 恢复会连带影响父级的全部一级子分类，逐条写 upsert meta
+            for cid in affected_ids:
+                _sync_write_meta(
+                    conn, "category", _sync_entity_key(uid, cid), str(cid), "upsert",
+                    _sync_row_payload(
+                        conn, "categories", "id = ? AND user_id = ?", (cid, uid)
+                    ) or {"user_id": uid, "id": cid}, user_id=uid,
+                )
             return _row_to_category(updated), None
     finally:
         conn.close()
@@ -2943,6 +3005,12 @@ def merge_categories(source_id, target_id):
                 return None, "不能把父分类合并到它自己的子分类"
 
             # 第一步：迁移账目。category_id 指向目标，category 冗余名字同步（否则列表仍显示旧名）
+            moved_ids = [
+                r["id"] for r in conn.execute(
+                    "SELECT id FROM records WHERE user_id = ? AND category_id = ?",
+                    (uid, source_id),
+                ).fetchall()
+            ]
             cur = conn.execute(
                 "UPDATE records SET category_id = ?, category = ? "
                 " WHERE user_id = ? AND category_id = ?",
@@ -2952,6 +3020,21 @@ def merge_categories(source_id, target_id):
 
             # 第二步：停用源分类（连同其一级子分类，理由见 _disable_category_scope）
             disabled_ids = _disable_category_scope(conn, uid, source_id)
+
+            # 合并改了两类用户数据：被迁移分类的账目 + 被停用的分类，逐条写 meta
+            for rid in moved_ids:
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, rid), str(rid), "upsert",
+                    _sync_row_payload(conn, "records", "id = ? AND user_id = ?", (rid, uid))
+                    or {"user_id": uid, "id": rid}, user_id=uid,
+                )
+            for cid in disabled_ids:
+                _sync_write_meta(
+                    conn, "category", _sync_entity_key(uid, cid), str(cid), "upsert",
+                    _sync_row_payload(
+                        conn, "categories", "id = ? AND user_id = ?", (cid, uid)
+                    ) or {"user_id": uid, "id": cid}, user_id=uid,
+                )
 
             return {
                 "source_id": source_id,
@@ -3115,6 +3198,20 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
             )
             if account_type == INVESTMENT_ACCOUNT_TYPE:
                 ensure_default_platform(conn, name, _uid())
+            # 同步钩子：账户新增（主键为 user_id + name）
+            uid = _uid()
+            _sync_write_meta(
+                conn,
+                "account",
+                _sync_entity_key(uid, name),
+                name,
+                "upsert",
+                _sync_row_payload(
+                    conn, "accounts", "user_id = ? AND name = ?", (uid, name)
+                )
+                or {"user_id": uid, "name": name},
+                user_id=uid,
+            )
             return {
                 "name": name,
                 "balance": round(balance, 2),
@@ -3158,6 +3255,20 @@ def update_account(name, balance=None, group_name=None, account_type=None):
             )
             if new_type == INVESTMENT_ACCOUNT_TYPE:
                 ensure_default_platform(conn, name, _uid())
+            # 同步钩子：账户编辑 → rev 自增
+            uid = _uid()
+            _sync_write_meta(
+                conn,
+                "account",
+                _sync_entity_key(uid, name),
+                name,
+                "upsert",
+                _sync_row_payload(
+                    conn, "accounts", "user_id = ? AND name = ?", (uid, name)
+                )
+                or {"user_id": uid, "name": name},
+                user_id=uid,
+            )
             return {
                 "name": name,
                 "balance": new_balance,
@@ -3255,6 +3366,18 @@ def adjust_account_balance(
                 record_id = cur.lastrowid
                 category_label = resolved_name
 
+            uid = _uid()
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?", (uid, name),
+                local_id_column="name", uid=uid,
+            )
+            if record_id:
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                    "upsert",
+                    _sync_row_payload(conn, "records", "id = ? AND user_id = ?", (record_id, uid))
+                    or {"user_id": uid, "id": record_id}, user_id=uid,
+                )
             return {
                 "account": name,
                 "old_balance": old_balance,
@@ -3294,8 +3417,22 @@ def delete_account(name):
             if used:
                 return False, "还有 %d 条账目和这个账户有关，先处理掉再删" % used
 
-            _cascade_delete_invest(conn, name, _uid())
-            conn.execute("DELETE FROM accounts WHERE name = ? AND user_id = ?", (name, _uid()))
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "accounts", "user_id = ? AND name = ?", (uid, name)
+            ) or {"user_id": uid, "name": name}
+            _cascade_delete_invest(conn, name, uid)
+            conn.execute("DELETE FROM accounts WHERE name = ? AND user_id = ?", (name, uid))
+            # 同步钩子：账户删除 → 墓碑
+            _sync_write_meta(
+                conn,
+                "account",
+                _sync_entity_key(uid, name),
+                name,
+                "delete",
+                deleted_payload,
+                user_id=uid,
+            )
             return True, None
     finally:
         conn.close()
@@ -3333,13 +3470,18 @@ def rename_account(old_name, new_name):
             if exists is not None:
                 return None, "账户名「%s」已存在" % new_name
 
+            uid = _uid()
+            # 改名会抹掉旧主键，必须在 UPDATE 之前留存旧行作为 delete 墓碑 payload
+            old_payload_before = _sync_row_payload(
+                conn, "accounts", "user_id = ? AND name = ?", (uid, old_name)
+            )
             conn.execute(
                 "UPDATE accounts SET name = ? WHERE name = ? AND user_id = ?",
-                (new_name, old_name, _uid()),
+                (new_name, old_name, uid),
             )
             conn.execute(
                 "UPDATE records SET account = ? WHERE account = ? AND user_id = ?",
-                (new_name, old_name, _uid()),
+                (new_name, old_name, uid),
             )
             conn.execute(
                 "UPDATE records SET to_account = ? WHERE to_account = ? AND user_id = ?",
@@ -3355,6 +3497,30 @@ def rename_account(old_name, new_name):
                 "UPDATE invest_platforms SET account = ? "
                 "WHERE account = ? AND user_id = ?",
                 (new_name, old_name, _uid()),
+            )
+            # 账户改名：旧 entity_key 写 delete 墓碑，新 entity_key 写 upsert；
+            # 所有引用该账户的账目 / 借贷 / 投资平台也逐条同步。
+            old_payload = old_payload_before
+            if old_payload:
+                _sync_write_meta(
+                    conn, "account", _sync_entity_key(uid, old_name), old_name,
+                    "delete", old_payload, user_id=uid,
+                )
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?", (uid, new_name),
+                local_id_column="name", uid=uid,
+            )
+            _sync_bulk_upsert(
+                conn, "record", "records",
+                "user_id = ? AND (account = ? OR to_account = ?)", (uid, new_name, new_name),
+                uid=uid,
+            )
+            _sync_bulk_upsert(
+                conn, "debt", "debts", "user_id = ? AND account = ?", (uid, new_name), uid=uid
+            )
+            _sync_bulk_upsert(
+                conn, "invest_platform", "invest_platforms",
+                "user_id = ? AND account = ?", (uid, new_name), uid=uid,
             )
             return {
                 "name": new_name,
@@ -3450,6 +3616,11 @@ def set_records_category(record_ids, category_name):
                     (category["name"], category["id"], record_id, _uid()),
                 )
                 changed += cursor.rowcount
+            _sync_bulk_upsert(
+                conn, "record", "records",
+                "user_id = ? AND id IN (%s)" % ",".join("?" for _ in ids),
+                [_uid()] + ids, uid=_uid(),
+            )
             return changed, None
     finally:
         conn.close()
@@ -3477,6 +3648,12 @@ def reorder_accounts(names):
                     "UPDATE accounts SET sort_order = ? WHERE name = ? AND user_id = ?",
                     (index, name, _uid()),
                 )
+            # 账户排序属于用户私有数据（契约 §2.2 account 含 sort_order）
+            _sync_bulk_upsert(
+                conn, "account", "accounts",
+                "user_id = ? AND name IN (%s)" % ",".join("?" for _ in names),
+                [_uid()] + names, local_id_column="name", uid=_uid(),
+            )
             return None
     finally:
         conn.close()
@@ -3856,6 +4033,14 @@ def create_platform(account_name, name):
                 (_uid(), account["name"], name, int(sort_order or 0) + 1),
             )
             row = _platform_row(conn, cursor.lastrowid, _uid())
+            uid = _uid()
+            _sync_write_meta(
+                conn, "invest_platform", _sync_entity_key(uid, cursor.lastrowid),
+                str(cursor.lastrowid), "upsert",
+                _sync_row_payload(
+                    conn, "invest_platforms", "id = ? AND user_id = ?", (cursor.lastrowid, uid)
+                ) or {"user_id": uid, "id": cursor.lastrowid, "name": name}, user_id=uid,
+            )
             platform = _row_to_platform(row)
             platform["holding_count"] = 0
             platform["market_value"] = 0.0
@@ -3893,7 +4078,15 @@ def rename_platform(platform_id, name):
                 "UPDATE invest_platforms SET name = ? WHERE id = ? AND user_id = ?",
                 (name, row["id"], _uid()),
             )
-            return _row_to_platform(_platform_row(conn, row["id"], _uid())), None
+            uid = _uid()
+            _sync_write_meta(
+                conn, "invest_platform", _sync_entity_key(uid, row["id"]), str(row["id"]),
+                "upsert",
+                _sync_row_payload(
+                    conn, "invest_platforms", "id = ? AND user_id = ?", (row["id"], uid)
+                ) or {"user_id": uid, "id": row["id"], "name": name}, user_id=uid,
+            )
+            return _row_to_platform(_platform_row(conn, row["id"], uid)), None
     except sqlite3.IntegrityError:
         return None, "该账户下已有平台「%s」" % name
     finally:
@@ -3917,9 +4110,17 @@ def delete_platform(platform_id):
             ).fetchone()["c"]
             if count:
                 return False, "该平台下还有 %d 个持仓，请先清仓再删除平台" % count
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "invest_platforms", "id = ? AND user_id = ?", (row["id"], uid)
+            ) or {"user_id": uid, "id": row["id"]}
+            _sync_write_meta(
+                conn, "invest_platform", _sync_entity_key(uid, row["id"]), str(row["id"]),
+                "delete", deleted_payload, user_id=uid,
+            )
             conn.execute(
                 "DELETE FROM invest_platforms WHERE id = ? AND user_id = ?",
-                (row["id"], _uid()),
+                (row["id"], uid),
             )
             return True, None
     finally:
@@ -4152,6 +4353,21 @@ def buy_holding(
                 "SELECT ROUND(balance, 2) AS b FROM accounts WHERE name = ? AND user_id = ?",
                 (account["name"], _uid()),
             ).fetchone()["b"]
+            uid = _uid()
+            _sync_write_meta(
+                conn, "holding", _sync_entity_key(uid, holding_id), str(holding_id),
+                "upsert",
+                _sync_row_payload(conn, "holdings", "id = ? AND user_id = ?", (holding_id, uid))
+                or {"user_id": uid, "id": holding_id}, user_id=uid,
+            )
+            affected_accounts = {account["name"]}
+            if transfer:
+                affected_accounts.add(transfer["from"])
+            for acc_name in affected_accounts:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return {
                 "holding": holding,
                 "platform": _row_to_platform(platform_row),
@@ -4216,6 +4432,13 @@ def update_holding_meta(holding_id, name=None, ticker=None, asset_type=None, pla
             platform = _platform_row(conn, target_platform_id, _uid())
             holding["platform_name"] = platform["name"] if platform else ""
             holding["account"] = platform["account"] if platform else ""
+            uid = _uid()
+            _sync_write_meta(
+                conn, "holding", _sync_entity_key(uid, row["id"]), str(row["id"]),
+                "upsert",
+                _sync_row_payload(conn, "holdings", "id = ? AND user_id = ?", (row["id"], uid))
+                or {"user_id": uid, "id": row["id"]}, user_id=uid,
+            )
             return holding, None
     except sqlite3.IntegrityError:
         return None, "该平台下已有同名持仓"
@@ -4257,14 +4480,28 @@ def liquidate_holding(holding_id):
                 "UPDATE dca_plans SET status = ? WHERE user_id = ? AND holding_id = ?",
                 ("paused", _uid(), row["id"]),
             )
-            # ---- 第二写：删持仓 ----
+            # ---- 第二写：删持仓（v1.2 墓碑删前先写，payload 为删前完整行）----
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "holdings", "id = ? AND user_id = ?", (row["id"], uid)
+            ) or {"user_id": uid, "id": row["id"]}
+            _sync_write_meta(
+                conn, "holding", _sync_entity_key(uid, row["id"]), str(row["id"]),
+                "delete", deleted_payload, user_id=uid,
+            )
             conn.execute(
-                "DELETE FROM holdings WHERE id = ? AND user_id = ?", (row["id"], _uid())
+                "DELETE FROM holdings WHERE id = ? AND user_id = ?", (row["id"], uid)
             )
             new_balance = conn.execute(
                 "SELECT ROUND(balance, 2) AS b FROM accounts WHERE name = ? AND user_id = ?",
                 (platform["account"], _uid()),
             ).fetchone()["b"]
+            # 清仓退款改了账户可用资金，账户 meta 同步（dca_plans 仅暂停，
+            # 契约实体清单无 dca_plan，不单独埋点，随持仓墓碑体现）
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?",
+                (uid, platform["account"]), local_id_column="name", uid=uid,
+            )
             return {
                 "deleted": int(row["id"]),
                 "name": row["name"],
@@ -4540,6 +4777,24 @@ def add_record(
                 conn,
                 _balance_effects(record_type, account, to_account, amount, fee),
             )
+            # 同步钩子：账目新增 → sync_meta（旁路表，失败不影响业务写入）
+            uid = _uid()
+            _sync_write_meta(
+                conn,
+                "record",
+                _sync_entity_key(uid, cur.lastrowid),
+                str(cur.lastrowid),
+                "upsert",
+                _sync_row_payload(conn, "records", "id = ?", (cur.lastrowid,))
+                or {"user_id": uid, "id": cur.lastrowid},
+                user_id=uid,
+            )
+            # 记账联动账户余额，账户 meta 一并同步
+            for acc_name in {account, to_account} - {""}:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return cur.lastrowid, None
     except RecordError as exc:
         # 事务已经回滚，账目和余额都没动
@@ -4620,6 +4875,26 @@ def update_record(
                 conn,
                 _balance_effects(record_type, account, to_account, amount, fee),
             )
+            # 同步钩子：账目编辑 → 同一 entity_key、rev 自增
+            uid = _uid()
+            _sync_write_meta(
+                conn,
+                "record",
+                _sync_entity_key(uid, record_id),
+                str(record_id),
+                "upsert",
+                _sync_row_payload(
+                    conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+                )
+                or {"user_id": uid, "id": record_id},
+                user_id=uid,
+            )
+            # 编辑账目会撤销旧余额影响并重记新影响，新旧账户都要同步
+            for acc_name in {old["account"], old["to_account"], account, to_account} - {""}:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return True, None
     except RecordError as exc:
         return False, str(exc)
@@ -4640,8 +4915,24 @@ def delete_record(record_id):
             if old is None:
                 return False
 
+            uid = _uid()
+            # v1.2 墓碑必须「删前先写」：payload 保留删除前完整业务行
+            # （account / amount / type / to_account / fee / user_id），
+            # 供接收端应用墓碑时物理删除并做反向余额变动。
+            deleted_payload = _sync_row_payload(
+                conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+            ) or {"user_id": uid, "id": record_id}
+            _sync_write_meta(
+                conn,
+                "record",
+                _sync_entity_key(uid, record_id),
+                str(record_id),
+                "delete",
+                deleted_payload,
+                user_id=uid,
+            )
             conn.execute(
-                "DELETE FROM records WHERE id = ? AND user_id = ?", (record_id, _uid())
+                "DELETE FROM records WHERE id = ? AND user_id = ?", (record_id, uid)
             )
             _apply_effects(
                 conn,
@@ -4651,6 +4942,12 @@ def delete_record(record_id):
                     )
                 ),
             )
+            # 删除账目回滚余额，受影响账户同步
+            for acc_name in {old["account"], old["to_account"]} - {""}:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return True
     finally:
         conn.close()
@@ -4777,6 +5074,15 @@ def set_record_image(record_id, image_path):
                 "UPDATE records SET image_path = ? WHERE id = ? AND user_id = ?",
                 (image_path or "", record_id, _uid()),
             )
+            if cur.rowcount > 0:
+                uid = _uid()
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                    "upsert",
+                    _sync_row_payload(
+                        conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+                    ) or {"user_id": uid, "id": record_id}, user_id=uid,
+                )
             return cur.rowcount > 0
     finally:
         conn.close()
@@ -4833,6 +5139,14 @@ def set_record_reimbursement(
                     """,
                     (record_id, _uid()),
                 )
+                uid = _uid()
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                    "upsert",
+                    _sync_row_payload(
+                        conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+                    ) or {"user_id": uid, "id": record_id}, user_id=uid,
+                )
                 return True, None
 
             if row["type"] != "expense":
@@ -4864,6 +5178,14 @@ def set_record_reimbursement(
                  WHERE id = ? AND user_id = ?
                 """,
                 (contact_id, paid, total, record_id, _uid()),
+            )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                "upsert",
+                _sync_row_payload(
+                    conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+                ) or {"user_id": uid, "id": record_id}, user_id=uid,
             )
             return True, None
     finally:
@@ -4900,9 +5222,19 @@ def soft_delete_record(record_id):
             ).fetchone()
             if old is None:
                 return False
+            uid = _uid()
+            # v1.2：UI 删除走软删路径，必须在 UPDATE deleted_at 之前写墓碑，
+            # payload 保留删除前完整业务行（账号/金额/类型/手续费/to_account）。
+            deleted_payload = _sync_row_payload(
+                conn, "records", "id = ? AND user_id = ? AND deleted_at IS NULL", (record_id, uid)
+            ) or {"user_id": uid, "id": record_id}
+            _sync_write_meta(
+                conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                "delete", deleted_payload, user_id=uid,
+            )
             conn.execute(
                 "UPDATE records SET deleted_at = ? WHERE id = ? AND user_id = ?",
-                (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), record_id, _uid()),
+                (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), record_id, uid),
             )
             _apply_effects(
                 conn,
@@ -4912,6 +5244,12 @@ def soft_delete_record(record_id):
                     )
                 ),
             )
+            # 软删回滚了余额，受影响账户同步
+            for acc_name in {old["account"], old["to_account"]} - {""}:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return True
     finally:
         conn.close()
@@ -4939,13 +5277,30 @@ def restore_record(record_id):
                     old["type"], old["account"], old["to_account"], old["amount"], old["fee"]
                 ),
             )
+            # 从回收站恢复 = 原实体的更新版本，写 upsert（rev 在墓碑基础上自增）
+            uid = _uid()
+            _sync_write_meta(
+                conn, "record", _sync_entity_key(uid, record_id), str(record_id), "upsert",
+                _sync_row_payload(conn, "records", "id = ? AND user_id = ?", (record_id, uid))
+                or {"user_id": uid, "id": record_id}, user_id=uid,
+            )
+            for acc_name in {old["account"], old["to_account"]} - {""}:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?", (uid, acc_name),
+                    local_id_column="name", uid=uid,
+                )
             return True
     finally:
         conn.close()
 
 
 def purge_record(record_id):
-    """彻底删除：只允许删回收站里的账目，不再动余额。删到了返回 True。"""
+    """彻底删除：只允许删回收站里的账目，不再动余额。删到了返回 True。
+
+    同步说明（v1.2）：本函数刻意不写 sync_meta 墓碑。记录在 soft_delete_record
+    时已写过 op='delete' 墓碑且保留完整 payload；purge 只清本地物理行，若再写
+    一条墓碑会让对端重复应用删除并二次回滚余额（契约 v1.2 补充6）。
+    """
     conn = get_conn()
     try:
         with conn:
@@ -5126,6 +5481,14 @@ def create_contact(name, identity="", phone="", wechat=""):
                 ),
             )
             contact_id = cur.lastrowid
+            uid = _uid()
+            _sync_write_meta(
+                conn, "contact", _sync_entity_key(uid, contact_id), str(contact_id),
+                "upsert",
+                _sync_row_payload(conn, "contacts", "id = ? AND user_id = ?", (contact_id, uid))
+                or {"user_id": uid, "id": contact_id, "name": name},
+                user_id=uid,
+            )
     except sqlite3.IntegrityError:
         return None, "联系人「%s」已存在" % name
     finally:
@@ -5161,6 +5524,14 @@ def update_contact(contact_id, name=None, identity=None, phone=None, wechat=None
                 "UPDATE contacts SET " + assignments + " WHERE id = ?",
                 list(fields.values()) + [contact_id],
             )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "contact", _sync_entity_key(uid, contact_id), str(contact_id),
+                "upsert",
+                _sync_row_payload(conn, "contacts", "id = ? AND user_id = ?", (contact_id, uid))
+                or {"user_id": uid, "id": contact_id},
+                user_id=uid,
+            )
     except sqlite3.IntegrityError:
         return None, "联系人姓名已存在"
     finally:
@@ -5194,7 +5565,17 @@ def delete_contact(contact_id):
             if records_used:
                 return False, "还有 %d 条账单关联这个联系人的报销" % records_used
 
-            conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "contacts", "id = ? AND user_id = ?", (contact_id, uid)
+            ) or {"user_id": uid, "id": contact_id}
+            _sync_write_meta(
+                conn, "contact", _sync_entity_key(uid, contact_id), str(contact_id),
+                "delete", deleted_payload, user_id=uid,
+            )
+            conn.execute(
+                "DELETE FROM contacts WHERE id = ? AND user_id = ?", (contact_id, uid)
+            )
             return True, None
     finally:
         conn.close()
@@ -5333,6 +5714,16 @@ def create_debt(
             debt_id = cur.lastrowid
             # 借出=钱从账户出去，借入=钱进账户，和账单共用同一套余额规则
             _apply_effects(conn, _debt_effects(debt_type, account, round(float(amount), 2)))
+            uid = _uid()
+            _sync_write_meta(
+                conn, "debt", _sync_entity_key(uid, debt_id), str(debt_id), "upsert",
+                _sync_row_payload(conn, "debts", "id = ? AND user_id = ?", (debt_id, uid))
+                or {"user_id": uid, "id": debt_id}, user_id=uid,
+            )
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?", (uid, account),
+                local_id_column="name", uid=uid,
+            )
     finally:
         conn.close()
     return get_debt(debt_id), None
@@ -5438,6 +5829,18 @@ def update_debt(
                 "UPDATE debts SET " + assignments + " WHERE id = ? AND user_id = ?",
                 list(fields.values()) + [debt_id, _uid()],
             )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "debt", _sync_entity_key(uid, debt_id), str(debt_id), "upsert",
+                _sync_row_payload(conn, "debts", "id = ? AND user_id = ?", (debt_id, uid))
+                or {"user_id": uid, "id": debt_id}, user_id=uid,
+            )
+            for affected in {old["account"], new_account}:
+                if affected:
+                    _sync_bulk_upsert(
+                        conn, "account", "accounts", "user_id = ? AND name = ?",
+                        (uid, affected), local_id_column="name", uid=uid,
+                    )
     finally:
         conn.close()
     return get_debt(debt_id), None
@@ -5454,7 +5857,15 @@ def delete_debt(debt_id):
             ).fetchone()
             if exists is None:
                 return False, "借贷记录不存在"
-            conn.execute("DELETE FROM debts WHERE id = ? AND user_id = ?", (debt_id, _uid()))
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "debts", "id = ? AND user_id = ?", (debt_id, uid)
+            ) or {"user_id": uid, "id": debt_id}
+            _sync_write_meta(
+                conn, "debt", _sync_entity_key(uid, debt_id), str(debt_id),
+                "delete", deleted_payload, user_id=uid,
+            )
+            conn.execute("DELETE FROM debts WHERE id = ? AND user_id = ?", (debt_id, uid))
             # 删掉借贷就把当时动过的余额还回去
             _apply_effects(
                 conn,
@@ -5462,6 +5873,12 @@ def delete_debt(debt_id):
                     _debt_effects(exists["type"], exists["account"], exists["amount"])
                 ),
             )
+            # 删除借贷会反向余额变动，账户余额也要同步
+            if exists["account"]:
+                _sync_bulk_upsert(
+                    conn, "account", "accounts", "user_id = ? AND name = ?",
+                    (uid, exists["account"]), local_id_column="name", uid=uid,
+                )
             return True, None
     finally:
         conn.close()
@@ -5573,6 +5990,23 @@ def repay_debt(debt_id, amount, account=None, repay_date=None):
                 "UPDATE debts SET repaid = ?, status = ? WHERE id = ? AND user_id = ?",
                 (min(new_repaid, round(row["amount"], 2)), status, debt_id, _uid()),
             )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "debt", _sync_entity_key(uid, debt_id), str(debt_id), "upsert",
+                _sync_row_payload(conn, "debts", "id = ? AND user_id = ?", (debt_id, uid))
+                or {"user_id": uid, "id": debt_id}, user_id=uid,
+            )
+            if record_id:
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                    "upsert",
+                    _sync_row_payload(conn, "records", "id = ? AND user_id = ?", (record_id, uid))
+                    or {"user_id": uid, "id": record_id}, user_id=uid,
+                )
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?", (uid, use_account),
+                local_id_column="name", uid=uid,
+            )
     finally:
         conn.close()
     return get_debt(debt_id), get_record(record_id), None
@@ -5643,6 +6077,19 @@ def reimburse_record(record_id, amount=None, account=None, reimburse_date=None):
             conn.execute(
                 "UPDATE records SET reimbursed_amount = ? WHERE id = ? AND user_id = ?",
                 (round(min(paid + amount, total), 2), record_id, _uid()),
+            )
+            uid = _uid()
+            for rid in (record_id, record_new_id):
+                if rid:
+                    _sync_write_meta(
+                        conn, "record", _sync_entity_key(uid, rid), str(rid), "upsert",
+                        _sync_row_payload(
+                            conn, "records", "id = ? AND user_id = ?", (rid, uid)
+                        ) or {"user_id": uid, "id": rid}, user_id=uid,
+                    )
+            _sync_bulk_upsert(
+                conn, "account", "accounts", "user_id = ? AND name = ?", (uid, use_account),
+                local_id_column="name", uid=uid,
             )
     finally:
         conn.close()
@@ -5720,6 +6167,20 @@ def delete_icon(icon_id):
                 return False, "系统内置图标不能删除"
             if row["user_id"] != _uid():
                 return False, "只能删除自己上传的图标"
+            uid = _uid()
+            # icon_setting 主键为 (user_id, kind, name)，一个图标可能被多处引用，
+            # 逐条写墓碑并保留删前完整行。
+            setting_rows = conn.execute(
+                "SELECT * FROM user_icon_settings WHERE icon_id = ? AND user_id = ?",
+                (icon_id, uid),
+            ).fetchall()
+            for setting in setting_rows:
+                local_key = "%s:%s" % (setting["kind"], setting["name"])
+                _sync_write_meta(
+                    conn, "icon_setting", _sync_entity_key(uid, local_key),
+                    local_key, "delete",
+                    {k: setting[k] for k in setting.keys()}, user_id=uid,
+                )
             conn.execute("DELETE FROM icons WHERE id = ?", (icon_id,))
             conn.execute("DELETE FROM user_icon_settings WHERE icon_id = ?", (icon_id,))
             return True, None
@@ -5743,6 +6204,14 @@ def set_user_icon(kind, name, icon_id):
                 "ON CONFLICT(user_id, kind, name) DO UPDATE SET icon_id = excluded.icon_id",
                 (_uid(), kind, name, icon_id),
             )
+            uid = _uid()
+            local_key = "%s:%s" % (kind, name)
+            _sync_write_meta(
+                conn, "icon_setting", _sync_entity_key(uid, local_key), local_key,
+                "upsert",
+                {"user_id": uid, "kind": kind, "name": name, "icon_id": icon_id},
+                user_id=uid,
+            )
             return True
     finally:
         conn.close()
@@ -5752,9 +6221,19 @@ def clear_user_icon(kind, name):
     conn = get_conn()
     try:
         with conn:
+            uid = _uid()
+            deleted_payload = _sync_row_payload(
+                conn, "user_icon_settings",
+                "user_id = ? AND kind = ? AND name = ?", (uid, kind, name),
+            ) or {"user_id": uid, "kind": kind, "name": name}
+            local_key = "%s:%s" % (kind, name)
+            _sync_write_meta(
+                conn, "icon_setting", _sync_entity_key(uid, local_key), local_key,
+                "delete", deleted_payload, user_id=uid,
+            )
             conn.execute(
                 "DELETE FROM user_icon_settings WHERE user_id = ? AND kind = ? AND name = ?",
-                (_uid(), kind, name),
+                (uid, kind, name),
             )
             return True
     finally:
@@ -6964,6 +7443,19 @@ def set_app_setting(key, value):
                 "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
                 (key, value),
             )
+            # 同步钩子：个性化设置 → sync_meta。主题由 set_user_theme 以 theme
+            # 实体单独同步，这里跳过 user_theme:* 避免 setting / theme 重复。
+            if not key.startswith("user_theme:"):
+                uid = _uid()
+                _sync_write_meta(
+                    conn,
+                    "setting",
+                    _sync_entity_key(uid, key),
+                    key,
+                    "upsert",
+                    {"user_id": uid, "key": key, "value": value},
+                    user_id=uid,
+                )
     finally:
         conn.close()
     return value
@@ -7107,6 +7599,26 @@ def set_user_theme(uid, skin, mode):
         _theme_key(uid),
         json.dumps({"skin": skin, "mode": mode}, ensure_ascii=False),
     )
+    # 同步钩子：主题单独作为 theme 实体同步（与 setting 分开）
+    conn = get_conn()
+    try:
+        with conn:
+            _sync_write_meta(
+                conn,
+                "theme",
+                _sync_entity_key(uid, "theme"),
+                str(uid),
+                "upsert",
+                {
+                    "user_id": int(uid),
+                    "key": _theme_key(uid),
+                    "skin": skin,
+                    "mode": mode,
+                },
+                user_id=uid,
+            )
+    finally:
+        conn.close()
     return {"skin": skin, "mode": mode}
 
 
@@ -8441,6 +8953,12 @@ def create_recurring_template(data, user_id=None):
                 (uid, name, record_type, amount, category_id, account, note, day),
             )
             tid = cur.lastrowid
+            _sync_write_meta(
+                conn, "recurring", _sync_entity_key(uid, tid), str(tid), "upsert",
+                _sync_row_payload(
+                    conn, "recurring_templates", "id = ? AND user_id = ?", (tid, uid)
+                ) or {"user_id": uid, "id": tid}, user_id=uid,
+            )
         row = conn.execute(
             "SELECT * FROM recurring_templates WHERE id = ? AND user_id = ?", (tid, uid)
         ).fetchone()
@@ -8520,6 +9038,13 @@ def update_recurring_template(template_id, data, user_id=None):
             )
             if cur.rowcount <= 0:
                 return None, "模板不存在"
+            _sync_write_meta(
+                conn, "recurring", _sync_entity_key(uid, template_id), str(template_id),
+                "upsert",
+                _sync_row_payload(
+                    conn, "recurring_templates", "id = ? AND user_id = ?", (template_id, uid)
+                ) or {"user_id": uid, "id": template_id}, user_id=uid,
+            )
         row = conn.execute(
             "SELECT * FROM recurring_templates WHERE id = ? AND user_id = ?",
             (template_id, uid),
@@ -8535,11 +9060,20 @@ def delete_recurring_template(template_id, user_id=None):
     conn = get_conn()
     try:
         with conn:
-            cur = conn.execute(
+            deleted_payload = _sync_row_payload(
+                conn, "recurring_templates", "id = ? AND user_id = ?", (template_id, uid)
+            )
+            if deleted_payload is None:
+                return False
+            _sync_write_meta(
+                conn, "recurring", _sync_entity_key(uid, template_id), str(template_id),
+                "delete", deleted_payload, user_id=uid,
+            )
+            conn.execute(
                 "DELETE FROM recurring_templates WHERE id = ? AND user_id = ?",
                 (template_id, uid),
             )
-            return cur.rowcount > 0
+            return True
     finally:
         conn.close()
 
@@ -8911,6 +9445,1909 @@ def set_record_fingerprint(record_id, image_hash="", trade_no="", user_id=None):
                 " WHERE id = ? AND user_id = ?",
                 (str(image_hash or ""), str(trade_no or ""), record_id, uid),
             )
+            if cur.rowcount > 0:
+                _sync_write_meta(
+                    conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                    "upsert",
+                    _sync_row_payload(
+                        conn, "records", "id = ? AND user_id = ?", (record_id, uid)
+                    ) or {"user_id": uid, "id": record_id}, user_id=uid,
+                )
             return cur.rowcount > 0
     finally:
         conn.close()
+
+
+# ===================================================================
+# 同步协议 v1 · 云端旁路同步表 / 合并与冲突（契约 §2.1 §3 §4）
+# -------------------------------------------------------------------
+# 红线：
+#   * sync_meta / sync_state 均为旁路表，CREATE TABLE IF NOT EXISTS 幂等建表；
+#     绝不 ALTER / DROP 任何业务表，业务表结构与数据零改动。
+#   * 契约 2.1 的全部字段原样保留；sync_meta 额外增加 user_id 列用于红线 3
+#     的强制隔离（旁路表加列不触碰业务表），所有 SQL 均带 user_id 过滤。
+#   * JWT sub 在 app.py 层保证为字符串；这里只把 user_id 归一成字符串存储。
+# ===================================================================
+import logging as _sync_logging
+import uuid as _sync_uuid
+
+_sync_logger = _sync_logging.getLogger("zhz.sync")
+
+# 契约 2.2 实体白名单：防止客户端推送任意 entity_type 污染旁路表
+SYNC_ENTITY_TYPES = frozenset(
+    {
+        "record", "account", "category", "contact", "debt", "holding",
+        "invest_platform", "recurring", "icon_setting", "setting", "theme",
+    }
+)
+SYNC_OPS = frozenset({"upsert", "delete"})
+
+_META_COLUMNS = (
+    "entity_type", "entity_key", "local_id", "device_id",
+    "rev", "updated_at", "op", "payload", "user_id",
+)
+_META_PUBLIC_COLUMNS = (
+    "entity_type", "entity_key", "local_id", "device_id",
+    "rev", "updated_at", "op", "payload",
+)
+_SYNC_RUNTIME_DEVICE_ID = ""
+
+
+def _ensure_sync_schema(conn):
+    """幂等建同步旁路表；绝不 ALTER 任何业务表。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_meta (
+          entity_type TEXT NOT NULL,
+          entity_key  TEXT NOT NULL,
+          local_id    TEXT,
+          device_id   TEXT NOT NULL,
+          rev         INTEGER NOT NULL,
+          updated_at  INTEGER NOT NULL,
+          op          TEXT NOT NULL,
+          payload     TEXT NOT NULL,
+          user_id     TEXT NOT NULL DEFAULT '',
+          PRIMARY KEY (entity_type, entity_key)
+        )
+        """
+    )
+    # v1.1：旧库已存在无 user_id 列的 sync_meta 时幂等补列（旁路表，不碰业务表）
+    meta_cols = {row["name"] for row in conn.execute("PRAGMA table_info(sync_meta)")}
+    if "user_id" not in meta_cols:
+        conn.execute("ALTER TABLE sync_meta ADD COLUMN user_id TEXT NOT NULL DEFAULT ''")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sync_meta_updated ON sync_meta(updated_at)"
+    )
+    # user_id 隔离查询的旁路索引（不碰任何业务表索引）
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_sync_meta_user ON sync_meta(user_id, updated_at)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sync_state (
+          user_id      TEXT PRIMARY KEY,
+          last_pull_at INTEGER NOT NULL DEFAULT 0,
+          device_id    TEXT NOT NULL
+        )
+        """
+    )
+
+
+def init_sync_db():
+    """幂等建同步表。app.py 启动时调用；隔离库测试脚本也可直接调用。"""
+    conn = get_conn()
+    try:
+        with conn:
+            _ensure_sync_schema(conn)
+    finally:
+        conn.close()
+
+
+def _sync_cloud_device_id():
+    """云端设备 ID（稳定、非硬编码）：env > .jwt_secret 派生 > 内存随机。"""
+    override = (os.getenv("ZHZ_CLOUD_DEVICE_ID") or "").strip()
+    if override:
+        return override
+    secret = (os.getenv("JWT_SECRET") or "").strip()
+    if not secret:
+        try:
+            with open(
+                Path(__file__).resolve().parent / ".jwt_secret", "r", encoding="utf-8"
+            ) as fh:
+                secret = fh.read().strip()
+        except OSError:
+            secret = ""
+    if secret:
+        digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:32]
+        return str(_sync_uuid.UUID(digest))
+    global _SYNC_RUNTIME_DEVICE_ID
+    if not _SYNC_RUNTIME_DEVICE_ID:
+        _SYNC_RUNTIME_DEVICE_ID = str(_sync_uuid.uuid4())
+    return _SYNC_RUNTIME_DEVICE_ID
+
+
+def _sync_json(payload):
+    if isinstance(payload, str):
+        return payload
+    try:
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return json.dumps(str(payload), ensure_ascii=False)
+
+
+def _sync_entity_key(uid, local_id):
+    """云端本地写操作产生的全局键：设备前缀 + 用户前缀 + 本地主键。
+
+    客户端推送的 entity_key（device_id:local_id）由云端原样保存，不走这里。
+    """
+    return "%s:%s:%s" % (_sync_cloud_device_id(), _resolve_user_id(uid), local_id)
+
+
+def _sync_row_payload(conn, table, where_sql, params):
+    """读一行业务数据的完整 JSON（字段名=业务表列名）。table 仅来自代码常量。"""
+    row = conn.execute(
+        "SELECT * FROM %s WHERE %s" % (table, where_sql), params
+    ).fetchone()
+    if row is None:
+        return None
+    return {k: row[k] for k in row.keys()}
+
+
+def _sync_insert_meta(conn, row):
+    conn.execute(
+        "INSERT INTO sync_meta (" + ",".join(_META_COLUMNS) + ") VALUES ("
+        + ",".join("?" for _ in _META_COLUMNS) + ")",
+        tuple(row[c] for c in _META_COLUMNS),
+    )
+
+
+def _sync_update_meta(conn, row):
+    conn.execute(
+        "UPDATE sync_meta SET local_id = ?, device_id = ?, rev = ?, updated_at = ?, "
+        "op = ?, payload = ? WHERE entity_type = ? AND entity_key = ? AND user_id = ?",
+        (
+            row["local_id"], row["device_id"], row["rev"], row["updated_at"],
+            row["op"], row["payload"],
+            row["entity_type"], row["entity_key"], row["user_id"],
+        ),
+    )
+
+
+def _sync_write_meta(
+    conn, entity_type, entity_key, local_id, op, payload, user_id=None, device_id=None
+):
+    """在既有业务事务内写一条 sync_meta（写操作钩子）。
+
+    钩子失败只记日志，绝不因同步元数据问题让业务写入回滚。
+    """
+    try:
+        uid = str(_resolve_user_id(user_id))
+        key = str(entity_key)
+        existing = conn.execute(
+            "SELECT rev FROM sync_meta WHERE entity_type = ? AND entity_key = ? "
+            "AND user_id = ?",
+            (entity_type, key, uid),
+        ).fetchone()
+        row = {
+            "entity_type": entity_type,
+            "entity_key": key,
+            "local_id": None if local_id is None else str(local_id),
+            "device_id": str(device_id or _sync_cloud_device_id()),
+            "rev": (int(existing["rev"]) + 1) if existing is not None else 1,
+            "updated_at": int(time.time() * 1000),
+            "op": op if op in SYNC_OPS else "upsert",
+            "payload": _sync_json(payload),
+            "user_id": uid,
+        }
+        if existing is None:
+            _sync_insert_meta(conn, row)
+        else:
+            _sync_update_meta(conn, row)
+    except Exception:
+        _sync_logger.warning(
+            "sync_meta hook failed: %s / %s", entity_type, entity_key, exc_info=True
+        )
+
+
+def _sync_bulk_upsert(conn, entity_type, table, where_sql, params, local_id_column="id", uid=None):
+    """为一批业务行写 upsert meta（旁路表，失败只记日志、不回滚业务）。
+
+    用于级联改名/合并等会同时改动多行的旁路路径；table / where_sql / 列名
+    均来自代码常量，不拼接任何用户输入。
+    """
+    try:
+        owner = str(_resolve_user_id(uid)) if uid is not None else str(_uid())
+        rows = conn.execute(
+            "SELECT * FROM %s WHERE %s" % (table, where_sql), params
+        ).fetchall()
+        for row in rows:
+            local_id = row[local_id_column] if local_id_column in row.keys() else None
+            _sync_write_meta(
+                conn,
+                entity_type,
+                _sync_entity_key(owner, local_id),
+                str(local_id),
+                "upsert",
+                {k: row[k] for k in row.keys()},
+                user_id=owner,
+            )
+    except Exception:
+        _sync_logger.warning(
+            "sync bulk upsert failed: %s/%s", entity_type, table, exc_info=True
+        )
+
+
+def _normalize_meta_row(raw, user_id):
+    """校验并归一客户端推送的一行 sync_meta，返回 (行字典, 错误信息)。"""
+    if not isinstance(raw, dict):
+        return None, "changes 元素必须是 JSON 对象"
+    entity_type = str(raw.get("entity_type") or "").strip()
+    entity_key = str(raw.get("entity_key") or "").strip()
+    if entity_type not in SYNC_ENTITY_TYPES:
+        return None, "未知 entity_type: %s" % entity_type
+    if not entity_key:
+        return None, "entity_key 不能为空"
+    try:
+        rev = int(raw.get("rev"))
+    except (TypeError, ValueError):
+        return None, "rev 必须是整数"
+    if rev < 0:
+        return None, "rev 不能为负"
+    op = str(raw.get("op") or "upsert").strip()
+    if op not in SYNC_OPS:
+        return None, "op 只能是 upsert / delete"
+    payload = _sync_json(raw.get("payload"))
+    try:
+        payload_obj = json.loads(payload)
+    except (TypeError, ValueError):
+        payload_obj = None
+    # 越权防护：归属必须与当前登录用户一致。
+    # 优先取 payload.user_id；用户私有设置（app_settings）无该列时，
+    # 按契约 v1.1 从 u{uid}_ 前缀的 key 解析归属。
+    if isinstance(payload_obj, dict):
+        p_uid = payload_obj.get("user_id")
+        if p_uid is None:
+            key_value = payload_obj.get("key")
+            if isinstance(key_value, str):
+                matched = re.match(r"^u(\d+)_", key_value)
+                if matched:
+                    p_uid = matched.group(1)
+        if p_uid is not None and str(p_uid) != str(user_id):
+            return None, "归属与登录用户不一致"
+    try:
+        updated_at = int(raw.get("updated_at"))
+    except (TypeError, ValueError):
+        updated_at = int(time.time() * 1000)
+    local_id = raw.get("local_id")
+    return {
+        "entity_type": entity_type,
+        "entity_key": entity_key,
+        "local_id": None if local_id is None else str(local_id),
+        "device_id": str(raw.get("device_id") or _sync_cloud_device_id()),
+        "rev": rev,
+        "updated_at": updated_at,
+        "op": op,
+        "payload": payload,
+        "user_id": str(user_id),
+    }, None
+
+
+def _meta_public(row):
+    """返回契约 2.1 定义的公开字段（不含内部隔离列 user_id）。"""
+    data = {c: row[c] for c in _META_PUBLIC_COLUMNS}
+    data["rev"] = int(data["rev"])
+    data["updated_at"] = int(data["updated_at"])
+    return data
+
+
+def _ensure_sync_state(conn, uid, device_id=""):
+    dev = str(device_id or _sync_cloud_device_id())
+    row = conn.execute(
+        "SELECT device_id FROM sync_state WHERE user_id = ?", (uid,)
+    ).fetchone()
+    if row is None:
+        conn.execute(
+            "INSERT INTO sync_state (user_id, last_pull_at, device_id) VALUES (?, 0, ?)",
+            (uid, dev),
+        )
+    elif dev and row["device_id"] != dev:
+        conn.execute(
+            "UPDATE sync_state SET device_id = ? WHERE user_id = ?", (dev, uid)
+        )
+
+
+def sync_status(user_id):
+    """契约 3.1：{server_time, last_change_at, device_id, pending_count}。"""
+    uid = str(user_id)
+    conn = get_conn()
+    try:
+        now = int(time.time() * 1000)
+        change = conn.execute(
+            "SELECT MAX(updated_at) AS m FROM sync_meta WHERE user_id = ?", (uid,)
+        ).fetchone()
+        last_change = int(change["m"] or 0)
+        state = conn.execute(
+            "SELECT last_pull_at, device_id FROM sync_state WHERE user_id = ?", (uid,)
+        ).fetchone()
+        last_pull = int(state["last_pull_at"] or 0) if state else 0
+        device = (state["device_id"] if state else "") or _sync_cloud_device_id()
+        pending = conn.execute(
+            "SELECT COUNT(*) AS c FROM sync_meta WHERE user_id = ? AND updated_at > ?",
+            (uid, last_pull),
+        ).fetchone()["c"]
+        return {
+            "server_time": now,
+            "last_change_at": last_change,
+            "device_id": device,
+            "pending_count": int(pending),
+        }
+    finally:
+        conn.close()
+
+
+def sync_pull(user_id, since=0, entity_types=None, limit=500, cursor=None):
+    """契约 3.2：返回 updated_at > since 的该用户全部变更（升序、分页）。"""
+    uid = str(user_id)
+    try:
+        since_ms = int(since)
+    except (TypeError, ValueError):
+        since_ms = 0
+    try:
+        page_size = max(1, min(int(limit or 500), 1000))
+    except (TypeError, ValueError):
+        page_size = 500
+
+    conditions = ["user_id = ?", "updated_at > ?"]
+    params = [uid, since_ms]
+    if entity_types:
+        types = [str(t) for t in entity_types if t in SYNC_ENTITY_TYPES]
+        if types:
+            conditions.append("entity_type IN (%s)" % ",".join("?" * len(types)))
+            params.extend(types)
+    if cursor:
+        parts = str(cursor).split("|", 2)
+        if len(parts) == 3:
+            try:
+                c_at = int(parts[0])
+                c_type, c_key = parts[1], parts[2]
+                conditions.append(
+                    "(updated_at > ? OR (updated_at = ? AND "
+                    "(entity_type > ? OR (entity_type = ? AND entity_key > ?))))"
+                )
+                params.extend([c_at, c_at, c_type, c_type, c_key])
+            except ValueError:
+                pass
+
+    sql = (
+        "SELECT " + ",".join(_META_PUBLIC_COLUMNS) + " FROM sync_meta WHERE "
+        + " AND ".join(conditions)
+        + " ORDER BY updated_at, entity_type, entity_key LIMIT ?"
+    )
+    params.append(page_size + 1)
+    conn = get_conn()
+    try:
+        rows = conn.execute(sql, params).fetchall()
+        has_more = len(rows) > page_size
+        changes = [_meta_public(r) for r in rows[:page_size]]
+        next_cursor = ""
+        if changes and has_more:
+            last = changes[-1]
+            next_cursor = "%d|%s|%s" % (
+                last["updated_at"], last["entity_type"], last["entity_key"]
+            )
+        return {
+            "server_time": int(time.time() * 1000),
+            "changes": changes,
+            "has_more": has_more,
+            "cursor": next_cursor,
+        }
+    finally:
+        conn.close()
+
+
+def sync_push(user_id, changes, device_id=""):
+    """契约 3.3 + 第 4 节：增量合并不覆盖，rev 冲突记 conflict。"""
+    uid = str(user_id)
+    accepted, conflicts, invalid, id_map = [], [], [], []
+    if not isinstance(changes, list):
+        return {
+            "accepted": [], "conflicts": [], "id_map": [],
+            "invalid": ["changes 必须是数组"],
+            "server_time": int(time.time() * 1000),
+        }
+    conn = get_conn()
+    try:
+        with conn:
+            for raw in changes:
+                row, err = _normalize_meta_row(raw, uid)
+                if err:
+                    invalid.append(err)
+                    continue
+                entity_type, key = row["entity_type"], row["entity_key"]
+                existing = conn.execute(
+                    "SELECT rev, payload, op, updated_at, device_id FROM sync_meta "
+                    "WHERE entity_type = ? AND entity_key = ? AND user_id = ?",
+                    (entity_type, key, uid),
+                ).fetchone()
+                if existing is None:
+                    # 新增：直接插入，绝不覆盖
+                    _sync_insert_meta(conn, row)
+                    accepted.append(key)
+                    # v1.1：云端不落业务表，沿用客户端 local_id 作为映射结果，
+                    # 保证多设备新增的 local_id 不互相覆盖。
+                    id_map.append(
+                        {
+                            "entity_key": key,
+                            "remote_local_id": row["local_id"] or key.rsplit(":", 1)[-1],
+                        }
+                    )
+                    continue
+                old_rev = int(existing["rev"])
+                if row["rev"] > old_rev:
+                    # 编辑 / 删除墓碑：本地 rev 更大 → 回写云端
+                    _sync_update_meta(conn, row)
+                    accepted.append(key)
+                elif row["rev"] == old_rev and row["payload"] != existing["payload"]:
+                    # rev 相同但内容不同：冲突，不覆盖，交用户裁决
+                    # v1.1 补充5：固定 10 字段，供冲突弹窗显示双方时间戳与内容摘要
+                    conflicts.append(
+                        {
+                            "entity_type": entity_type,
+                            "entity_key": key,
+                            "local_rev": row["rev"],
+                            "remote_rev": old_rev,
+                            "local_updated_at": row["updated_at"],
+                            "remote_updated_at": int(existing["updated_at"]),
+                            "local_device_id": row["device_id"],
+                            "remote_device_id": existing["device_id"],
+                            "local_payload": row["payload"],
+                            "remote_payload": existing["payload"],
+                        }
+                    )
+                else:
+                    # rev 相同且 payload 相同（重复推送）或 rev 更小：幂等去重，不覆盖
+                    accepted.append(key)
+        with conn:
+            _ensure_sync_state(conn, uid, device_id)
+        return {
+            "accepted": accepted,
+            "conflicts": conflicts,
+            "id_map": id_map,
+            "invalid": invalid,
+            "server_time": int(time.time() * 1000),
+        }
+    finally:
+        conn.close()
+
+
+def sync_resolve(user_id, resolutions):
+    """契约 3.4：用户选 local / remote / merge 后写入最终版本。"""
+    uid = str(user_id)
+    resolved, skipped = [], []
+    if not isinstance(resolutions, list):
+        return {
+            "resolved": [], "skipped": ["resolutions 必须是数组"],
+            "server_time": int(time.time() * 1000),
+        }
+    conn = get_conn()
+    try:
+        with conn:
+            for item in resolutions:
+                if not isinstance(item, dict):
+                    skipped.append("元素必须是 JSON 对象")
+                    continue
+                key = str(item.get("entity_key") or "").strip()
+                choice = str(item.get("choice") or "").strip()
+                if not key or choice not in ("local", "remote", "merge"):
+                    skipped.append(key or "空 entity_key")
+                    continue
+                row = conn.execute(
+                    "SELECT rev FROM sync_meta WHERE entity_key = ? AND user_id = ?",
+                    (key, uid),
+                ).fetchone()
+                if row is None:
+                    skipped.append(key)
+                    continue
+                if choice == "remote":
+                    # 保留云端版本，不写库
+                    resolved.append(key)
+                    continue
+                if "payload" not in item or item.get("payload") is None:
+                    skipped.append(key)
+                    continue
+                payload = _sync_json(item.get("payload"))
+                try:
+                    payload_obj = json.loads(payload)
+                except (TypeError, ValueError):
+                    payload_obj = None
+                candidate_rev = 0
+                if isinstance(payload_obj, dict):
+                    try:
+                        candidate_rev = int(payload_obj.get("rev", 0))
+                    except (TypeError, ValueError):
+                        candidate_rev = 0
+                try:
+                    candidate_rev = max(candidate_rev, int(item.get("rev", 0)))
+                except (TypeError, ValueError):
+                    pass
+                # v1.2：若选中的是删除墓碑，保持 op=delete 语义并提升 rev，
+                # 绝不能因为 resolve 把墓碑变成 upsert。
+                op = str(item.get("op") or "")
+                if not op and isinstance(payload_obj, dict):
+                    op = str(payload_obj.get("op") or "")
+                if op not in SYNC_OPS:
+                    op = "upsert"
+                conn.execute(
+                    "UPDATE sync_meta SET payload = ?, rev = ?, updated_at = ?, "
+                    "op = ?, device_id = ? WHERE entity_key = ? AND user_id = ?",
+                    (
+                        payload,
+                        max(int(row["rev"] or 0), candidate_rev) + 1,
+                        int(time.time() * 1000),
+                        op,
+                        str(item.get("device_id") or _sync_cloud_device_id()),
+                        key,
+                        uid,
+                    ),
+                )
+                resolved.append(key)
+        return {
+            "resolved": resolved,
+            "skipped": skipped,
+            "server_time": int(time.time() * 1000),
+        }
+    finally:
+        conn.close()
+
+
+# ==========================================================================================
+# v0.16 Phase 2：竞品功能对齐的数据层
+#   （标签 / 预算 / 分账 / 分期 / 退款 / 合并 / 首页卡片偏好）
+# ==========================================================================================
+#
+# 本节按 temp/apk-reverse/Phase2-落地契约.md 第三节实现，全部代码**只追加在文件末尾**，
+# 不改任何既有函数、不碰 records / accounts / categories 等既有表（init_db 里只加了一行调用）。
+#
+# 四条硬约束（违反即返工）：
+#   1. **records 表零改动**：6 项功能的新数据全部落在下面 7 张独立新表里，records 不加列、
+#      不改列、不改索引。分期 / 退款 / 合并只存「展示标记」，**不参与任何既有统计口径**
+#      （get_statistics / 近 7 天 / 图表聚合一行都没动，统计口径增强留给后续迭代）。
+#   2. **禁 create_all()**：只用 CREATE TABLE / CREATE INDEX IF NOT EXISTS +
+#      schema_migrations 标记 `phase2_mutong_v1`，与 _migrate_v0153_new_categories 同款增量迁移。
+#   3. **多用户隔离**：每张新表都有 user_id 且建索引，每条 SQL 都强制 WHERE user_id = ?；
+#      跨用户取不到 = 取不到（返回 None / False / []，或抛 Phase2NotFoundError）。
+#   4. 索引与表名严格沿用契约，避免前后端 / QA 对不上。
+#
+# 约定：
+#   * 时间字段统一 "YYYY-MM-DD HH:MM:SS"（复用既有 _feedback_now），金额统一 round(x, 2)；
+#   * 业务校验失败抛 RecordError（既有约定，路由转 400），"不存在 / 越权" 抛
+#     Phase2NotFoundError（RecordError 的子类，路由可直接当 404 处理，只 catch
+#     RecordError 也能退化成 400，不丢兜底）；
+#   * 短字符串列一律 VARCHAR(n) 而不是 TEXT：MySQL 8.0 的 TEXT 不接受字面量默认值，
+#     而 get_conn() 在配了 DB_URI 时会走 db_compat 方言层，VARCHAR 才能双引擎一致。
+
+PHASE2_MIGRATION_KEY = "phase2_mutong_v1"
+
+# 标签
+PHASE2_TAG_DEFAULT_COLOR = "#5b8def"
+PHASE2_TAG_NAME_MAX = 20
+PHASE2_TAG_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?$")
+
+# 预算：scope 只认 total（总额）/ category（分类）
+BUDGET_SCOPES = ("total", "category")
+PHASE2_PERIOD_RE = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+
+# 分账金额守恒容差（契约第六节：members 之和 = 账单 amount，误差 ≤ 0.01）
+PHASE2_AMOUNT_EPS = 0.01
+
+# 首页卡片偏好：复用 app_settings，不新建表。
+# key = "home_cards_layout:<uid>"，value = JSON 列表 [{id, visible, order}, ...]。
+# **必须带 uid 后缀**：app_settings 只有 key/value 两列、没有 user_id 列，用全局单 key
+# 会把 A 用户拖出来的顺序窜到 B 用户身上，直接击穿多用户隔离红线。
+# 读的时候兼容一次裸 key "home_cards_layout"（只读兼容，写入永远写带 uid 的 key）。
+HOME_CARDS_SETTING_KEY = "home_cards_layout"
+
+# 卡片 id ↔ 首页 DOM 对应关系（前端据此找节点，建议用 data-card-id 属性挂上）：
+#   hero     → #home-hero-card       本月支出主卡
+#   budget   → #home-budget-card     预算卡
+#   charts   → #home-charts-panel    近 7 天趋势
+#   recent   → #home-recent-panel    最近账单
+#   records  → #home-records-panel   本月账单列表
+#   calendar → #home-calendar-panel  日历
+DEFAULT_HOME_CARDS = (
+    {"id": "hero", "visible": True, "order": 0},
+    {"id": "budget", "visible": True, "order": 1},
+    {"id": "charts", "visible": True, "order": 2},
+    {"id": "recent", "visible": True, "order": 3},
+    {"id": "records", "visible": True, "order": 4},
+    {"id": "calendar", "visible": True, "order": 5},
+)
+HOME_CARD_IDS = tuple(card["id"] for card in DEFAULT_HOME_CARDS)
+
+# 本进程是否已跑过 Phase 2 建表（首次调用兜底自愈，之后只做一次 bool 判断）
+_PHASE2_TABLES_READY = False
+
+
+class Phase2NotFoundError(RecordError):
+    """「账单不存在 / 不属于当前用户」这类查不到的情况。
+
+    继承 RecordError：路由哪怕只 `except RecordError` 也能拿到 400，
+    想区分 404 时单独 `except database.Phase2NotFoundError` 即可。
+    """
+
+
+# ---------------- 小工具（一律不抛奇怪异常，脏值走默认值或 RecordError） ----------------
+
+
+def _phase2_int(value, default=0):
+    """宽松取整数：None / 空串 / 脏值回落 default，绝不抛异常。"""
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _phase2_bool(value):
+    """宽松取布尔：兼容 True / 1 / "1" / "true" / "yes"（前端 JSON 两种都可能传）。"""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "y", "on")
+    return bool(value)
+
+
+def _phase2_money(value, field="金额", allow_zero=True):
+    """把金额洗成两位小数；非法值 / 负数直接抛 RecordError（路由转 400）。"""
+    try:
+        amount = round(float(value), 2)
+    except (TypeError, ValueError):
+        raise RecordError("%s必须是数字" % field)
+    if amount != amount:  # NaN 自比不等，防住 float("nan")
+        raise RecordError("%s必须是数字" % field)
+    if amount < 0:
+        raise RecordError("%s不能为负数" % field)
+    if not allow_zero and amount <= 0:
+        raise RecordError("%s必须大于 0" % field)
+    return amount
+
+
+def _phase2_period(period=None):
+    """把 period 归一成 YYYY-MM。空值取当月；脏值抛 RecordError（写接口必须严格）。"""
+    text = "" if period is None else str(period).strip()
+    if not text:
+        return datetime.datetime.now().strftime("%Y-%m")
+    if not PHASE2_PERIOD_RE.match(text):
+        raise RecordError("period 必须是 YYYY-MM 格式（例如 2026-10）")
+    return text
+
+
+def _phase2_id_list(values):
+    """把前端传来的 id 列表洗成「正整数 + 去重 + 保序」的 list，脏值静默丢弃。"""
+    if values is None:
+        return []
+    if isinstance(values, (int, float, str)):
+        values = [values]
+    cleaned = []
+    for item in values:
+        value = _phase2_int(item, 0)
+        if value > 0 and value not in cleaned:
+            cleaned.append(value)
+    return cleaned
+
+
+def _phase2_color(color):
+    """颜色只接受 #rgb / #rrggbb，其他一律回落默认蓝（不报错，前端不必处理异常）。"""
+    text = "" if color is None else str(color).strip()
+    return text if PHASE2_TAG_COLOR_RE.match(text) else PHASE2_TAG_DEFAULT_COLOR
+
+
+def _phase2_exec_ddl(conn, sql):
+    """执行一条幂等 DDL。
+
+    为什么要有这层：SQLite 支持 `CREATE INDEX IF NOT EXISTS`，但 MySQL 不支持
+    （db_compat 的方言层会把 IF NOT EXISTS 剥掉），重复启动时索引已存在会报 1061。
+    这里只吞「已存在 / 重名」这一类错误，其余错误照抛，绝不吃掉真正的建表失败。
+    """
+    try:
+        conn.execute(sql)
+    except Exception as exc:  # noqa: BLE001 - 只对「已存在」放行
+        message = str(exc).lower()
+        if "exist" in message or "duplicate" in message:
+            return
+        raise
+
+
+def _phase2_invalidate_caches():
+    """写操作后清统计缓存（契约第一节第 4 条）。
+
+    本期退款 / 分期 / 合并**不进统计口径**，理论上不清也不会算错；但标签、分账
+    会改变账单的展示形态，清一次是零成本的保险。cache_ext 缺失或未初始化时静默跳过。
+    """
+    try:
+        import cache_ext
+
+        cache_ext.invalidate_record_caches()
+    except Exception:  # noqa: BLE001 - 缓存层不可用绝不影响写库
+        return
+
+
+def _phase2_record_amount(conn, uid, record_id):
+    """取账单金额（同时完成「存在 + 属于本用户 + 未删除」三重校验）。
+
+    返回 None 表示这笔账单压根不属于当前用户（或已删），调用方一律转 NotFound。
+    **只读 records，绝不写。**
+    """
+    row = conn.execute(
+        "SELECT amount FROM records WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+        (int(record_id), int(uid)),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        return round(float(row["amount"] or 0), 2)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _phase2_ready(conn):
+    """进程内只跑一次建表；之后每次调用只是一个 bool 判断（不产生 DDL 开销）。"""
+    global _PHASE2_TABLES_READY
+    if _PHASE2_TABLES_READY:
+        return
+    ensure_phase2_tables(conn)
+    _PHASE2_TABLES_READY = True
+
+
+# ---------------- 迁移：ensure_phase2_tables ----------------
+
+
+def ensure_phase2_tables(conn):
+    """幂等建 Phase 2 的 7 张新表 + 索引，并写迁移标记 phase2_mutong_v1。
+
+    * 只用 CREATE TABLE / CREATE INDEX **IF NOT EXISTS**，不 ALTER、不 DROP、不重建；
+    * 不碰 records：本节没有任何一条 SQL 指向 records 的结构（只有 SELECT 金额的读）；
+    * 反复调用零副作用（既能当启动迁移，也能当自愈：表被误删重启即补回）。
+    """
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS schema_migrations ("
+        "  name TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)",
+    )
+
+    statements = [
+        # ---- 标签：软删除，deleted_at 非空即视为已删 ----------------
+        """
+        CREATE TABLE IF NOT EXISTS tags (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL,
+            name       TEXT    NOT NULL,
+            color      VARCHAR(32) NOT NULL DEFAULT '#5b8def',
+            created_at VARCHAR(32) NOT NULL DEFAULT '',
+            updated_at VARCHAR(32) NOT NULL DEFAULT '',
+            deleted_at VARCHAR(32)
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_tags_user ON tags(user_id)",
+        # ---- 账单 ↔ 标签：多对多关系表（打标 = 先清后插，天然幂等） ----
+        """
+        CREATE TABLE IF NOT EXISTS bill_tag_rel (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL,
+            record_id  INTEGER NOT NULL,
+            tag_id     INTEGER NOT NULL,
+            created_at VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_bill_tag_user ON bill_tag_rel(user_id, record_id)",
+        "CREATE INDEX IF NOT EXISTS idx_bill_tag_tag ON bill_tag_rel(user_id, tag_id)",
+        # 同一账单同一标签只允许一条，重复打标不会堆垃圾（契约外的加法，纯防呆）
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_bill_tag_rel "
+        "ON bill_tag_rel(user_id, record_id, tag_id)",
+        # ---- 账单 ↔ 分账成员：amount 是「该成员承担多少」，不是账单金额拆分冗余 ----
+        """
+        CREATE TABLE IF NOT EXISTS bill_member_rel (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL,
+            record_id   INTEGER NOT NULL,
+            contact_id  INTEGER,
+            member_name TEXT,
+            amount      REAL    NOT NULL DEFAULT 0,
+            is_payer    INTEGER NOT NULL DEFAULT 0,
+            created_at  VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_bill_member_user ON bill_member_rel(user_id, record_id)",
+        # ---- 预算：scope=total 时 category_id 为 NULL；按 (user, period) 取整月预算 ----
+        """
+        CREATE TABLE IF NOT EXISTS budgets (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id     INTEGER NOT NULL,
+            scope       VARCHAR(16) NOT NULL,
+            category_id INTEGER,
+            period      VARCHAR(16) NOT NULL,
+            amount      REAL    NOT NULL,
+            created_at  VARCHAR(32) NOT NULL DEFAULT '',
+            updated_at  VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_budgets_user_period ON budgets(user_id, period)",
+        # ---- 分期：一笔账单最多一条分期配置（只展示，不进统计） ----
+        """
+        CREATE TABLE IF NOT EXISTS record_installments (
+            id             INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id        INTEGER NOT NULL,
+            record_id      INTEGER NOT NULL,
+            total_periods  INTEGER NOT NULL DEFAULT 0,
+            paid_periods   INTEGER NOT NULL DEFAULT 0,
+            monthly_amount REAL    NOT NULL DEFAULT 0,
+            created_at     VARCHAR(32) NOT NULL DEFAULT '',
+            updated_at     VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_inst_user ON record_installments(user_id, record_id)",
+        # ---- 退款：一笔账单最多一条退款记录（只展示，不进统计） ----
+        """
+        CREATE TABLE IF NOT EXISTS record_refunds (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id       INTEGER NOT NULL,
+            record_id     INTEGER NOT NULL,
+            refund_amount REAL    NOT NULL DEFAULT 0,
+            refund_date   VARCHAR(32) NOT NULL DEFAULT '',
+            created_at    VARCHAR(32) NOT NULL DEFAULT '',
+            updated_at    VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_refund_user ON record_refunds(user_id, record_id)",
+        # ---- 合并：group_id 把多笔账单串成一组；一笔账单最多属于一个组 ----
+        """
+        CREATE TABLE IF NOT EXISTS record_combine (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id    INTEGER NOT NULL,
+            group_id   VARCHAR(64) NOT NULL,
+            record_id  INTEGER NOT NULL,
+            created_at VARCHAR(32) NOT NULL DEFAULT ''
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_combine_user ON record_combine(user_id, group_id)",
+        # 反查「这笔账单在哪个组」要走 (user_id, record_id)，单独补一条
+        "CREATE INDEX IF NOT EXISTS idx_combine_record ON record_combine(user_id, record_id)",
+    ]
+    for ddl in statements:
+        _phase2_exec_ddl(conn, ddl)
+
+    applied = conn.execute(
+        "SELECT 1 FROM schema_migrations WHERE name = ?", (PHASE2_MIGRATION_KEY,)
+    ).fetchone()
+    conn.execute(
+        "INSERT OR REPLACE INTO schema_migrations (name) VALUES (?)", (PHASE2_MIGRATION_KEY,)
+    )
+    # ensure 可能被独立调用（不经 init_db 的 with conn:），这里显式提交一次，
+    # 避免「建了表但标记没落库」；重复 commit 无副作用。
+    try:
+        conn.commit()
+    except Exception:  # noqa: BLE001 - 连接不支持 commit 时交给上层事务
+        pass
+    if applied is None:
+        print("[v0.16] Phase2 新表已就绪（标签/预算/分账/分期/退款/合并，标记 %s）"
+              % PHASE2_MIGRATION_KEY, flush=True)
+    return True
+
+
+# ---------------- 标签（多对多） ----------------
+
+
+def list_tags(user_id=None):
+    """当前用户全部**未删除**标签：[{id, name, color}]，按创建顺序。"""
+    uid = _resolve_user_id(user_id)
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT id, name, color FROM tags "
+            " WHERE user_id = ? AND deleted_at IS NULL "
+            " ORDER BY id",
+            (uid,),
+        ).fetchall()
+        return [
+            {
+                "id": int(row["id"]),
+                "name": row["name"] or "",
+                "color": row["color"] or PHASE2_TAG_DEFAULT_COLOR,
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def get_tag(user_id, tag_id):
+    """按 id 取一个未删除标签；取不到（含跨用户）返回 None。"""
+    uid = _resolve_user_id(user_id)
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        row = conn.execute(
+            "SELECT id, name, color FROM tags "
+            " WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+            (_phase2_int(tag_id, 0), uid),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "id": int(row["id"]),
+            "name": row["name"] or "",
+            "color": row["color"] or PHASE2_TAG_DEFAULT_COLOR,
+        }
+    finally:
+        conn.close()
+
+
+def create_tag(user_id, name, color=PHASE2_TAG_DEFAULT_COLOR):
+    """新建标签。名称为空 / 超长 / 与未删除标签重名 → RecordError（路由转 400）。"""
+    uid = _resolve_user_id(user_id)
+    text = "" if name is None else str(name).strip()
+    if not text:
+        raise RecordError("标签名不能为空")
+    if len(text) > PHASE2_TAG_NAME_MAX:
+        raise RecordError("标签名最多 %d 个字" % PHASE2_TAG_NAME_MAX)
+    color = _phase2_color(color)
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        with conn:
+            exists = conn.execute(
+                "SELECT id FROM tags WHERE user_id = ? AND name = ? AND deleted_at IS NULL",
+                (uid, text),
+            ).fetchone()
+            if exists is not None:
+                raise RecordError("标签「%s」已存在" % text)
+            now = _feedback_now()
+            cursor = conn.execute(
+                "INSERT INTO tags (user_id, name, color, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (uid, text, color, now, now),
+            )
+            tag_id = cursor.lastrowid
+        return {"id": int(tag_id), "name": text, "color": color}
+    finally:
+        conn.close()
+
+
+def update_tag(user_id, tag_id, name=None, color=None):
+    """改标签名 / 颜色，返回改后的字典；标签不存在或不属于当前用户返回 None。"""
+    uid = _resolve_user_id(user_id)
+    tid = _phase2_int(tag_id, 0)
+    current = get_tag(uid, tid)
+    if current is None:
+        return None
+
+    new_name = current["name"]
+    if name is not None:
+        new_name = str(name).strip()
+        if not new_name:
+            raise RecordError("标签名不能为空")
+        if len(new_name) > PHASE2_TAG_NAME_MAX:
+            raise RecordError("标签名最多 %d 个字" % PHASE2_TAG_NAME_MAX)
+    new_color = current["color"] if color is None else _phase2_color(color)
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        with conn:
+            if new_name != current["name"]:
+                dup = conn.execute(
+                    "SELECT id FROM tags WHERE user_id = ? AND name = ? "
+                    "  AND deleted_at IS NULL AND id <> ?",
+                    (uid, new_name, tid),
+                ).fetchone()
+                if dup is not None:
+                    raise RecordError("标签「%s」已存在" % new_name)
+            conn.execute(
+                "UPDATE tags SET name = ?, color = ?, updated_at = ? "
+                " WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (new_name, new_color, _feedback_now(), tid, uid),
+            )
+        return {"id": tid, "name": new_name, "color": new_color}
+    finally:
+        conn.close()
+
+
+def delete_tag(user_id, tag_id):
+    """软删标签（写 deleted_at），同时清掉它的打标关系。
+
+    **账单一条都不动**：删标签只是让标记失效，records 里的金额 / 分类 / 归属全不变，
+    这是契约第四节「删标签不丢账」的落点。关系行硬删是为了不让孤儿关系无限堆积
+    （标签是软删，重建同名标签是新 id，旧关系永远复活不了）。
+    """
+    uid = _resolve_user_id(user_id)
+    tid = _phase2_int(tag_id, 0)
+    if tid <= 0:
+        return False
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        with conn:
+            now = _feedback_now()
+            cursor = conn.execute(
+                "UPDATE tags SET deleted_at = ?, updated_at = ? "
+                " WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (now, now, tid, uid),
+            )
+            deleted = cursor.rowcount > 0
+            if deleted:
+                conn.execute(
+                    "DELETE FROM bill_tag_rel WHERE user_id = ? AND tag_id = ?", (uid, tid)
+                )
+        return deleted
+    finally:
+        conn.close()
+
+
+def set_record_tags(user_id, record_id, tag_ids):
+    """给账单重设标签（先清后插，天然幂等），返回实际生效的 tag_id 列表。
+
+    * 账单不存在 / 不属于当前用户 → Phase2NotFoundError（路由可转 404）；
+    * tag_ids 里不存在 / 不属于当前用户 / 已软删的标签直接丢弃（不报错，避免脏 id 打断整次保存）；
+    * 传空列表 = 清空该账单的全部标签。
+    """
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        raise RecordError("账单 id 不合法")
+    wanted = _phase2_id_list(tag_ids)
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        if _phase2_record_amount(conn, uid, rid) is None:
+            raise Phase2NotFoundError("账单不存在")
+        applied = []
+        with conn:
+            if wanted:
+                marks = ",".join("?" * len(wanted))
+                rows = conn.execute(
+                    "SELECT id FROM tags WHERE user_id = ? AND deleted_at IS NULL "
+                    "  AND id IN (%s)" % marks,
+                    tuple([uid] + wanted),
+                ).fetchall()
+                applied = sorted(int(row["id"]) for row in rows)
+            conn.execute(
+                "DELETE FROM bill_tag_rel WHERE user_id = ? AND record_id = ?", (uid, rid)
+            )
+            now = _feedback_now()
+            for tid in applied:
+                conn.execute(
+                    "INSERT INTO bill_tag_rel (user_id, record_id, tag_id, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (uid, rid, tid, now),
+                )
+        _phase2_invalidate_caches()
+        return applied
+    finally:
+        conn.close()
+
+
+def get_record_tags(user_id, record_id):
+    """某账单身上的标签：[{id, name, color}]，按标签 id 升序。"""
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        return []
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT t.id AS id, t.name AS name, t.color AS color "
+            "  FROM bill_tag_rel r "
+            "  JOIN tags t ON t.id = r.tag_id AND t.user_id = r.user_id "
+            " WHERE r.user_id = ? AND r.record_id = ? AND t.deleted_at IS NULL "
+            " ORDER BY t.id",
+            (uid, rid),
+        ).fetchall()
+        return [
+            {
+                "id": int(row["id"]),
+                "name": row["name"] or "",
+                "color": row["color"] or PHASE2_TAG_DEFAULT_COLOR,
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+def list_record_ids_by_tag(user_id, tag_id):
+    """按标签筛账单 id（只返回**未删除且属于当前用户**的账单），账单页筛选用。"""
+    uid = _resolve_user_id(user_id)
+    tid = _phase2_int(tag_id, 0)
+    if tid <= 0:
+        return []
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT r.record_id AS record_id "
+            "  FROM bill_tag_rel r "
+            "  JOIN tags t ON t.id = r.tag_id AND t.user_id = r.user_id "
+            "  JOIN records rec ON rec.id = r.record_id AND rec.user_id = r.user_id "
+            " WHERE r.user_id = ? AND r.tag_id = ? "
+            "   AND t.deleted_at IS NULL AND rec.deleted_at IS NULL "
+            " ORDER BY r.record_id",
+            (uid, tid),
+        ).fetchall()
+        return [int(row["record_id"]) for row in rows]
+    finally:
+        conn.close()
+
+
+# ---------------- 预算 ----------------
+
+
+def _row_to_budget(row):
+    """budgets 一行 → 前端字典（category_name 由 LEFT JOIN 带出，缺列时给空串）。"""
+    keys = row.keys()
+    return {
+        "id": int(row["id"]),
+        "scope": row["scope"] or "total",
+        "category_id": _phase2_int(row["category_id"], 0) or None,
+        "category_name": (row["category_name"] or "") if "category_name" in keys else "",
+        "period": row["period"] or "",
+        "amount": round(float(row["amount"] or 0), 2),
+        "created_at": (row["created_at"] or "") if "created_at" in keys else "",
+        "updated_at": (row["updated_at"] or "") if "updated_at" in keys else "",
+    }
+
+
+def list_budgets(user_id=None, period=None):
+    """某月全部预算（total + 各分类）。period 省略时取当月。"""
+    uid = _resolve_user_id(user_id)
+    period = _phase2_period(period)
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT b.id, b.scope, b.category_id, b.period, b.amount, "
+            "       b.created_at, b.updated_at, COALESCE(c.name, '') AS category_name "
+            "  FROM budgets b "
+            "  LEFT JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id "
+            " WHERE b.user_id = ? AND b.period = ? "
+            " ORDER BY CASE WHEN b.scope = 'total' THEN 0 ELSE 1 END, b.id",
+            (uid, period),
+        ).fetchall()
+        return [_row_to_budget(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_budget(user_id, budget_id):
+    """按 id 取一条预算；跨用户 / 不存在返回 None。"""
+    uid = _resolve_user_id(user_id)
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        row = conn.execute(
+            "SELECT b.id, b.scope, b.category_id, b.period, b.amount, "
+            "       b.created_at, b.updated_at, COALESCE(c.name, '') AS category_name "
+            "  FROM budgets b "
+            "  LEFT JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id "
+            " WHERE b.id = ? AND b.user_id = ?",
+            (_phase2_int(budget_id, 0), uid),
+        ).fetchone()
+        return _row_to_budget(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+def upsert_budget(user_id, scope, category_id, period, amount):
+    """新增或更新预算（按 user + scope + category + period 定位），返回预算字典。
+
+    * scope 只认 total / category，其他值 RecordError；
+    * scope=total 时 category_id 强制清空（总额预算不挂分类）；
+    * scope=category 时 category_id 必填且必须属于当前用户；
+    * amount 必须 > 0；period 必须 YYYY-MM。
+    """
+    uid = _resolve_user_id(user_id)
+    scope = "" if scope is None else str(scope).strip().lower()
+    if scope not in BUDGET_SCOPES:
+        raise RecordError("scope 只能是 %s" % " / ".join(BUDGET_SCOPES))
+    period = _phase2_period(period)
+    money = _phase2_money(amount, "预算金额", allow_zero=False)
+
+    cid = None
+    if scope == "category":
+        cid = _phase2_int(category_id, 0)
+        if cid <= 0:
+            raise RecordError("分类预算必须指定 category_id")
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        if cid is not None:
+            owned = conn.execute(
+                "SELECT 1 FROM categories WHERE id = ? AND user_id = ?", (cid, uid)
+            ).fetchone()
+            if owned is None:
+                raise RecordError("分类 %s 不存在" % cid)
+        now = _feedback_now()
+        with conn:
+            row = conn.execute(
+                "SELECT id FROM budgets WHERE user_id = ? AND period = ? AND scope = ? "
+                "  AND COALESCE(category_id, 0) = COALESCE(?, 0)",
+                (uid, period, scope, cid),
+            ).fetchone()
+            if row is not None:
+                budget_id = int(row["id"])
+                conn.execute(
+                    "UPDATE budgets SET amount = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    (money, now, budget_id, uid),
+                )
+            else:
+                cursor = conn.execute(
+                    "INSERT INTO budgets "
+                    "  (user_id, scope, category_id, period, amount, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (uid, scope, cid, period, money, now, now),
+                )
+                budget_id = int(cursor.lastrowid)
+        return get_budget(uid, budget_id)
+    finally:
+        conn.close()
+
+
+def delete_budget(user_id, budget_id):
+    """硬删一条预算（预算只是配置，不涉及账目，不需要软删），返回是否删到。"""
+    uid = _resolve_user_id(user_id)
+    bid = _phase2_int(budget_id, 0)
+    if bid <= 0:
+        return False
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        with conn:
+            cursor = conn.execute(
+                "DELETE FROM budgets WHERE id = ? AND user_id = ?", (bid, uid)
+            )
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def budget_status(user_id=None, period=None):
+    """某月的预算执行情况（只读聚合 records，**绝不写 records**）。
+
+    返回：
+        {
+          "period": "2026-10",
+          "total": {"amount", "used", "remaining", "pct", "has_budget"},
+          "categories": [{"category_id", "name", "amount", "used", "remaining", "pct", "over"}],
+          "unbudgeted_used": 未纳入分类预算的支出合计
+        }
+    口径说明：
+        * used 只算「本月 + 未删除 + type='expense'」的账单，与既有统计口径的支出含义一致；
+        * remaining 如实相减，超支为负数（前端进度条自行封顶到 100%），不做截断；
+        * pct 四舍五入到 1 位小数，预算金额为 0 时固定 0。
+    """
+    uid = _resolve_user_id(user_id)
+    period = _phase2_period(period)
+    prefix = period + "%"
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        total_used = round(
+            float(
+                conn.execute(
+                    "SELECT COALESCE(SUM(amount), 0) AS used FROM records "
+                    " WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL "
+                    "   AND date LIKE ?",
+                    (uid, prefix),
+                ).fetchone()["used"]
+                or 0
+            ),
+            2,
+        )
+
+        # 分类维度的支出：优先按 category_id 聚合；category_id 为空的老数据按分类名兜底归位
+        used_by_cid = {}
+        used_by_name = {}
+        for row in conn.execute(
+            "SELECT COALESCE(category_id, 0) AS cid, COALESCE(category, '') AS cname, "
+            "       COALESCE(SUM(amount), 0) AS used "
+            "  FROM records "
+            " WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL AND date LIKE ? "
+            " GROUP BY COALESCE(category_id, 0), COALESCE(category, '')",
+            (uid, prefix),
+        ).fetchall():
+            used = round(float(row["used"] or 0), 2)
+            cid = _phase2_int(row["cid"], 0)
+            if cid > 0:
+                used_by_cid[cid] = round(used_by_cid.get(cid, 0.0) + used, 2)
+            else:
+                name = (row["cname"] or "").strip()
+                if name:
+                    used_by_name[name] = round(used_by_name.get(name, 0.0) + used, 2)
+
+        name_to_cid = {}
+        for row in conn.execute(
+            "SELECT id, name FROM categories WHERE user_id = ? ORDER BY id", (uid,)
+        ).fetchall():
+            name_to_cid.setdefault(row["name"], int(row["id"]))
+
+        def _used_of(cid, name):
+            """分类已用金额：category_id 命中的 + 老数据（category_id 为空）按分类名归位的。
+
+            两个桶天然互斥（cid>0 的行只进 used_by_cid，cid=0 的行只进 used_by_name），
+            相加不会重复计数；这样 v0.13 之前没有 category_id 的老账单也能算进分类预算。
+            """
+            used = 0.0
+            if cid:
+                used += used_by_cid.get(int(cid), 0.0)
+            key = (name or "").strip()
+            if key:
+                used += used_by_name.get(key, 0.0)
+            return round(used, 2)
+
+        def _pct(used, limit):
+            if limit <= 0:
+                return 0.0
+            return round(used / limit * 100, 1)
+
+        total_limit = 0.0
+        categories = []
+        budgeted_used = 0.0
+        for row in conn.execute(
+            "SELECT b.id, b.scope, b.category_id, b.period, b.amount, "
+            "       b.created_at, b.updated_at, COALESCE(c.name, '') AS category_name "
+            "  FROM budgets b "
+            "  LEFT JOIN categories c ON c.id = b.category_id AND c.user_id = b.user_id "
+            " WHERE b.user_id = ? AND b.period = ? "
+            " ORDER BY CASE WHEN b.scope = 'total' THEN 0 ELSE 1 END, b.id",
+            (uid, period),
+        ).fetchall():
+            budget = _row_to_budget(row)
+            if budget["scope"] == "total":
+                total_limit = round(total_limit + budget["amount"], 2)
+                continue
+            cid = budget["category_id"]
+            name = budget["category_name"] or ""
+            used = _used_of(cid, name)
+            if not name:
+                # 分类被改名 / 停用时仍能显示，取名字兜底，绝不因为 join 不到而空白
+                lookup = conn.execute(
+                    "SELECT name FROM categories WHERE id = ? AND user_id = ?",
+                    (_phase2_int(cid, 0), uid),
+                ).fetchone()
+                name = (lookup["name"] or "") if lookup is not None else ""
+            limit = budget["amount"]
+            budgeted_used = round(budgeted_used + used, 2)
+            categories.append(
+                {
+                    "id": budget["id"],
+                    "category_id": cid,
+                    "name": name,
+                    "amount": limit,
+                    "used": round(used, 2),
+                    "remaining": round(limit - used, 2),
+                    "pct": _pct(used, limit),
+                    "over": used > limit + PHASE2_AMOUNT_EPS,
+                }
+            )
+
+        return {
+            "period": period,
+            "total": {
+                "amount": round(total_limit, 2),
+                "used": total_used,
+                "remaining": round(total_limit - total_used, 2),
+                "pct": _pct(total_used, total_limit),
+                "has_budget": total_limit > 0,
+            },
+            "categories": categories,
+            "unbudgeted_used": round(max(total_used - budgeted_used, 0.0), 2),
+        }
+    finally:
+        conn.close()
+
+
+# ---------------- 分账（AA / 多人分摊） ----------------
+
+
+def _phase2_member_rows(conn, uid, members):
+    """把前端传来的成员数组洗成落库行，并做「成员名 / 金额 / 付款人唯一」校验。
+
+    返回 [{contact_id, member_name, amount, is_payer}]（金额已 round 到 2 位）。
+    只做**单行校验**，金额守恒（Σ = 账单金额）由 set_record_members 统一校验。
+    """
+    if not isinstance(members, list):
+        raise RecordError("members 必须是数组")
+    items = []
+    for raw in members:
+        if not isinstance(raw, dict):
+            continue
+        cid = _phase2_int(raw.get("contact_id"), 0) or None
+        name = str(raw.get("member_name") or raw.get("name") or "").strip()
+        if cid:
+            row = conn.execute(
+                "SELECT name FROM contacts WHERE id = ? AND user_id = ?", (cid, uid)
+            ).fetchone()
+            if row is None:
+                raise RecordError("联系人 %s 不存在" % cid)
+            name = name or (row["name"] or "")
+        if not name:
+            raise RecordError("分账成员名不能为空")
+        items.append(
+            {
+                "contact_id": cid,
+                "member_name": name,
+                "amount": _phase2_money(raw.get("amount"), "成员金额"),
+                "is_payer": 1 if _phase2_bool(raw.get("is_payer")) else 0,
+            }
+        )
+    if not items:
+        raise RecordError("members 里没有有效成员")
+    return items
+
+
+def set_record_members(user_id, record_id, members):
+    """重设某账单的分账成员（先清后插），返回落库后的成员列表。
+
+    校验：
+      * 账单不存在 / 不属于当前用户 → Phase2NotFoundError；
+      * Σ 成员金额 = 账单金额（误差 ≤ 0.01），否则 RecordError（契约第六节第 5 条）；
+      * 付款人最多一个（不强制要求，前端可以只做「参与人」）。
+    传 [] 或 None = 清空分账（返回 []）。
+    """
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        raise RecordError("账单 id 不合法")
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        amount = _phase2_record_amount(conn, uid, rid)
+        if amount is None:
+            raise Phase2NotFoundError("账单不存在")
+
+        clearing = members is None or (isinstance(members, list) and not members)
+        items = [] if clearing else _phase2_member_rows(conn, uid, members)
+
+        if items:
+            total = round(sum(item["amount"] for item in items), 2)
+            if abs(total - amount) > PHASE2_AMOUNT_EPS:
+                raise RecordError(
+                    "分账金额之和 %.2f 与账单金额 %.2f 不一致（误差需 ≤ 0.01）"
+                    % (total, amount)
+                )
+            if sum(1 for item in items if item["is_payer"]) > 1:
+                raise RecordError("只能指定一个付款人")
+
+        with conn:
+            conn.execute(
+                "DELETE FROM bill_member_rel WHERE user_id = ? AND record_id = ?", (uid, rid)
+            )
+            now = _feedback_now()
+            for item in items:
+                conn.execute(
+                    "INSERT INTO bill_member_rel "
+                    "  (user_id, record_id, contact_id, member_name, amount, is_payer, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        uid,
+                        rid,
+                        item["contact_id"],
+                        item["member_name"],
+                        item["amount"],
+                        item["is_payer"],
+                        now,
+                    ),
+                )
+        _phase2_invalidate_caches()
+        return get_record_members(uid, rid)
+    finally:
+        conn.close()
+
+
+def get_record_members(user_id, record_id):
+    """某账单的分账成员：[{contact_id, member_name, amount, is_payer}]，按录入顺序。"""
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        return []
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT contact_id, member_name, amount, is_payer FROM bill_member_rel "
+            " WHERE user_id = ? AND record_id = ? ORDER BY id",
+            (uid, rid),
+        ).fetchall()
+        return [
+            {
+                "contact_id": _phase2_int(row["contact_id"], 0) or None,
+                "member_name": row["member_name"] or "",
+                "amount": round(float(row["amount"] or 0), 2),
+                "is_payer": 1 if _phase2_int(row["is_payer"], 0) else 0,
+            }
+            for row in rows
+        ]
+    finally:
+        conn.close()
+
+
+# ---------------- 分期（只展示，不改统计口径） ----------------
+
+
+def _row_to_installment(row):
+    total = _phase2_int(row["total_periods"], 0)
+    paid = _phase2_int(row["paid_periods"], 0)
+    return {
+        "record_id": _phase2_int(row["record_id"], 0),
+        "total_periods": total,
+        "paid_periods": paid,
+        "monthly_amount": round(float(row["monthly_amount"] or 0), 2),
+        "remaining_periods": max(total - paid, 0),
+        "progress_pct": round(paid / total * 100, 1) if total > 0 else 0.0,
+        "updated_at": (row["updated_at"] or "") if "updated_at" in row.keys() else "",
+    }
+
+
+def set_record_installment(
+    user_id, record_id, total_periods, paid_periods=0, monthly_amount=0
+):
+    """设置 / 覆盖某账单的分期信息（一笔账单只保留一条）。
+
+    * total_periods ≤ 0 视为「取消分期」：删掉配置并返回 None；
+    * paid_periods 自动夹到 [0, total_periods]，前端传超不会写脏数据；
+    * monthly_amount ≤ 0 时按「账单金额 / 总期数」自动推算，省掉用户手填；
+    * **只存展示数据，不动 records、不进统计**（契约第一节第 3 条）。
+    """
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        raise RecordError("账单 id 不合法")
+    total = _phase2_int(total_periods, 0)
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        amount = _phase2_record_amount(conn, uid, rid)
+        if amount is None:
+            raise Phase2NotFoundError("账单不存在")
+
+        if total <= 0:
+            with conn:
+                conn.execute(
+                    "DELETE FROM record_installments WHERE user_id = ? AND record_id = ?",
+                    (uid, rid),
+                )
+            _phase2_invalidate_caches()
+            return None
+
+        paid = max(0, min(_phase2_int(paid_periods, 0), total))
+        monthly = _phase2_money(monthly_amount, "每期金额")
+        if monthly <= 0:
+            monthly = round(amount / total, 2)
+        now = _feedback_now()
+
+        with conn:
+            row = conn.execute(
+                "SELECT id FROM record_installments WHERE user_id = ? AND record_id = ?",
+                (uid, rid),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "UPDATE record_installments SET total_periods = ?, paid_periods = ?, "
+                    "  monthly_amount = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    (total, paid, monthly, now, int(row["id"]), uid),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO record_installments "
+                    "  (user_id, record_id, total_periods, paid_periods, monthly_amount, "
+                    "   created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (uid, rid, total, paid, monthly, now, now),
+                )
+        _phase2_invalidate_caches()
+        return get_record_installment(uid, rid)
+    finally:
+        conn.close()
+
+
+def get_record_installment(user_id, record_id):
+    """某账单的分期信息；没有配置返回 None。"""
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        return None
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        row = conn.execute(
+            "SELECT record_id, total_periods, paid_periods, monthly_amount, updated_at "
+            "  FROM record_installments WHERE user_id = ? AND record_id = ? "
+            " ORDER BY id DESC",
+            (uid, rid),
+        ).fetchone()
+        return _row_to_installment(row) if row is not None else None
+    finally:
+        conn.close()
+
+
+# ---------------- 退款（只展示，不改统计口径） ----------------
+
+
+def set_record_refund(user_id, record_id, refund_amount, refund_date=None):
+    """设置 / 覆盖某账单的退款信息（一笔账单只保留一条），返回退款字典。
+
+    * refund_amount 必须 > 0 且不超过账单金额（容差 0.01），否则 RecordError；
+      一期只支持「一笔账单一条退款汇总」，多次部分退款由前端累加后整体提交；
+    * refund_date 省略时取今天，走既有 normalize_date 统一成 YYYY-MM-DD HH:MM；
+    * **只存展示数据，不动 records、不进统计**。
+    """
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        raise RecordError("账单 id 不合法")
+    money = _phase2_money(refund_amount, "退款金额", allow_zero=False)
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        amount = _phase2_record_amount(conn, uid, rid)
+        if amount is None:
+            raise Phase2NotFoundError("账单不存在")
+        if money - amount > PHASE2_AMOUNT_EPS:
+            raise RecordError(
+                "退款金额 %.2f 不能大于账单金额 %.2f" % (money, amount)
+            )
+
+        date_text = (
+            normalize_date(refund_date)
+            if refund_date
+            else datetime.datetime.now().strftime("%Y-%m-%d")
+        )
+        now = _feedback_now()
+        with conn:
+            row = conn.execute(
+                "SELECT id FROM record_refunds WHERE user_id = ? AND record_id = ?",
+                (uid, rid),
+            ).fetchone()
+            if row is not None:
+                conn.execute(
+                    "UPDATE record_refunds SET refund_amount = ?, refund_date = ?, "
+                    "  updated_at = ? WHERE id = ? AND user_id = ?",
+                    (money, date_text, now, int(row["id"]), uid),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO record_refunds "
+                    "  (user_id, record_id, refund_amount, refund_date, created_at, updated_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (uid, rid, money, date_text, now, now),
+                )
+        _phase2_invalidate_caches()
+        return get_record_refund(uid, rid)
+    finally:
+        conn.close()
+
+
+def get_record_refund(user_id, record_id):
+    """某账单的退款信息；没有退款返回 None。"""
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        return None
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        row = conn.execute(
+            "SELECT record_id, refund_amount, refund_date, updated_at "
+            "  FROM record_refunds WHERE user_id = ? AND record_id = ? ORDER BY id DESC",
+            (uid, rid),
+        ).fetchone()
+        if row is None:
+            return None
+        return {
+            "record_id": _phase2_int(row["record_id"], 0),
+            "refund_amount": round(float(row["refund_amount"] or 0), 2),
+            "refund_date": row["refund_date"] or "",
+            "updated_at": row["updated_at"] or "",
+        }
+    finally:
+        conn.close()
+
+
+# ---------------- 合并账单 ----------------
+
+
+def combine_records(user_id, record_ids):
+    """把多笔账单合成一组，返回 {group_id, record_ids}。
+
+    * 少于 2 笔 → RecordError（合成一组没有意义）；
+    * 任意一笔不存在 / 不属于当前用户 → RecordError（整组拒绝，不做部分成功）；
+    * 一笔账单**最多属于一个组**：重复合并会先清掉这些账单的旧组关系；
+    * 只写 record_combine，records 一行都不动（合并是展示标记，不改统计）。
+    """
+    uid = _resolve_user_id(user_id)
+    ids = _phase2_id_list(record_ids)
+    if len(ids) < 2:
+        raise RecordError("至少要选择 2 笔账单才能合并")
+
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        marks = ",".join("?" * len(ids))
+        rows = conn.execute(
+            "SELECT id FROM records WHERE user_id = ? AND deleted_at IS NULL "
+            "  AND id IN (%s)" % marks,
+            tuple([uid] + ids),
+        ).fetchall()
+        found = {int(row["id"]) for row in rows}
+        missing = [str(rid) for rid in ids if rid not in found]
+        if missing:
+            raise RecordError("账单 %s 不存在或不属于当前用户" % "、".join(missing))
+
+        group_id = "cg" + os.urandom(8).hex()
+        now = _feedback_now()
+        with conn:
+            conn.execute(
+                "DELETE FROM record_combine WHERE user_id = ? AND record_id IN (%s)" % marks,
+                tuple([uid] + ids),
+            )
+            for rid in ids:
+                conn.execute(
+                    "INSERT INTO record_combine (user_id, group_id, record_id, created_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (uid, group_id, rid, now),
+                )
+        _phase2_invalidate_caches()
+        return {"group_id": group_id, "record_ids": list(ids)}
+    finally:
+        conn.close()
+
+
+def uncombine_records(user_id, group_id):
+    """解散一个合并组（把这组的关系行全删），返回删掉的行数。"""
+    uid = _resolve_user_id(user_id)
+    gid = "" if group_id is None else str(group_id).strip()
+    if not gid:
+        return 0
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        with conn:
+            cursor = conn.execute(
+                "DELETE FROM record_combine WHERE user_id = ? AND group_id = ?", (uid, gid)
+            )
+        deleted = int(cursor.rowcount or 0)
+        if deleted:
+            _phase2_invalidate_caches()
+        return deleted
+    finally:
+        conn.close()
+
+
+def get_record_combine_group(user_id, record_id):
+    """这笔账单所属的合并组：{group_id, record_ids, size, records}；没有组返回 None。
+
+    records 里带上 id/amount/date/category/type，前端画「合并账单」卡片不用再逐个请求。
+    """
+    uid = _resolve_user_id(user_id)
+    rid = _phase2_int(record_id, 0)
+    if rid <= 0:
+        return None
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        row = conn.execute(
+            "SELECT group_id FROM record_combine WHERE user_id = ? AND record_id = ? "
+            " ORDER BY id DESC",
+            (uid, rid),
+        ).fetchone()
+        if row is None:
+            return None
+        group_id = row["group_id"] or ""
+        rows = conn.execute(
+            "SELECT rec.id AS id, rec.amount AS amount, rec.date AS date, "
+            "       rec.category AS category, rec.type AS type, rec.note AS note "
+            "  FROM record_combine c "
+            "  JOIN records rec ON rec.id = c.record_id AND rec.user_id = c.user_id "
+            " WHERE c.user_id = ? AND c.group_id = ? AND rec.deleted_at IS NULL "
+            " ORDER BY c.id",
+            (uid, group_id),
+        ).fetchall()
+        records = [
+            {
+                "id": int(item["id"]),
+                "amount": round(float(item["amount"] or 0), 2),
+                "date": item["date"] or "",
+                "category": item["category"] or "",
+                "type": item["type"] or "expense",
+                "note": item["note"] or "",
+            }
+            for item in rows
+        ]
+        return {
+            "group_id": group_id,
+            "record_ids": [item["id"] for item in records],
+            "size": len(records),
+            "records": records,
+        }
+    finally:
+        conn.close()
+
+
+# ---------------- 首页卡片偏好（复用 app_settings，零 DDL） ----------------
+
+
+def _home_cards_key(uid):
+    """首页卡片偏好的存储 key：**必须带 uid**，否则多用户会互相覆盖。"""
+    return "%s:%d" % (HOME_CARDS_SETTING_KEY, int(uid))
+
+
+def _normalize_home_cards(cards):
+    """把任意脏 JSON 洗成「6 张卡齐全 + order 连续 + 去重」的规范列表。
+
+    * 未知 id / 重复 id 直接丢；
+    * 缺失的卡按默认顺序补在末尾且 visible=True —— 绝不因为一条脏配置让卡片永久消失；
+    * order 归一成 0..n-1，前端照着数组顺序渲染即可，不用自己排序。
+    """
+    result = []
+    seen = set()
+    if isinstance(cards, list):
+        for index, item in enumerate(cards):
+            if not isinstance(item, dict):
+                continue
+            card_id = str(item.get("id") or "").strip()
+            if card_id not in HOME_CARD_IDS or card_id in seen:
+                continue
+            seen.add(card_id)
+            result.append(
+                {
+                    "id": card_id,
+                    "visible": _phase2_bool(item.get("visible", True)),
+                    "order": _phase2_int(item.get("order"), index),
+                }
+            )
+    for card in DEFAULT_HOME_CARDS:
+        if card["id"] not in seen:
+            result.append(
+                {"id": card["id"], "visible": True, "order": card["order"]}
+            )
+    result.sort(key=lambda item: (item["order"], HOME_CARD_IDS.index(item["id"])))
+    for index, item in enumerate(result):
+        item["order"] = index
+    return result
+
+
+def get_home_cards(user_id=None):
+    """读首页卡片布局；没存过 / 脏 JSON 一律返回默认 6 张卡（绝不抛错）。"""
+    uid = _resolve_user_id(user_id)
+    raw = ""
+    for key in (_home_cards_key(uid), HOME_CARDS_SETTING_KEY):
+        try:
+            raw = get_app_setting(key, "") or ""
+        except Exception:  # noqa: BLE001 - 配置表不可用时也要能出默认布局
+            raw = ""
+        if raw:
+            break
+    if not raw:
+        return [dict(card) for card in DEFAULT_HOME_CARDS]
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError):
+        return [dict(card) for card in DEFAULT_HOME_CARDS]
+    return _normalize_home_cards(data)
+
+
+def save_home_cards(user_id, cards):
+    """保存首页卡片布局（写入 app_settings 的 home_cards_layout:<uid>），返回规范化后的列表。"""
+    uid = _resolve_user_id(user_id)
+    normalized = _normalize_home_cards(cards)
+    set_app_setting(
+        _home_cards_key(uid), json.dumps(normalized, ensure_ascii=False)
+    )
+    return normalized
+
+
+# ---------------- Phase 2 数据层到此结束（后续新增功能请继续往下追加，勿插在上方） ----------------

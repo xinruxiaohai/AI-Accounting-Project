@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.15.4";
+const CACHE_NAME = "ai-accounting-v0.16";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.15.4.5";
+const ASSET_VERSION = "0.16";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -51,7 +51,10 @@ const PRECACHE_URLS = [
   "/static/vendor/echarts.min.js",
   "/static/vendor/sortable.min.js",
   "/static/images/logo-main.png",
-  "/static/images/logo-main.png?v=" + ASSET_VERSION
+  "/static/images/logo-main.png?v=" + ASSET_VERSION,
+  // v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义
+  "/static/mutong-v0156.css?v=" + ASSET_VERSION,
+  "/static/mutong-v0156.js?v=" + ASSET_VERSION
 ];
 
 self.addEventListener("install", function (event) {
