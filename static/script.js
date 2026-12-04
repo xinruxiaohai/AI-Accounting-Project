@@ -9457,6 +9457,14 @@ function bindEvents() {
     });
   });
 
+  // v0.16.5 投资总览：我的页入口 + 弹窗刷新
+  if ($("open-invest-overview-btn")) {
+    $("open-invest-overview-btn").addEventListener("click", openInvestOverview);
+  }
+  if ($("invest-overview-refresh")) {
+    $("invest-overview-refresh").addEventListener("click", loadInvestOverview);
+  }
+
   // v0.16.3 定存管理：入口 / 新增·取消·提交 / 列表编辑·取出·删除 / 利息实时预览
   if ($("open-fixed-deposit-btn")) {
     $("open-fixed-deposit-btn").addEventListener("click", openFixedDeposit);
@@ -11400,6 +11408,249 @@ function openFixedDeposit() {
   closeFdForm();
   loadFixedDeposits();
   fdInstance.show();
+}
+
+/* ============================================================================
+ * v0.16.5 投资总览（InvestOverview）：在「我的」页一眼看全所有投资账户
+ * 后端 /api/invest/overview 已把市值 / 成本 / 盈亏算好下发，前端只负责呈现，
+ * 不做任何二次计算（与资产页 invest-v0133.js 的口径保持一致）。
+ * 盈亏配色沿用项目约定 is-up（涨/赚，红）/ is-down（跌/亏，绿）。
+ * ========================================================================== */
+let ioInstance = null;
+
+/** 盈亏语义 class：只返回 is-up / is-down / 空串，绝不返回其它色名 */
+function ioPlClass(value) {
+  const n = Number(value || 0);
+  if (n > 0) {
+    return "is-up";
+  }
+  if (n < 0) {
+    return "is-down";
+  }
+  return "";
+}
+
+/** 带符号金额：+¥1,234.00 / -¥1,234.00 / ¥0.00 */
+function ioSignedMoney(value) {
+  const n = cents(value);
+  return n > 0 ? "+" + money(n) : money(n);
+}
+
+/** 带符号百分比：+1.23% / -1.23% / 0.00% */
+function ioPercentText(value) {
+  const n = Number(value || 0);
+  let sign = "";
+  if (n > 0) {
+    sign = "+";
+  } else if (n < 0) {
+    sign = "-";
+  }
+  return sign + Math.abs(n).toFixed(2) + "%";
+}
+
+/** 单价 / 份额：去掉多余 0，最多 4 位小数 */
+function ioNumText(value) {
+  const n = Number(value || 0);
+  if (!isFinite(n)) {
+    return "0";
+  }
+  return String(Math.round(n * 10000) / 10000);
+}
+
+function ioAccountRowHtml(item) {
+  const count = Number(item.holdings_count || 0);
+  const plClass = ioPlClass(item.pl);
+  const plText =
+    plClass === ""
+      ? money(cents(item.pl))
+      : ioSignedMoney(item.pl) + " / " + ioPercentText(item.pl_percent);
+  return (
+    '<div class="io-account-row">' +
+    '<span class="io-account-name">' +
+    escapeHtml(item.name) +
+    "</span>" +
+    '<span class="io-account-count">' +
+    escapeHtml(String(count)) +
+    " 个持仓</span>" +
+    '<span class="io-account-mv">' +
+    money(cents(item.market_value)) +
+    "</span>" +
+    '<span class="io-account-pl ' +
+    plClass +
+    '">' +
+    plText +
+    "</span>" +
+    "</div>"
+  );
+}
+
+function ioHoldingRowHtml(item) {
+  const plClass = ioPlClass(item.pl);
+  const plText =
+    plClass === ""
+      ? money(cents(item.pl))
+      : ioSignedMoney(item.pl) + " / " + ioPercentText(item.pl_percent);
+  const place = item.platform
+    ? escapeHtml(item.account) + " · " + escapeHtml(item.platform)
+    : escapeHtml(item.account);
+  const ticker = item.ticker
+    ? '<span class="io-holding-ticker">' + escapeHtml(item.ticker) + "</span>"
+    : "";
+  // 现价来自行情则标「现价」，回落成本价时标「成本价参考」，不骗用户
+  const priceLabel = item.price_source === "market" ? "现价" : "现价(成本参考)";
+  return (
+    '<div class="io-holding-row">' +
+    '<div class="io-holding-head">' +
+    '<span class="io-holding-name">' +
+    escapeHtml(item.name) +
+    ticker +
+    "</span>" +
+    '<span class="io-holding-pl ' +
+    plClass +
+    '">' +
+    plText +
+    "</span>" +
+    "</div>" +
+    '<div class="io-holding-where">' +
+    place +
+    "</div>" +
+    '<div class="io-holding-grid">' +
+    '<span class="io-kv"><em>份额</em><b>' +
+    escapeHtml(ioNumText(item.shares)) +
+    "</b></span>" +
+    '<span class="io-kv"><em>成本价</em><b>' +
+    escapeHtml(ioNumText(item.cost_price)) +
+    "</b></span>" +
+    '<span class="io-kv"><em>' +
+    priceLabel +
+    "</em><b>" +
+    escapeHtml(ioNumText(item.current_price)) +
+    "</b></span>" +
+    '<span class="io-kv"><em>市值</em><b>' +
+    money(cents(item.market_value)) +
+    "</b></span>" +
+    "</div>" +
+    "</div>"
+  );
+}
+
+function renderInvestOverview(data) {
+  const accountsBox = $("invest-overview-accounts");
+  const holdingsBox = $("invest-overview-holdings");
+  if (!accountsBox || !holdingsBox) {
+    return;
+  }
+  const accounts = (data && data.accounts) || [];
+  const holdings = (data && data.holdings) || [];
+  const marketAvailable = !!(data && data.market_available);
+
+  if ($("io-sum-market-value")) {
+    $("io-sum-market-value").textContent = money(cents(data && data.total_market_value));
+  }
+  if ($("io-sum-cost")) {
+    $("io-sum-cost").textContent = money(cents(data && data.total_cost));
+  }
+
+  // 没同步过行情时「盈亏」恒等于 0，那是凑出来的数字，必须显示「—」
+  const totalPlEl = $("io-sum-total-pl");
+  if (totalPlEl) {
+    totalPlEl.classList.remove("is-up", "is-down");
+    if (marketAvailable) {
+      totalPlEl.textContent = ioSignedMoney(data.total_pl);
+      const cls = ioPlClass(data.total_pl);
+      if (cls) {
+        totalPlEl.classList.add(cls);
+      }
+    } else {
+      totalPlEl.textContent = "—";
+    }
+  }
+  const dayPlEl = $("io-sum-day-pl");
+  if (dayPlEl) {
+    dayPlEl.classList.remove("is-up", "is-down");
+    const dayAvailable = marketAvailable && !!(data && Number(data.day_pl));
+    if (dayAvailable) {
+      dayPlEl.textContent = ioSignedMoney(data.day_pl);
+      const cls = ioPlClass(data.day_pl);
+      if (cls) {
+        dayPlEl.classList.add(cls);
+      }
+    } else {
+      dayPlEl.textContent = "—";
+    }
+  }
+
+  const note = $("invest-overview-note");
+  if (note) {
+    // 一个持仓都没有时「还没同步行情」这句话是废话，只在有持仓时提示
+    if (marketAvailable || !holdings.length) {
+      note.hidden = true;
+      note.textContent = "";
+    } else {
+      note.hidden = false;
+      note.textContent =
+        "这些持仓还没同步过行情价，盈亏暂按成本价估算为 0；可到资产页的投资账户点「同步行情」后再来看。";
+    }
+  }
+
+  accountsBox.innerHTML = accounts.length
+    ? accounts.map(ioAccountRowHtml).join("")
+    : emptyBlockHtml("还没有投资账户；先在资产页把账户类型设为「投资」，再新建平台与持仓");
+  holdingsBox.innerHTML = holdings.length
+    ? holdings.map(ioHoldingRowHtml).join("")
+    : emptyBlockHtml("还没有投资持仓；先在资产页选中投资账户并新建持仓");
+
+  // 「我的」页卡片上的提示同步刷新，让用户不点开也能看到总市值
+  const hint = $("invest-overview-hint");
+  if (hint) {
+    if (!accounts.length) {
+      hint.textContent = "基金、股票、黄金各账户的市值与盈亏，一眼看全。";
+    } else {
+      let text =
+        "共 " +
+        accounts.length +
+        " 个投资账户、市值 " +
+        money(cents(data && data.total_market_value));
+      if (marketAvailable) {
+        text += "，盈亏 " + ioSignedMoney(data.total_pl);
+      }
+      hint.textContent = text;
+    }
+  }
+}
+
+async function loadInvestOverview() {
+  const accountsBox = $("invest-overview-accounts");
+  const holdingsBox = $("invest-overview-holdings");
+  if (!accountsBox || !holdingsBox) {
+    return;
+  }
+  accountsBox.innerHTML =
+    '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
+  holdingsBox.innerHTML =
+    '<div class="sk-feed-row"><span class="sk-line" style="width:80%"></span></div>';
+  try {
+    const data = await api("/api/invest/overview");
+    renderInvestOverview(data || {});
+  } catch (error) {
+    accountsBox.innerHTML = "";
+    holdingsBox.innerHTML = emptyBlockHtml(
+      "投资总览加载失败，请稍后重试"
+    );
+    toast(error && error.message ? error.message : "投资总览加载失败，请稍后重试", "error");
+  }
+}
+
+function openInvestOverview() {
+  const el = $("invest-overview-modal");
+  if (!el || !window.bootstrap) {
+    return;
+  }
+  if (!ioInstance) {
+    ioInstance = new window.bootstrap.Modal(el);
+  }
+  loadInvestOverview();
+  ioInstance.show();
 }
 
 /* ============================================================================

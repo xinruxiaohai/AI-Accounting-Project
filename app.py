@@ -3614,6 +3614,142 @@ def invest_board():
     return jsonify(board)
 
 
+@app.route("/api/invest/overview", methods=["GET"])
+@login_required
+def invest_overview():
+    """全部投资账户总览：一次请求拿所有账户的持仓与盈亏汇总。
+
+    语义：`/api/invest/board` 是「单账户」，本接口是「跨账户扁平聚合」。
+    用户不必先进资产页挑账户，在「我的」页就能看到全部持仓。
+
+    返回 200：
+    {
+      total_market_value, total_cost, total_pl, day_pl,
+      market_available,               # 是否至少有一个持仓同步过行情价
+      accounts: [{name, market_value, cost, pl, pl_percent, holdings_count}],
+      holdings: [{account, platform, platform_id, id, name, ticker, asset_type,
+                  shares, cost_price, current_price, market_value, pl, pl_percent,
+                  price_source}]
+    }
+    无投资账户时返回全 0 + 空数组（**不是 404 / 不是 500**），前端直接显示空态。
+    单个账户聚合失败只跳过该账户并记日志，绝不让整页 500。
+    """
+    empty = {
+        "total_market_value": 0.0,
+        "total_cost": 0.0,
+        "total_pl": 0.0,
+        "day_pl": 0.0,
+        "market_available": False,
+        "accounts": [],
+        "holdings": [],
+    }
+
+    try:
+        accounts = database.list_accounts()
+    except Exception as exc:  # noqa: BLE001 - 账户读取失败才整体报错，且要说清原因
+        app.logger.warning("[投资总览] 读取账户列表失败: %s", exc)
+        return jsonify(error="读取投资账户失败，请稍后重试"), 500
+
+    # 用户隔离已由 database.list_accounts() 内部按 user_id 完成，这里只做类型筛选
+    invest_names = [
+        acc.get("name") for acc in accounts if acc.get("type") == "investment"
+    ]
+    if not invest_names:
+        return jsonify(**empty)
+
+    total_market_value = 0.0
+    total_cost = 0.0
+    total_day_pl = 0.0
+    market_available = False
+    account_items = []
+    flat_holdings = []
+    skipped = []
+
+    for name in invest_names:
+        try:
+            board, error = database.list_invest_board(name)
+        except Exception as exc:  # noqa: BLE001 - 单账户异常必须隔离
+            app.logger.warning("[投资总览] 账户「%s」聚合异常: %s", name, exc)
+            skipped.append(name)
+            continue
+        if error is not None:
+            # 例如账户刚被改成普通账户 / 平台数据异常，跳过即可，不影响其它账户
+            app.logger.info("[投资总览] 跳过账户「%s」: %s", name, error)
+            skipped.append(name)
+            continue
+
+        market_value = round(float(board.get("total_market_value") or 0), 2)
+        cost = round(float(board.get("total_cost") or 0), 2)
+        profit = round(market_value - cost, 2)
+        profit_percent = round(profit / cost * 100, 2) if cost > 0 else 0.0
+        day_pl_obj = board.get("day_pl") or {}
+        day_amount = round(float(day_pl_obj.get("amount") or 0), 2)
+
+        holdings_count = 0
+        for platform in board.get("platforms") or []:
+            platform_name = platform.get("name") or ""
+            platform_id = platform.get("id")
+            for holding in platform.get("holdings") or []:
+                # price 是后端唯一对外可见单价（有行情价用行情价，否则回落成本价）
+                visible_price = round(float(holding.get("price") or 0), 4)
+                price_source = holding.get("price_source") or "cost"
+                if price_source == "market":
+                    market_available = True
+                flat_holdings.append(
+                    {
+                        "account": name,
+                        "platform": platform_name,
+                        "platform_id": platform_id,
+                        "id": holding.get("id"),
+                        "name": holding.get("name") or "",
+                        "ticker": holding.get("ticker") or "",
+                        "asset_type": holding.get("asset_type") or "",
+                        "shares": round(float(holding.get("shares") or 0), 4),
+                        "cost_price": round(float(holding.get("cost_price") or 0), 4),
+                        "current_price": visible_price,
+                        "market_value": round(float(holding.get("market_value") or 0), 2),
+                        "pl": round(float(holding.get("pl") or 0), 2),
+                        "pl_percent": round(float(holding.get("pl_percent") or 0), 2),
+                        "price_source": price_source,
+                    }
+                )
+                holdings_count += 1
+
+        account_items.append(
+            {
+                "name": name,
+                "market_value": market_value,
+                "cost": cost,
+                "pl": profit,
+                "pl_percent": profit_percent,
+                "holdings_count": holdings_count,
+            }
+        )
+        total_market_value += market_value
+        total_cost += cost
+        total_day_pl += day_amount
+
+    # 市值从高到低，用户一眼看到钱在哪
+    account_items.sort(key=lambda item: item["market_value"], reverse=True)
+    # 持仓按市值降序 + 二级按账户名，保证每次刷新顺序稳定
+    flat_holdings.sort(key=lambda item: (-item["market_value"], item["account"], item["id"] or 0))
+
+    total_market_value = round(total_market_value, 2)
+    total_cost = round(total_cost, 2)
+    resp = {
+        "total_market_value": total_market_value,
+        "total_cost": total_cost,
+        "total_pl": round(total_market_value - total_cost, 2),
+        "day_pl": round(total_day_pl, 2),
+        "market_available": market_available,
+        "accounts": account_items,
+        "holdings": flat_holdings,
+    }
+    if skipped:
+        resp["skipped_accounts"] = skipped
+    return jsonify(resp)
+
+
 # ---------------- 投资 K 线 / 行情（v0.15） ----------------
 # 数据链路：东方财富历史 K 线（push2his，无鉴权）→ 30 分钟进程内缓存 → 前端 ECharts。
 # 上游任何异常都必须降级为本地点位（source="mock"）并显式 degraded，绝不 500。
