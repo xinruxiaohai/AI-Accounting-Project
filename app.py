@@ -8,6 +8,7 @@ import importlib
 import io
 import ipaddress
 import json
+import math
 import os
 import random
 import re
@@ -5872,17 +5873,50 @@ def reimburse_record(record_id):
 # ---------------- v0.16.3 定存（FixedDeposit） ----------------
 
 
+# 定存的数值上限：只为「保证利息计算不溢出成 inf」而设，业务上够用到个人记账场景
+# （1 万亿本金 / 100% 年利率 / 100 年存期）。三者上限相乘 ≈ 1e14，远小于 float 上限，
+# 因此 _fixed_deposit_interest 的结果必然有限，jsonify 不会再吐出 Infinity / NaN。
+_FD_MAX_PRINCIPAL = 1e12
+_FD_MAX_ANNUAL_RATE = 100.0
+_FD_MAX_TERM_MONTHS = 1200
+
+
 def _validate_fixed_deposit_payload(data, creating):
-    """定存新增/编辑的公共校验。creating=True 时本金/存期/起存日/到期日必填。"""
+    """定存新增/编辑的公共校验。creating=True 时本金/存期/起存日/到期日必填。
+
+    必须用 math.isfinite() 拦 inf/nan：`"1e400"` → float 得 inf、`"nan"` → nan，
+    而 inf > 0 为真，能绕过下面的 >0 / >=0 判断，一路算到 _fixed_deposit_interest，
+    最后 jsonify 输出 Infinity / NaN —— 前端 JSON.parse 直接抛错，整个台账白屏。
+    """
     try:
-        if data.get("principal") is not None and float(data.get("principal")) <= 0:
-            return "本金必须大于 0"
-        if data.get("annual_rate") is not None and float(data.get("annual_rate")) < 0:
-            return "年利率不能为负"
-        if data.get("term_months") is not None and int(data.get("term_months")) <= 0:
-            return "存期必须大于 0 个月"
+        if data.get("principal") is not None:
+            principal = float(data.get("principal"))
+            if not math.isfinite(principal):
+                return "本金必须为有限数值"
+            if principal <= 0:
+                return "本金必须大于 0"
+            if principal > _FD_MAX_PRINCIPAL:
+                return "本金超出可记录范围（上限 %.0f）" % _FD_MAX_PRINCIPAL
+        if data.get("annual_rate") is not None:
+            annual_rate = float(data.get("annual_rate"))
+            if not math.isfinite(annual_rate):
+                return "年利率必须为有限数值"
+            if annual_rate < 0:
+                return "年利率不能为负"
+            if annual_rate > _FD_MAX_ANNUAL_RATE:
+                return "年利率超出可记录范围（上限 %g%%）" % _FD_MAX_ANNUAL_RATE
+        if data.get("term_months") is not None:
+            term_months = float(data.get("term_months"))
+            if not math.isfinite(term_months):
+                return "存期必须为有限数值"
+            if int(term_months) <= 0:
+                return "存期必须大于 0 个月"
+            if term_months > _FD_MAX_TERM_MONTHS:
+                return "存期超出可记录范围（上限 %d 个月）" % _FD_MAX_TERM_MONTHS
     except (TypeError, ValueError):
         return "本金 / 年利率 / 存期格式不正确"
+    except OverflowError:
+        return "本金 / 年利率 / 存期数值超出范围"
     if creating:
         if data.get("principal") is None or data.get("term_months") is None:
             return "请填写本金与存期"
@@ -5933,6 +5967,79 @@ def update_fixed_deposit_api(deposit_id):
 def delete_fixed_deposit_api(deposit_id):
     if not database.delete_fixed_deposit(deposit_id):
         return jsonify(error="定存记录不存在"), 404
+    return jsonify(ok=True)
+
+
+# ---------------- v0.16.4 发票（Invoice） ----------------
+
+
+def _validate_invoice_payload(data, creating):
+    """发票新增/编辑的公共校验。creating=True 时金额/开票日期必填。
+
+    与定存同一口径必须用 math.isfinite() 拦 inf/nan：`"1e400"` → inf、`"nan"` → nan，
+    inf > 0 为真能绕过下面的 >0 判断，一路写进 invoices.amount，最后 jsonify 输出
+    Infinity / NaN —— 前端 JSON.parse 直接抛错，整个发票台账白屏。
+    """
+    try:
+        if data.get("amount") is not None:
+            amount = float(data.get("amount"))
+            if not math.isfinite(amount):
+                return "发票金额必须为有限数值"
+            if amount <= 0:
+                return "发票金额必须大于 0"
+    except (TypeError, ValueError):
+        return "发票金额格式不正确"
+    if creating:
+        if data.get("amount") is None:
+            return "请填写发票金额"
+        if not str(data.get("invoice_date") or "").strip():
+            return "请填写开票日期"
+    elif data.get("invoice_date") is not None:
+        if not str(data.get("invoice_date") or "").strip():
+            return "请填写开票日期"
+    return None
+
+
+@app.route("/api/invoices", methods=["GET"])
+def list_invoices_api():
+    """发票列表；?status=active|archived 可选筛选。"""
+    status = (request.args.get("status") or "").strip()
+    if status and status not in database.INVOICE_STATUSES:
+        return jsonify(error="status 只能是 active / archived"), 400
+    invoices = database.list_invoices(status=status or None)
+    return jsonify(count=len(invoices), invoices=invoices)
+
+
+@app.route("/api/invoices", methods=["POST"])
+def create_invoice_api():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+    error = _validate_invoice_payload(data, creating=True)
+    if error:
+        return jsonify(error=error), 400
+    invoice = database.create_invoice(data)
+    return jsonify(invoice), 201
+
+
+@app.route("/api/invoices/<int:invoice_id>", methods=["PUT"])
+def update_invoice_api(invoice_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+    error = _validate_invoice_payload(data, creating=False)
+    if error:
+        return jsonify(error=error), 400
+    invoice = database.update_invoice(invoice_id, data)
+    if invoice is None:
+        return jsonify(error="发票记录不存在"), 404
+    return jsonify(invoice)
+
+
+@app.route("/api/invoices/<int:invoice_id>", methods=["DELETE"])
+def delete_invoice_api(invoice_id):
+    if not database.delete_invoice(invoice_id):
+        return jsonify(error="发票记录不存在"), 404
     return jsonify(ok=True)
 
 

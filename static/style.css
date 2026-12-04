@@ -16403,14 +16403,21 @@ body.chart-fs-open .main {
   max-width: 560px;
 }
 
-.debt-summary {
+/* 汇总卡统一用 .debt-mgr-* 前缀，与联系人面板那条既有的
+ * `.debt-summary { display:flex; ... background:var(--surface-3) }`（见前面 3598 行）
+ * 彻底隔离——两者曾经同名，后写的 grid 规则覆盖了既有 flex 汇总条，属 UI 回归。
+ * 发票台账（.inv-summary）的 HTML 里仍是旧类名，这里用 `.inv-summary` 系选择器
+ * 作为别名挂上同一套卡片样式，从而不必改动发票模块的任何一行代码。 */
+.debt-mgr-summary,
+.inv-summary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
 
-.debt-summary-item {
+.debt-mgr-item,
+.inv-summary .debt-summary-item {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -16420,12 +16427,14 @@ body.chart-fs-open .main {
   border: 1px solid var(--line);
 }
 
-.debt-summary-label {
+.debt-mgr-label,
+.inv-summary .debt-summary-label {
   font-size: 12px;
   color: var(--text-muted);
 }
 
-.debt-summary-value {
+.debt-mgr-value,
+.inv-summary .debt-summary-value {
   font-size: 16px;
   font-weight: 700;
   color: var(--text-main);
@@ -16480,13 +16489,16 @@ body.chart-fs-open .main {
 }
 
 @media (max-width: 768px) {
-  .debt-summary {
+  .debt-mgr-summary,
+  .inv-summary {
     gap: 8px;
   }
-  .debt-summary-item {
+  .debt-mgr-item,
+  .inv-summary .debt-summary-item {
     padding: 8px 10px;
   }
-  .debt-summary-value {
+  .debt-mgr-value,
+  .inv-summary .debt-summary-value {
     font-size: 14px;
   }
   .debt-manager-dialog {
@@ -16562,6 +16574,79 @@ body.chart-fs-open .main {
     grid-template-columns: minmax(0, 1fr);
   }
   .fd-head-actions .btn {
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.4 发票管理（表单 / 列表 / 归档状态）
+ * 复用 .stat-card / .stat-status-badge / .debt-summary 语义色，不新增财务配色。
+ * ========================================================================== */
+.inv-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inv-form {
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+.inv-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.inv-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.inv-field input {
+  font-size: 13.5px;
+}
+
+.inv-form-hint {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.inv-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.inv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inv-extra {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+
+@media (max-width: 768px) {
+  .inv-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .inv-head-actions .btn {
     padding: 4px 10px;
     font-size: 12.5px;
   }
