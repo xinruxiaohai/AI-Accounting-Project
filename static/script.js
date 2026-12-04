@@ -9490,6 +9490,51 @@ function bindEvents() {
     });
   }
 
+  // v0.16.4 发票管理：入口 / 新增·取消·提交 / 列表编辑·归档·删除
+  if ($("open-invoice-btn")) {
+    $("open-invoice-btn").addEventListener("click", openInvoiceModal);
+  }
+  if ($("inv-add-btn")) {
+    $("inv-add-btn").addEventListener("click", function () {
+      openInvForm(null);
+    });
+  }
+  if ($("inv-cancel-btn")) {
+    $("inv-cancel-btn").addEventListener("click", closeInvForm);
+  }
+  if ($("inv-form")) {
+    $("inv-form").addEventListener("submit", submitInvForm);
+  }
+  if ($("inv-list")) {
+    $("inv-list").addEventListener("click", function (event) {
+      const edit = event.target.closest("[data-inv-edit]");
+      if (edit) {
+        const id = edit.getAttribute("data-inv-edit");
+        const invoice = invCache.find(function (item) {
+          return Number(item.id) === Number(id);
+        });
+        if (invoice) {
+          openInvForm(invoice);
+        }
+        return;
+      }
+      const archBtn = event.target.closest("[data-inv-archive]");
+      if (archBtn) {
+        archiveInvoice(archBtn.getAttribute("data-inv-archive"));
+        return;
+      }
+      const restoreBtn = event.target.closest("[data-inv-restore]");
+      if (restoreBtn) {
+        restoreInvoice(restoreBtn.getAttribute("data-inv-restore"));
+        return;
+      }
+      const del = event.target.closest("[data-inv-del]");
+      if (del) {
+        deleteInvoice(del.getAttribute("data-inv-del"));
+      }
+    });
+  }
+
   // v0.13.8：三个业务弹窗的确认按钮
   if ($("repay-confirm")) {
     $("repay-confirm").addEventListener("click", submitRepay);
@@ -11342,6 +11387,265 @@ function openFixedDeposit() {
   closeFdForm();
   loadFixedDeposits();
   fdInstance.show();
+}
+
+/* ============================================================================
+ * v0.16.4 发票管理（Invoice）：抬头 / 金额 / 发票号 / 税号 / 类别 / 归档
+ * 后端 /api/invoices，表 invoices（纯新增，不动 records/accounts）
+ * 归档只改 invoices.status，不自动生成账务流水，避免污染账本
+ * ========================================================================== */
+let invCache = [];
+let invInstance = null;
+
+const INV_STATUS_LABEL = { active: "在册", archived: "已归档" };
+
+async function loadInvoices() {
+  const list = $("inv-list");
+  if (!list) {
+    return;
+  }
+  list.innerHTML =
+    '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
+  let invoices = [];
+  try {
+    const data = await api("/api/invoices");
+    invoices = data.invoices || [];
+  } catch (error) {
+    invoices = [];
+  }
+  invCache = invoices;
+  const thisMonth = todayText().slice(0, 7);
+  let monthAmount = 0;
+  let archived = 0;
+  invoices.forEach(function (item) {
+    if (String(item.invoice_date || "").slice(0, 7) === thisMonth) {
+      monthAmount += Number(item.amount || 0);
+    }
+    if (item.status === "archived") {
+      archived += 1;
+    }
+  });
+  if ($("inv-sum-month")) {
+    $("inv-sum-month").textContent = money(cents(monthAmount));
+  }
+  if ($("inv-sum-count")) {
+    $("inv-sum-count").textContent = invoices.length + " 张";
+  }
+  if ($("inv-sum-archived")) {
+    $("inv-sum-archived").textContent = archived + " 笔";
+  }
+  renderInvoiceList();
+}
+
+function invCardHtml(item) {
+  const st = item.status || "active";
+  const isArchived = st === "archived";
+  const badge = statStatusBadge(
+    INV_STATUS_LABEL[st] || st,
+    isArchived ? "is-paid" : "is-unpaid"
+  );
+  const meta =
+    '<div class="stat-card-meta">' +
+    "<span>" +
+    escapeHtml(String(item.invoice_date || "").slice(0, 10) || "未填日期") +
+    "</span>" +
+    (item.category ? "<span>" + escapeHtml(item.category) + "</span>" : "") +
+    (item.invoice_no ? "<span>票号 " + escapeHtml(item.invoice_no) + "</span>" : "") +
+    "</div>";
+  const moneyRow =
+    '<div class="stat-card-money">' +
+    '<span class="stat-card-remain">金额 ' +
+    money(cents(item.amount)) +
+    "</span>" +
+    "</div>";
+  const extraParts = [];
+  if (item.tax_no) {
+    extraParts.push("税号 " + item.tax_no);
+  }
+  if (item.account) {
+    extraParts.push("账户 " + item.account);
+  }
+  if (item.remark) {
+    extraParts.push(item.remark);
+  }
+  const extra = extraParts.length
+    ? '<div class="inv-extra">' + escapeHtml(extraParts.join(" · ")) + "</div>"
+    : "";
+  const actions =
+    '<div class="stat-card-actions">' +
+    '<button type="button" class="btn btn-sm btn-outline-secondary" data-inv-edit="' +
+    item.id +
+    '">编辑</button>' +
+    (isArchived
+      ? '<button type="button" class="btn btn-sm btn-outline-primary" data-inv-restore="' +
+        item.id +
+        '">取消归档</button>'
+      : '<button type="button" class="btn btn-sm btn-outline-primary" data-inv-archive="' +
+        item.id +
+        '">归档</button>') +
+    '<button type="button" class="btn btn-sm btn-outline-danger" data-inv-del="' +
+    item.id +
+    '">删除</button>' +
+    "</div>";
+  return (
+    '<div class="stat-card' +
+    (isArchived ? " is-settled" : "") +
+    '">' +
+    '<div class="stat-card-head">' +
+    '<span class="stat-card-title">' +
+    escapeHtml(item.title || "未命名发票") +
+    "</span>" +
+    badge +
+    "</div>" +
+    meta +
+    moneyRow +
+    extra +
+    actions +
+    "</div>"
+  );
+}
+
+function renderInvoiceList() {
+  const list = $("inv-list");
+  if (!list) {
+    return;
+  }
+  if (!invCache.length) {
+    list.innerHTML = emptyBlockHtml(
+      "还没有发票记录，点右上角「+ 新增发票」把报销凭证记下来"
+    );
+    return;
+  }
+  list.innerHTML = invCache.map(invCardHtml).join("");
+}
+
+function openInvForm(invoice) {
+  const form = $("inv-form");
+  if (!form) {
+    return;
+  }
+  form.hidden = false;
+  $("inv-id").value = invoice ? invoice.id : "";
+  $("inv-title").value = invoice ? invoice.title || "" : "";
+  $("inv-amount").value = invoice ? String(invoice.amount) : "";
+  $("inv-date").value = invoice
+    ? String(invoice.invoice_date || "").slice(0, 10)
+    : todayText();
+  $("inv-category").value = invoice ? invoice.category || "" : "";
+  $("inv-no").value = invoice ? invoice.invoice_no || "" : "";
+  $("inv-tax").value = invoice ? invoice.tax_no || "" : "";
+  $("inv-account").value = invoice ? invoice.account || "" : "";
+  $("inv-remark").value = invoice ? invoice.remark || "" : "";
+  try {
+    form.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  } catch (error) {
+    /* 老内核不支持平滑滚动，忽略 */
+  }
+  if ($("inv-title")) {
+    $("inv-title").focus();
+  }
+}
+
+function closeInvForm() {
+  const form = $("inv-form");
+  if (form) {
+    form.hidden = true;
+  }
+}
+
+async function submitInvForm(event) {
+  if (event) {
+    event.preventDefault();
+  }
+  const id = ($("inv-id") || {}).value || "";
+  const payload = {
+    title: (($("inv-title") || {}).value || "").trim(),
+    amount: Number((($("inv-amount") || {}).value || "") || 0),
+    invoice_date: ($("inv-date") || {}).value || "",
+    category: (($("inv-category") || {}).value || "").trim(),
+    invoice_no: (($("inv-no") || {}).value || "").trim(),
+    tax_no: (($("inv-tax") || {}).value || "").trim(),
+    account: (($("inv-account") || {}).value || "").trim(),
+    remark: (($("inv-remark") || {}).value || "").trim(),
+  };
+  if (!payload.title) {
+    toast("请填写发票抬头", "error");
+    return;
+  }
+  if (!(payload.amount > 0)) {
+    toast("发票金额必须大于 0", "error");
+    return;
+  }
+  if (!payload.invoice_date) {
+    toast("请填写开票日期", "error");
+    return;
+  }
+  const button = $("inv-save-btn");
+  setButtonBusy(button, true, "保存中…");
+  try {
+    if (id) {
+      await api("/api/invoices/" + id, jsonOptions("PUT", payload));
+      toast("发票已更新", "success");
+    } else {
+      await api("/api/invoices", jsonOptions("POST", payload));
+      toast("发票已添加", "success");
+    }
+    closeInvForm();
+    await loadInvoices();
+  } catch (error) {
+    toast(error.message, "error");
+  } finally {
+    setButtonBusy(button, false);
+  }
+}
+
+async function archiveInvoice(id) {
+  if (!askConfirm("inv-archive-" + id, "归档这张发票？标记为已报销，记录仍保留")) {
+    return;
+  }
+  try {
+    await api("/api/invoices/" + id, jsonOptions("PUT", { status: "archived" }));
+    toast("已归档", "success");
+    await loadInvoices();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function restoreInvoice(id) {
+  try {
+    await api("/api/invoices/" + id, jsonOptions("PUT", { status: "active" }));
+    toast("已取消归档", "success");
+    await loadInvoices();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+async function deleteInvoice(id) {
+  if (!askConfirm("inv-del-" + id, "删除这张发票？不会影响已记的账目")) {
+    return;
+  }
+  try {
+    await api("/api/invoices/" + id, { method: "DELETE" });
+    toast("已删除", "success");
+    await loadInvoices();
+  } catch (error) {
+    toast(error.message, "error");
+  }
+}
+
+function openInvoiceModal() {
+  const el = $("invoice-modal");
+  if (!el || !window.bootstrap) {
+    return;
+  }
+  if (!invInstance) {
+    invInstance = new window.bootstrap.Modal(el);
+  }
+  closeInvForm();
+  loadInvoices();
+  invInstance.show();
 }
 
 async function reopenStatDetail() {

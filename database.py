@@ -1785,6 +1785,12 @@ def _migrate_fixed_deposit(conn):
     - interest 为预计利息 = 本金 × annual_rate/100 × term_months/12（四舍五入到分）
     - status: active（存续中）/ matured（已到期未取）/ withdrawn（已取出）
     - 关联资金账户用 account 名称字符串，与 records.account 口径一致，便于取出时生成流水
+
+    双引擎：SQLite 用 TEXT ... DEFAULT ''（方言合法）；MySQL 8.0 的 TEXT/BLOB 不允许
+    字面量默认值（ERROR 1101），所以 MySQL 分支把带默认值的字符串列降级成 VARCHAR，
+    数值列用 DOUBLE/BIGINT，主键用 BIGINT AUTO_INCREMENT。两分支语义等价。
+    MySQL 分支的索引要经 db_compat 处理（它会剥掉 CREATE INDEX 的 IF NOT EXISTS），
+    重复启动可能撞 1061，故统一走 _phase2_exec_ddl 的「已存在即放行」策略。
     """
     conn.execute(
         """
@@ -1808,6 +1814,46 @@ def _migrate_fixed_deposit(conn):
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_fixed_deposits_user_status "
         "ON fixed_deposits(user_id, status)"
+    )
+
+
+def _migrate_fixed_deposit_mysql(conn):
+    """MySQL 分支建 fixed_deposits：同样的表，换成 MySQL 合法方言。
+
+    与 SQLite 版的唯一差别是类型映射：
+      * 带 DEFAULT '' 的字符串列 TEXT → VARCHAR（MySQL 的 TEXT 不允许字面量默认值）
+      * REAL → DOUBLE，INTEGER → BIGINT / INT（保持与 translate() 的映射一致）
+      * created_at 不能再用 datetime('now','localtime') 做列默认值（translate 会变成
+        表达式默认值，MySQL 5.7 不支持），因此改成 VARCHAR(32) + DEFAULT ''；真实时间由
+        create_fixed_deposit 在 Python 侧显式写入（与 create_invoice 同口径），
+        所以两引擎落库值一致，不会留空串。
+    只用 CREATE IF NOT EXISTS，绝不 ALTER / DROP。
+    """
+    # 注意主键的书写顺序：必须是 `PRIMARY KEY AUTO_INCREMENT`。db_compat 的保留字规则
+    # 会把「key 后面跟 , ) = ...」的 key 反引号化成 `key`，若写成 `AUTO_INCREMENT
+    # PRIMARY KEY,` 会被改写成 `AUTO_INCREMENT PRIMARY `key`` 从而变成非法 DDL。
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS fixed_deposits ("
+        "  id            BIGINT       NOT NULL PRIMARY KEY AUTO_INCREMENT,"
+        "  user_id       BIGINT       NOT NULL,"
+        "  name          VARCHAR(255) NOT NULL DEFAULT '',"
+        "  principal     DOUBLE       NOT NULL,"
+        "  annual_rate   DOUBLE       NOT NULL,"
+        "  term_months   INT          NOT NULL,"
+        "  start_date    VARCHAR(32)  NOT NULL,"
+        "  maturity_date VARCHAR(32)  NOT NULL,"
+        "  account       VARCHAR(255) NOT NULL DEFAULT '',"
+        "  interest      DOUBLE       NOT NULL DEFAULT 0,"
+        "  status        VARCHAR(16)  NOT NULL DEFAULT 'active',"
+        "  remark        VARCHAR(255) NOT NULL DEFAULT '',"
+        "  created_at    VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_fixed_deposits_user_status "
+        "ON fixed_deposits(user_id, status)",
     )
 
 
@@ -1885,20 +1931,28 @@ def create_fixed_deposit(payload):
             cur = conn.execute(
                 """INSERT INTO fixed_deposits
                    (user_id, name, principal, annual_rate, term_months,
-                    start_date, maturity_date, account, interest, status, remark)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    start_date, maturity_date, account, interest, status, remark,
+                    created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     _uid(),
-                    (payload.get("name") or "").strip(),
+                    # 一律先 str() 再 strip()：前端可能传 123 / {"a":1} 这类非字符串，
+                    # 直接 .strip() 会抛 AttributeError 变成 500，而不是干净的 400。
+                    str(payload.get("name") or "").strip(),
                     principal,
                     annual_rate,
                     term_months,
                     str(payload.get("start_date") or "").strip(),
                     str(payload.get("maturity_date") or "").strip(),
-                    (payload.get("account") or "").strip(),
+                    str(payload.get("account") or "").strip(),
                     interest,
                     status,
-                    (payload.get("remark") or "").strip(),
+                    str(payload.get("remark") or "").strip(),
+                    # created_at 显式写入：SQLite 靠列默认值 datetime('now','localtime')
+                    # 也能有值，但 MySQL 分支的 created_at 只能是 VARCHAR(32) DEFAULT ''
+                    # （TEXT 不接受字面量默认值），不显式写就会恒为空串。这里统一由
+                    # Python 侧给同一格式，两个引擎落库结果一致（与发票 create_invoice 同口径）。
+                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 ),
             )
             new_id = cur.lastrowid
@@ -1927,16 +1981,17 @@ def update_fixed_deposit(deposit_id, payload):
                    start_date=?, maturity_date=?, account=?, interest=?, status=?, remark=?
                    WHERE id=? AND user_id=?""",
                 (
-                    (payload.get("name", current["name"]) or "").strip(),
+                    # 同 create：非字符串入参先 str() 再 strip()，避免 AttributeError → 500
+                    str(payload.get("name", current["name"]) or "").strip(),
                     principal,
                     annual_rate,
                     term_months,
                     str(payload.get("start_date", current["start_date"]) or "").strip(),
                     str(payload.get("maturity_date", current["maturity_date"]) or "").strip(),
-                    (payload.get("account", current["account"]) or "").strip(),
+                    str(payload.get("account", current["account"]) or "").strip(),
                     interest,
                     status,
-                    (payload.get("remark", current["remark"]) or "").strip(),
+                    str(payload.get("remark", current["remark"]) or "").strip(),
                     deposit_id,
                     _uid(),
                 ),
@@ -1953,6 +2008,225 @@ def delete_fixed_deposit(deposit_id):
             cur = conn.execute(
                 "DELETE FROM fixed_deposits WHERE id = ? AND user_id = ?",
                 (deposit_id, _uid()),
+            )
+        return cur.rowcount > 0
+    finally:
+        conn.close()
+
+
+def _migrate_invoice(conn):
+    """v0.16.4 发票（Invoice）迁移（幂等）：建 invoices 表 + 索引。
+
+    只 CREATE IF NOT EXISTS，绝不 ALTER / DROP 任何既有表。
+    - title       发票抬头 / 项目名
+    - amount      发票金额（含税，正数）
+    - invoice_no  发票号码（可空，手写票/小票常常没有）
+    - tax_no      纳税人识别号（可空）
+    - invoice_date 开票日期（YYYY-MM-DD）
+    - category    费用类别，如「办公」「差旅」
+    - account     关联资金账户名称（与 records.account 口径一致，仅作标记做参照）
+    - status      active（在册）/ archived（已归档）
+    - image_path  票据图片路径（可空，本版不落盘，仅留字段）
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS invoices (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id      INTEGER NOT NULL,
+            title        TEXT    NOT NULL DEFAULT '',
+            amount       REAL    NOT NULL DEFAULT 0,
+            invoice_no   TEXT    NOT NULL DEFAULT '',
+            tax_no       TEXT    NOT NULL DEFAULT '',
+            invoice_date TEXT    NOT NULL DEFAULT '',
+            category     TEXT    NOT NULL DEFAULT '',
+            account      TEXT    NOT NULL DEFAULT '',
+            status       TEXT    NOT NULL DEFAULT 'active',
+            remark       TEXT    NOT NULL DEFAULT '',
+            image_path   TEXT    NOT NULL DEFAULT '',
+            created_at   TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_invoices_user_status "
+        "ON invoices(user_id, status)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_invoices_user_date "
+        "ON invoices(user_id, invoice_date)"
+    )
+
+
+def _migrate_invoice_mysql(conn):
+    """MySQL 分支建 invoices：同一张表，换成 MySQL 合法方言。
+
+    SQLite 版 DDL 直接翻译给 MySQL 会出两类错，必须单独写变体：
+      * `TEXT NOT NULL DEFAULT ''` → MySQL 8.0 报 1101（TEXT/BLOB 不允许字面量默认值），
+        因此所有带 DEFAULT '' 的字符串列改用 VARCHAR；
+      * `INTEGER PRIMARY KEY AUTOINCREMENT` → REAL/AUTOINCREMENT 虽然 db_compat 会翻译，
+        但列默认值 `datetime('now','localtime')` 会被翻成表达式默认值，MySQL 5.7 不支持，
+        所以 created_at 改成 VARCHAR + DEFAULT ''，实际写入时由 create_invoice 显式给值，
+        两个引擎落库的时间格式完全一致。
+    只用 CREATE IF NOT EXISTS，绝不 ALTER / DROP。
+
+    主键书写顺序有坑：必须写 `PRIMARY KEY AUTO_INCREMENT`。db_compat 的 _KEY_COLUMN
+    规则会把「后面紧跟 , ) = ASC DESC IS LIKE」的 key 反引号化成 `key`，若写成
+    `AUTO_INCREMENT PRIMARY KEY,` 会被改写成 `AUTO_INCREMENT PRIMARY `key`,`，
+    整条 DDL 变非法（定存那边已踩过这个坑，这里保持一致写法）。
+    """
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS invoices ("
+        "  id           BIGINT       NOT NULL PRIMARY KEY AUTO_INCREMENT,"
+        "  user_id      BIGINT       NOT NULL,"
+        "  title        VARCHAR(255) NOT NULL DEFAULT '',"
+        "  amount       DOUBLE       NOT NULL DEFAULT 0,"
+        "  invoice_no   VARCHAR(255) NOT NULL DEFAULT '',"
+        "  tax_no       VARCHAR(255) NOT NULL DEFAULT '',"
+        "  invoice_date VARCHAR(32)  NOT NULL DEFAULT '',"
+        "  category     VARCHAR(255) NOT NULL DEFAULT '',"
+        "  account      VARCHAR(255) NOT NULL DEFAULT '',"
+        "  status       VARCHAR(16)  NOT NULL DEFAULT 'active',"
+        "  remark       VARCHAR(255) NOT NULL DEFAULT '',"
+        "  image_path   VARCHAR(512) NOT NULL DEFAULT '',"
+        "  created_at   VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    # MySQL 不支持 CREATE INDEX IF NOT EXISTS（db_compat 会把 IF NOT EXISTS 剥掉），
+    # 重复启动会撞 1061，因此统一走 _phase2_exec_ddl 只吞「已存在/重名」类错误。
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_invoices_user_status "
+        "ON invoices(user_id, status)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_invoices_user_date "
+        "ON invoices(user_id, invoice_date)",
+    )
+
+
+INVOICE_STATUSES = ("active", "archived")
+
+
+def _row_to_invoice(row):
+    d = dict(row)
+    d["amount"] = round(float(d.get("amount") or 0), 2)
+    d["invoice_date"] = str(d.get("invoice_date") or "")
+    d["month"] = d["invoice_date"][:7]
+    d["status"] = d.get("status") or "active"
+    return d
+
+
+def list_invoices(status=None):
+    conn = get_conn()
+    try:
+        sql = "SELECT * FROM invoices WHERE user_id = ?"
+        params = [_uid()]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY invoice_date DESC, id DESC"
+        return [_row_to_invoice(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def get_invoice(invoice_id):
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM invoices WHERE id = ? AND user_id = ?",
+            (invoice_id, _uid()),
+        ).fetchone()
+        return _row_to_invoice(row) if row else None
+    finally:
+        conn.close()
+
+
+def create_invoice(payload):
+    conn = get_conn()
+    try:
+        amount = round(float(payload.get("amount") or 0), 2)
+        status = payload.get("status")
+        if status not in INVOICE_STATUSES:
+            status = "active"
+        with conn:
+            cur = conn.execute(
+                """INSERT INTO invoices
+                   (user_id, title, amount, invoice_no, tax_no, invoice_date,
+                    category, account, status, remark, image_path, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    _uid(),
+                    # 非字符串入参先 str() 再 strip()，避免 int/dict 传进来触发
+                    # AttributeError 变成 500（与定存 create_fixed_deposit 同一口径）
+                    str(payload.get("title") or "").strip(),
+                    amount,
+                    str(payload.get("invoice_no") or "").strip(),
+                    str(payload.get("tax_no") or "").strip(),
+                    str(payload.get("invoice_date") or "").strip(),
+                    str(payload.get("category") or "").strip(),
+                    str(payload.get("account") or "").strip(),
+                    status,
+                    str(payload.get("remark") or "").strip(),
+                    str(payload.get("image_path") or "").strip(),
+                    # 显式给 created_at：SQLite 靠列默认值 datetime('now','localtime')，
+                    # 而 MySQL 变体的 created_at 只能是 VARCHAR DEFAULT ''，两边都显式写
+                    # 同一个格式，才能保证跨引擎落库结果一致（否则 MySQL 侧恒为空串）。
+                    datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                ),
+            )
+            new_id = cur.lastrowid
+        return get_invoice(new_id)
+    finally:
+        conn.close()
+
+
+def update_invoice(invoice_id, payload):
+    current = get_invoice(invoice_id)
+    if not current:
+        return None
+    conn = get_conn()
+    try:
+        amount = round(float(payload.get("amount", current["amount"]) or 0), 2)
+        status = payload.get("status") or current["status"]
+        if status not in INVOICE_STATUSES:
+            status = current["status"]
+        with conn:
+            conn.execute(
+                """UPDATE invoices SET
+                   title=?, amount=?, invoice_no=?, tax_no=?, invoice_date=?,
+                   category=?, account=?, status=?, remark=?, image_path=?
+                   WHERE id=? AND user_id=?""",
+                (
+                    # 同 create：非字符串入参先 str() 再 strip()，避免 AttributeError → 500
+                    str(payload.get("title", current["title"]) or "").strip(),
+                    amount,
+                    str(payload.get("invoice_no", current["invoice_no"]) or "").strip(),
+                    str(payload.get("tax_no", current["tax_no"]) or "").strip(),
+                    str(payload.get("invoice_date", current["invoice_date"]) or "").strip(),
+                    str(payload.get("category", current["category"]) or "").strip(),
+                    str(payload.get("account", current["account"]) or "").strip(),
+                    status,
+                    str(payload.get("remark", current["remark"]) or "").strip(),
+                    str(payload.get("image_path", current["image_path"]) or "").strip(),
+                    invoice_id,
+                    _uid(),
+                ),
+            )
+        return get_invoice(invoice_id)
+    finally:
+        conn.close()
+
+
+def delete_invoice(invoice_id):
+    conn = get_conn()
+    try:
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM invoices WHERE id = ? AND user_id = ?",
+                (invoice_id, _uid()),
             )
         return cur.rowcount > 0
     finally:
@@ -2284,6 +2558,14 @@ def _init_db_mysql_schema_guard():
             # v0.16 Phase2：7 张全新独立表（标签/预算/分账/分期/退款/合并），
             # 只走 CREATE TABLE / INDEX IF NOT EXISTS，绝不 ALTER 既有表。
             ensure_phase2_tables(conn)
+            # v0.16.3 定存：全新独立表 fixed_deposits。SQLite 版 DDL 的
+            # TEXT NOT NULL DEFAULT '' 在 MySQL 8.0 会报 1101，因此走 MySQL 方言变体。
+            _migrate_fixed_deposit_mysql(conn)
+            # v0.16.4 发票：同样原因（TEXT DEFAULT '' / AUTOINCREMENT / 表达式列默认值），
+            # invoices 也必须走 MySQL 方言变体，否则 MySQL 部署下建不出表、发票 4 个接口全 500。
+            # 注意 invoices / fixed_deposits 都不在 _MYSQL_REQUIRED_TABLES 里（由本函数现建），
+            # 所以漏挂时不会 fail-fast，只会静默缺表——改这里务必同步补上。
+            _migrate_invoice_mysql(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -2763,6 +3045,11 @@ def init_db():
         # 只建 fixed_deposits，records / accounts 等既有表零改动。
         with conn:
             _migrate_fixed_deposit(conn)
+
+        # v0.16.4 发票（Invoice）：全新独立表（幂等 CREATE IF NOT EXISTS），
+        # 只建 invoices，records / accounts 等既有表零改动。
+        with conn:
+            _migrate_invoice(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动

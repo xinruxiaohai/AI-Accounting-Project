@@ -986,6 +986,18 @@
           </div>
         </div>
 
+        <!-- ============ 发票管理：报销凭证台账（抬头 / 金额 / 发票号 / 归档） ============ -->
+        <div class="panel invoice-card" id="invoice-card">
+          <div class="export-head">
+            <h3>发票管理</h3>
+            <span class="export-badge">报销凭证</span>
+          </div>
+          <p class="debts-hint" id="invoice-hint">把发票抬头、金额、发票号记下来，归档已报销的，出差回来一次报清。</p>
+          <div class="profile-actions">
+            <button class="btn btn-light btn-sm" type="button" id="open-invoice-btn">查看发票台账</button>
+          </div>
+        </div>
+
         <!-- ============ 通讯录：收缩成与「我的账本」同尺寸的小卡片，内容进弹窗 ============ -->
         <div class="panel contacts-panel" id="contacts-panel">
           <div class="export-head">
@@ -1129,18 +1141,18 @@
               <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body">
-              <div class="debt-summary" id="debt-summary">
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">待收（借出）</span>
-                  <strong class="debt-summary-value amt-income" id="debt-sum-lend">¥0.00</strong>
+              <div class="debt-mgr-summary" id="debt-summary">
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">待收（借出）</span>
+                  <strong class="debt-mgr-value amt-income" id="debt-sum-lend">¥0.00</strong>
                 </div>
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">待还（借入）</span>
-                  <strong class="debt-summary-value amt-expense" id="debt-sum-borrow">¥0.00</strong>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">待还（借入）</span>
+                  <strong class="debt-mgr-value amt-expense" id="debt-sum-borrow">¥0.00</strong>
                 </div>
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">已结清</span>
-                  <strong class="debt-summary-value" id="debt-sum-paid">0 笔</strong>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">已结清</span>
+                  <strong class="debt-mgr-value" id="debt-sum-paid">0 笔</strong>
                 </div>
               </div>
               <div class="debt-filters" role="group" aria-label="借贷筛选">
@@ -1173,18 +1185,18 @@
               </div>
             </div>
             <div class="modal-body">
-              <div class="debt-summary fd-summary" id="fd-summary">
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">存续本金</span>
-                  <strong class="debt-summary-value" id="fd-sum-principal">¥0.00</strong>
+              <div class="debt-mgr-summary fd-summary" id="fd-summary">
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">存续本金</span>
+                  <strong class="debt-mgr-value" id="fd-sum-principal">¥0.00</strong>
                 </div>
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">预计利息</span>
-                  <strong class="debt-summary-value amt-income" id="fd-sum-interest">¥0.00</strong>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">预计利息</span>
+                  <strong class="debt-mgr-value amt-income" id="fd-sum-interest">¥0.00</strong>
                 </div>
-                <div class="debt-summary-item">
-                  <span class="debt-summary-label">已到期</span>
-                  <strong class="debt-summary-value" id="fd-sum-matured">0 笔</strong>
+                <div class="debt-mgr-item">
+                  <span class="debt-mgr-label">已到期</span>
+                  <strong class="debt-mgr-value" id="fd-sum-matured">0 笔</strong>
                 </div>
               </div>
 
@@ -1233,6 +1245,83 @@
               </form>
 
               <div class="fd-list" id="fd-list" aria-live="polite"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============ 发票管理：报销凭证台账（列表 + 新增/编辑表单） ============ -->
+      <div class="modal fade" id="invoice-modal" tabindex="-1" aria-labelledby="invoice-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable debt-manager-dialog">
+          <div class="modal-content">
+            <div class="modal-header">
+              <h2 class="modal-title" id="invoice-title">发票管理</h2>
+              <div class="inv-head-actions">
+                <button class="btn btn-sm btn-primary" type="button" id="inv-add-btn">+ 新增发票</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+              </div>
+            </div>
+            <div class="modal-body">
+              <div class="debt-summary inv-summary" id="inv-summary">
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">本月发票金额</span>
+                  <strong class="debt-summary-value" id="inv-sum-month">¥0.00</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">发票总数</span>
+                  <strong class="debt-summary-value" id="inv-sum-count">0 张</strong>
+                </div>
+                <div class="debt-summary-item">
+                  <span class="debt-summary-label">已归档</span>
+                  <strong class="debt-summary-value" id="inv-sum-archived">0 笔</strong>
+                </div>
+              </div>
+
+              <!-- 新增 / 编辑表单（默认隐藏） -->
+              <form class="inv-form" id="inv-form" hidden autocomplete="off">
+                <input type="hidden" id="inv-id" value="">
+                <div class="inv-form-grid">
+                  <label class="inv-field">
+                    <span>发票抬头<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="inv-title" type="text" maxlength="40" placeholder="如：办公用品 / 某某科技有限公司">
+                  </label>
+                  <label class="inv-field">
+                    <span>金额<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="inv-amount" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00">
+                  </label>
+                  <label class="inv-field">
+                    <span>开票日期<span class="req">*</span></span>
+                    <input class="form-control form-control-sm" id="inv-date" type="date">
+                  </label>
+                  <label class="inv-field">
+                    <span>费用类别</span>
+                    <input class="form-control form-control-sm" id="inv-category" type="text" maxlength="20" placeholder="如：办公 / 差旅">
+                  </label>
+                  <label class="inv-field">
+                    <span>发票号码</span>
+                    <input class="form-control form-control-sm" id="inv-no" type="text" maxlength="30" placeholder="可不填">
+                  </label>
+                  <label class="inv-field">
+                    <span>纳税人识别号</span>
+                    <input class="form-control form-control-sm" id="inv-tax" type="text" maxlength="30" placeholder="可不填">
+                  </label>
+                  <label class="inv-field">
+                    <span>关联账户</span>
+                    <input class="form-control form-control-sm" id="inv-account" type="text" maxlength="30" placeholder="如：公司卡">
+                  </label>
+                  <label class="inv-field">
+                    <span>备注</span>
+                    <input class="form-control form-control-sm" id="inv-remark" type="text" maxlength="60" placeholder="可不填">
+                  </label>
+                </div>
+                <div class="inv-form-hint" id="inv-form-hint">归档只是把发票标记为"已报销"，不会删除记录，也不改动账本流水。</div>
+                <div class="inv-form-actions">
+                  <button class="btn btn-sm btn-outline-secondary" type="button" id="inv-cancel-btn">取消</button>
+                  <button class="btn btn-sm btn-primary" type="submit" id="inv-save-btn">保存</button>
+                </div>
+              </form>
+
+              <div class="inv-list" id="inv-list" aria-live="polite"></div>
             </div>
           </div>
         </div>
