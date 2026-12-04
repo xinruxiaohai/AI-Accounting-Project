@@ -15971,4 +15971,101 @@ body.is-sidebar-collapsed #sidebar-toggle {
   .continuous-switch-text {
     font-size: 12px;
   }
+
+  /* ---------- B3-05：账单页「最近用过的筛选」chip ----------
+     只在移动端出现（桌面端由 JS 判 hidden），单行横滚、chip 高 24px，
+     不换行不撑高筛选区；筛选区收起时随 .bills-filters-body 一起隐藏。 */
+  .recent-filters {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    margin: 0 0 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  .recent-filters::-webkit-scrollbar {
+    display: none;
+  }
+  /* 历史坑 07：flex 会盖掉 [hidden] 的 UA 规则，必须 !important */
+  .recent-filters[hidden] {
+    display: none !important;
+  }
+  .recent-filter-caption {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .recent-filter-chip {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    max-width: 46vw;
+    border: 1px solid var(--line-strong);
+    border-radius: 999px;
+    background: var(--surface-2);
+    overflow: hidden;
+    transition: border-color 0.16s ease, background 0.16s ease, transform 0.12s ease;
+  }
+  .recent-filter-chip:hover {
+    border-color: var(--brand-blue);
+    background: var(--brand-soft);
+  }
+  .recent-filter-chip:active {
+    transform: scale(0.97);
+  }
+  .recent-filter-apply {
+    min-width: 0;
+    max-width: 34vw;
+    padding: 3px 2px 3px 10px;
+    border: 0;
+    background: none;
+    color: var(--text-main);
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .recent-filter-apply:hover {
+    color: var(--brand-blue-ink);
+  }
+  .recent-filter-remove {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .recent-filter-remove:hover {
+    color: var(--brand-blue-ink);
+  }
+  .recent-filter-clear {
+    flex: 0 0 auto;
+    padding: 2px 4px;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: 11.5px;
+    line-height: 1.2;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .recent-filter-apply:focus-visible,
+  .recent-filter-remove:focus-visible,
+  .recent-filter-clear:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 1px;
+  }
 }

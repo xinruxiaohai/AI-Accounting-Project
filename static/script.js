@@ -6270,7 +6270,54 @@ function prepareNextContinuousRecord() {
   }
   // 上一笔如果留下红框（例如中途校验失败过），这里一并清掉
   clearFormErrors($("record-modal"));
-  amount.focus();
+  focusAmountAfterContinuousSave();
+}
+
+/**
+ * 连续记账保存后把光标送回金额框。
+ *
+ * 为什么不能直接 amount.focus()：
+ *   1) saveRecord 的 finally 会重建保存按钮的 innerHTML，焦点若还停在按钮上会被打断；
+ *   2) 走了「10 分钟相似账目」确认框时更麻烦 —— Bootstrap 的 FocusTrap 在确认框隐藏后
+ *      还要约 160ms 才把焦点还原（实测：确认框 721ms 关闭 → 884ms 焦点掉到 body），
+ *      同步 focus() 或单次延时 focus() 都会被这一次还原盖掉。
+ * 所以这里做「落焦 → 校验 → 没落上就再试」：最多 8 次（约 1.2s），
+ * 用户中途自己点了别处（pointerdown / keydown）就立刻收手，绝不抢焦点。
+ */
+function focusAmountAfterContinuousSave() {
+  let tries = 0;
+  let cancelled = false;
+  const cancel = function () {
+    cancelled = true;
+  };
+  const cleanup = function () {
+    document.removeEventListener("pointerdown", cancel, true);
+    document.removeEventListener("keydown", cancel, true);
+  };
+  const step = function () {
+    const field = $("amount");
+    const modal = $("record-modal");
+    // 用户可能已经关窗 / 自己动手了，这两种情况都不该再抢焦点
+    if (cancelled || !field || !modal || !modal.classList.contains("show")) {
+      cleanup();
+      return;
+    }
+    field.focus();
+    try {
+      field.setSelectionRange(field.value.length, field.value.length);
+    } catch (error) {
+      // 个别输入法 / 只读态不支持选区，忽略
+    }
+    if (document.activeElement === field || tries >= 8) {
+      cleanup();
+      return;
+    }
+    tries += 1;
+    window.setTimeout(step, 150);
+  };
+  document.addEventListener("pointerdown", cancel, true);
+  document.addEventListener("keydown", cancel, true);
+  window.setTimeout(step, 60);
 }
 
 /** 绑定快捷区事件 —— 只绑一次，innerHTML 重绘不影响（事件挂在容器上） */
@@ -11461,6 +11508,10 @@ document.addEventListener("DOMContentLoaded", init);
 const LS_FEED_COLLAPSE = "ai-accounting-feed-collapse-v1";
 const LS_BILLS_TREE = "ai-accounting-bills-tree-v1";
 const LS_BILLS_MONTH = "ai-accounting-bills-month-v1";
+/* B3-05：账单页「最近用过的筛选」历史（移动端快筛 chip 用） */
+const LS_RECENT_FILTERS = "zhz_recent_filters";
+const RECENT_FILTER_MAX = 5; // 本地最多记 5 条，页面只露 3 个
+const RECENT_FILTER_SHOW = 3;
 const BUBBLE_FADE_MS = 3000;
 
 /* v0.13.2：流水折叠态改到内存里（默认全展开、可手动收起、不跨刷新记忆），
@@ -11687,6 +11738,256 @@ function hasBillsFilter() {
   ].some(function (key) {
     return billsFilter[key] !== "" && billsFilter[key] != null;
   });
+}
+
+/* ---------- B3-05：最近用过的筛选（移动端快筛 chip） ----------
+ * 只有读 billsFilter、只往 localStorage 写历史，不参与任何账务 / 统计计算。
+ * 目的：移动端筛一次「支出·本月」后下次一键复用，不用重新点 4 个控件。
+ */
+
+/* 一条历史记什么：year / month 是「当时所在范围」，其余是用户手点的条件 */
+const RECENT_FILTER_KEYS = [
+  "year",
+  "month",
+  "type",
+  "account",
+  "search",
+  "dateFrom",
+  "dateTo",
+  "amountMin",
+  "amountMax",
+];
+/* 只有这些控件被改过才值得记一条（纯点年月树不记，免得 chip 全被月份挤满） */
+const RECENT_FILTER_INPUT_KEYS = [
+  "type",
+  "account",
+  "search",
+  "dateFrom",
+  "dateTo",
+  "amountMin",
+  "amountMax",
+];
+
+const BILLS_TYPE_LABELS = { expense: "支出", income: "收入", transfer: "转账" };
+
+function billsFilterSnapshot() {
+  const snapshot = {};
+  RECENT_FILTER_KEYS.forEach(function (key) {
+    const value = billsFilter[key];
+    snapshot[key] = value == null ? "" : String(value).trim();
+  });
+  return snapshot;
+}
+
+/** 组合是否有效：至少一个条件，且金额区间不倒置（min > max 恒为空结果，不值得记） */
+function isValidFilterSnapshot(snapshot) {
+  const hasAny = RECENT_FILTER_INPUT_KEYS.some(function (key) {
+    return snapshot[key] !== "";
+  });
+  if (!hasAny) {
+    return false;
+  }
+  if (snapshot.amountMin !== "" && snapshot.amountMax !== "") {
+    const min = Number(snapshot.amountMin);
+    const max = Number(snapshot.amountMax);
+    if (Number.isFinite(min) && Number.isFinite(max) && min > max) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function recentFilterSignature(snapshot) {
+  return RECENT_FILTER_KEYS.map(function (key) {
+    return key + "=" + snapshot[key];
+  }).join("&");
+}
+
+/** chip 文案：取最有辨识度的两个条件，超长截断（chip 不许把筛选区撑高） */
+function recentFilterLabel(snapshot) {
+  const parts = [];
+  if (snapshot.type) {
+    parts.push(BILLS_TYPE_LABELS[snapshot.type] || snapshot.type);
+  }
+  if (snapshot.account) {
+    parts.push(snapshot.account);
+  }
+  if (snapshot.search) {
+    parts.push("「" + snapshot.search + "」");
+  }
+  if (snapshot.dateFrom || snapshot.dateTo) {
+    parts.push((snapshot.dateFrom || "起") + "~" + (snapshot.dateTo || "今"));
+  }
+  if (snapshot.amountMin !== "" || snapshot.amountMax !== "") {
+    parts.push("¥" + (snapshot.amountMin || "0") + "~" + (snapshot.amountMax || "∞"));
+  }
+  if (snapshot.month) {
+    parts.push(snapshot.month);
+  } else if (snapshot.year) {
+    parts.push(snapshot.year + "年");
+  }
+  const label = parts.slice(0, 2).join("·");
+  if (!label) {
+    return "筛选";
+  }
+  return label.length > 16 ? label.slice(0, 15) + "…" : label;
+}
+
+function readRecentFilters() {
+  let list = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS_RECENT_FILTERS) || "[]");
+    if (Array.isArray(raw)) {
+      list = raw;
+    }
+  } catch (error) {
+    list = [];
+  }
+  return list
+    .filter(function (item) {
+      return item && typeof item === "object" && typeof item.label === "string" && item.label;
+    })
+    .slice(0, RECENT_FILTER_MAX);
+}
+
+function writeRecentFilters(list) {
+  try {
+    localStorage.setItem(LS_RECENT_FILTERS, JSON.stringify(list.slice(0, RECENT_FILTER_MAX)));
+  } catch (error) {
+    /* 隐私模式写不进去：chip 本次会话内退化，不影响筛选本身 */
+  }
+}
+
+/** 记一条：去重 → 置顶 → 截断。只在筛选真的生效后调用 */
+function rememberRecentFilter() {
+  const snapshot = billsFilterSnapshot();
+  if (!isValidFilterSnapshot(snapshot)) {
+    return;
+  }
+  const signature = recentFilterSignature(snapshot);
+  const kept = readRecentFilters().filter(function (item) {
+    return item.signature !== signature;
+  });
+  const entry = { signature: signature, label: recentFilterLabel(snapshot) };
+  RECENT_FILTER_KEYS.forEach(function (key) {
+    entry[key] = snapshot[key];
+  });
+  kept.unshift(entry);
+  writeRecentFilters(kept);
+  renderRecentFilters();
+}
+
+function removeRecentFilter(signature) {
+  writeRecentFilters(
+    readRecentFilters().filter(function (item) {
+      return item.signature !== signature;
+    })
+  );
+  renderRecentFilters();
+}
+
+function clearRecentFilters() {
+  try {
+    localStorage.removeItem(LS_RECENT_FILTERS);
+  } catch (error) {
+    /* 存储不可用：本来也没记住东西 */
+  }
+  renderRecentFilters();
+}
+
+/** chip 只在移动端出现：桌面端筛选常驻展开，多一行只会挤占空间 */
+function recentFiltersVisible() {
+  if (!window.matchMedia) {
+    return true;
+  }
+  return window.matchMedia("(max-width: 768px)").matches;
+}
+
+function renderRecentFilters() {
+  const box = $("recent-filters");
+  if (!box) {
+    return;
+  }
+  const list = readRecentFilters().slice(0, RECENT_FILTER_SHOW);
+  if (!list.length || !recentFiltersVisible()) {
+    box.innerHTML = "";
+    box.setAttribute("hidden", "");
+    return;
+  }
+  const chips = list
+    .map(function (item, index) {
+      const label = escapeHtml(item.label);
+      return (
+        '<span class="recent-filter-chip">' +
+        '<button class="recent-filter-apply" type="button" data-recent-filter-apply="' +
+        index +
+        '" title="复用该筛选：' +
+        label +
+        '">' +
+        label +
+        "</button>" +
+        '<button class="recent-filter-remove" type="button" data-recent-filter-remove="' +
+        index +
+        '" aria-label="删除筛选 ' +
+        label +
+        '">×</button>' +
+        "</span>"
+      );
+    })
+    .join("");
+  box.innerHTML =
+    '<span class="recent-filter-caption">最近</span>' +
+    chips +
+    '<button class="recent-filter-clear" type="button" data-recent-filter-clear="1">清空</button>';
+  box.removeAttribute("hidden");
+}
+
+/** 把 billsFilter 的当前值写回筛选控件（含原生日期控件），避免 chip 回填后 UI 与数据不一致 */
+function syncBillsFilterInputsFromState() {
+  setBillsInputValue("bills-search", billsFilter.search);
+  setBillsInputValue("bills-type", billsFilter.type);
+  setBillsInputValue("bills-account", billsFilter.account);
+  setBillsInputValue("bills-date-from", billsFilter.dateFrom);
+  setBillsInputValue("bills-date-to", billsFilter.dateTo);
+  setBillsInputValue("bills-amount-min", billsFilter.amountMin);
+  setBillsInputValue("bills-amount-max", billsFilter.amountMax);
+  syncNativeDateFor("bills-date-from", billsFilter.dateFrom);
+  syncNativeDateFor("bills-date-to", billsFilter.dateTo);
+}
+
+function syncNativeDateFor(id, value) {
+  const native = document.querySelector('.date-native[data-date-for="' + id + '"]');
+  if (native) {
+    native.value = value || "";
+  }
+}
+
+/** 点 chip：回填 → 走和手点筛选完全相同的入口，不绕开 billsFilterRecords */
+function applyRecentFilterByIndex(index) {
+  const item = readRecentFilters()[index];
+  if (!item) {
+    return;
+  }
+  RECENT_FILTER_KEYS.forEach(function (key) {
+    billsFilter[key] = item[key] == null ? "" : String(item[key]);
+  });
+  syncBillsFilterInputsFromState();
+  // 控件实际值是准绳：账户被删等情况下 chip 里的失效值会被自然丢弃
+  readBillsFilterFromInputs();
+  buildBillsTree();
+  renderBillsTable();
+  // 用过的记忆提到最前
+  rememberRecentFilter();
+}
+
+/** 统一的「读控件 → 重建年月树 → 重画表格」入口；B3-05 在这里顺手记一条最近筛选 */
+function applyBillsFilter(options) {
+  readBillsFilterFromInputs();
+  buildBillsTree();
+  renderBillsTable();
+  if (!options || options.remember !== false) {
+    rememberRecentFilter();
+  }
 }
 
 function renderBillsSummary(list) {
@@ -13391,9 +13692,7 @@ function bindV010Events() {
       }
       searchTimer = window.setTimeout(function () {
         searchTimer = null;
-        readBillsFilterFromInputs();
-        buildBillsTree();
-        renderBillsTable();
+        applyBillsFilter();
       }, 180);
     });
   }
@@ -13402,9 +13701,7 @@ function bindV010Events() {
       const element = $(id);
       if (element) {
         element.addEventListener("change", function () {
-          readBillsFilterFromInputs();
-          buildBillsTree();
-          renderBillsTable();
+          applyBillsFilter();
         });
       }
     }
@@ -13440,6 +13737,46 @@ function bindV010Events() {
       setBillsFilterOpen(!(panel && panel.classList.contains("is-filter-open")));
     });
     updateBillsFilterBadge();
+  }
+
+  // B3-05：最近用过的筛选 chip（chip 是动态渲染的，事件挂在容器上）
+  const recentBox = $("recent-filters");
+  if (recentBox) {
+    recentBox.addEventListener("click", function (event) {
+      const target = event.target;
+      if (!target.closest) {
+        return;
+      }
+      const removeButton = target.closest("[data-recent-filter-remove]");
+      if (removeButton) {
+        const item = readRecentFilters()[Number(removeButton.getAttribute("data-recent-filter-remove"))];
+        if (item) {
+          removeRecentFilter(item.signature);
+        }
+        return;
+      }
+      if (target.closest("[data-recent-filter-clear]")) {
+        clearRecentFilters();
+        return;
+      }
+      const applyButton = target.closest("[data-recent-filter-apply]");
+      if (applyButton) {
+        applyRecentFilterByIndex(Number(applyButton.getAttribute("data-recent-filter-apply")));
+      }
+    });
+    renderRecentFilters();
+    // 跨断点（手机 ↔ 桌面）时重算可见性
+    if (window.matchMedia) {
+      const recentMq = window.matchMedia("(max-width: 768px)");
+      const onRecentMqChange = function () {
+        renderRecentFilters();
+      };
+      if (recentMq.addEventListener) {
+        recentMq.addEventListener("change", onRecentMqChange);
+      } else if (recentMq.addListener) {
+        recentMq.addListener(onRecentMqChange);
+      }
+    }
   }
 
   // 年月树
