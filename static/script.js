@@ -4397,7 +4397,21 @@ function pageButtonsHtml(pageCount) {
   return html;
 }
 
-function renderPager(total) {
+/** 计数空态口径：筛选后无结果要明说，别让用户误以为库里一条账单都没有 */
+function emptyCountText(filtered) {
+  return filtered ? "当前筛选无账单" : "共 0 笔";
+}
+
+/** 首页账单流是否处于筛选态（搜索词为本地过滤，账户筛选由后端做） */
+function hasRecordFilter() {
+  const account = $("filter-account");
+  return Boolean(
+    (state.searchQuery && state.searchQuery.trim()) ||
+      (account && account.value)
+  );
+}
+
+function renderPager(total, filtered) {
   const info = $("pager-info");
   const pages = $("pager-pages");
   const sizeSelect = $("page-size");
@@ -4407,10 +4421,13 @@ function renderPager(total) {
   if (!info || !pages) {
     return;
   }
+  if (typeof filtered !== "boolean") {
+    filtered = hasRecordFilter();
+  }
 
-  // 一条都没有：只留「共 0 笔」，别摆一个空的第 1/1 页出来
+  // 一条都没有：区分「筛选后无结果」与「确实没有任何账单」，别摆空的第 1/1 页
   if (!total) {
-    info.textContent = "共 0 笔";
+    info.textContent = emptyCountText(filtered);
     pages.innerHTML = "";
     return;
   }
@@ -4418,7 +4435,7 @@ function renderPager(total) {
   if (!state.pageSize) {
     const shown = Math.min(state.renderedCount, total);
     info.textContent =
-      "共 " +
+      (filtered ? "当前筛选共 " : "共 ") +
       total +
       " 笔 · 已展示 " +
       shown +
@@ -4433,7 +4450,7 @@ function renderPager(total) {
   const start = total ? (state.pageIndex - 1) * state.pageSize + 1 : 0;
   const end = Math.min(total, state.pageIndex * state.pageSize);
   info.textContent =
-    "共 " +
+    (filtered ? "当前筛选共 " : "共 ") +
     total +
     " 笔 · 第 " +
     start +
@@ -4448,10 +4465,13 @@ function renderPager(total) {
 }
 
 function sentinelText(rendered, total) {
+  if (!total) {
+    return emptyCountText(hasRecordFilter());
+  }
   const left = Math.max(0, total - rendered);
   return left
     ? "继续往下滚，自动加载剩余 " + left + " 条…"
-    : "已经到底啦，共 " + total + " 笔";
+    : "已经到底啦，" + (hasRecordFilter() ? "当前筛选共 " : "共 ") + total + " 笔";
 }
 
 function sentinelRowHtml(rendered, total) {
@@ -11208,14 +11228,37 @@ function billsFilterRecords() {
   });
 }
 
+/** 账单页是否处于筛选态：年月树选择也算筛选 */
+function hasBillsFilter() {
+  return [
+    "year",
+    "month",
+    "search",
+    "type",
+    "account",
+    "dateFrom",
+    "dateTo",
+    "amountMin",
+    "amountMax",
+  ].some(function (key) {
+    return billsFilter[key] !== "" && billsFilter[key] != null;
+  });
+}
+
 function renderBillsSummary(list) {
   const element = $("bills-summary");
   if (!element) {
     return;
   }
+  const filtered = hasBillsFilter();
+  if (!list.length) {
+    element.textContent = filtered ? "当前筛选无账单" : "共 0 笔";
+    return;
+  }
   const summary = summarize(list);
   element.innerHTML =
-    "共 <b>" +
+    (filtered ? "当前筛选共 " : "账单共 ") +
+    "<b>" +
     list.length +
     "</b> 笔 · 收 " +
     '<span class="amt-income">' +
@@ -11311,6 +11354,13 @@ function buildBillsTree() {
   });
 
   container.innerHTML = html;
+
+  // 年月树标题口径固定为当前已加载账单（首页账户筛选时 state.allRecords 只是该账户的），
+  // 与右侧「当前筛选共 N 笔」区分开；修掉一直停在 HTML 初始值「共 0 笔」的同屏矛盾
+  const treeSum = $("bills-tree-sum");
+  if (treeSum) {
+    treeSum.textContent = "账单共 " + records.length + " 笔";
+  }
 }
 
 function renderBillsTable() {
@@ -13792,3 +13842,78 @@ function bindFeedbackTickets() {
   }
   loadFeedbackTickets();
 }
+
+/* ==========================================================================
+ * v0.16.2 手机端 P0 修复：顶栏实测高度 → CSS 变量 --zhz-topbar-h
+ * 用途：#page-charts .chart-subnav 吸顶时让出顶栏高度，避免被 .topbar(z-index:100) 遮住。
+ * 为什么用 JS 实测而不是写死 64px / 92px：
+ *   ① ≤768px 顶栏虽有 64px 盒高，但网格是两行（标题+操作 / 搜索框），内容溢出盒底约 24px；
+ *   ② ≤575.98px 搜索框收起为图标，又回到一行 64px；
+ *   ③ 顶部公告跑马灯出现时会把顶栏整体推下去。
+ *   高度随视口宽度、公告显隐、字号/安全区变化，只能运行时量。
+ * 独立 IIFE，不依赖也不改动任何既有函数/变量。
+ * ========================================================================== */
+(function () {
+  // 顶栏"实际下沿"：盒子高度可能与内容不符（≤768px 时 .topbar 仍带 64px 高，
+  // 但网格是"标题+操作 / 搜索框"两行，搜索框会溢出盒子约 24px），
+  // 所以取 盒子高 与 所有在流子元素下沿 的较大值，避免切换条顶部又被搜索框压住。
+  function measureTopbar(tb) {
+    var box = tb.getBoundingClientRect();
+    var h = box.height;
+    var kids = tb.children;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      var cs = window.getComputedStyle(k);
+      if (cs.display === "none" || cs.visibility === "hidden") {
+        continue;
+      }
+      if (cs.position === "fixed" || cs.position === "absolute") {
+        continue;
+      }
+      var kb = k.getBoundingClientRect();
+      if (!kb.height) {
+        continue;
+      }
+      if (kb.bottom - box.top > h) {
+        h = kb.bottom - box.top;
+      }
+    }
+    return Math.round(h);
+  }
+
+  function syncTopbarH() {
+    var tb = document.querySelector(".topbar");
+    if (!tb) {
+      return;
+    }
+    var h = measureTopbar(tb);
+    if (!h || h < 0) {
+      return;
+    }
+    document.documentElement.style.setProperty("--zhz-topbar-h", h + "px");
+  }
+
+  function scheduleSync() {
+    // 双帧：等浏览器完成布局（公告条插入、字体加载、方向切换后重排）
+    syncTopbarH();
+    requestAnimationFrame(function () {
+      syncTopbarH();
+    });
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", scheduleSync);
+  } else {
+    scheduleSync();
+  }
+
+  window.addEventListener("load", scheduleSync);
+  window.addEventListener("resize", scheduleSync);
+  window.addEventListener("orientationchange", scheduleSync);
+
+  // 顶栏内部变化（公告跑马灯显隐、搜索框展开）也要重新量
+  var tbNode = document.querySelector(".topbar");
+  if (tbNode && typeof ResizeObserver === "function") {
+    new ResizeObserver(syncTopbarH).observe(tbNode);
+  }
+})();
