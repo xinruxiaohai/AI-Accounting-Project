@@ -1,0 +1,697 @@
+/* ==========================================================================
+ * 智汇账 · v0.16 Phase 2「木桶补短板」前端样式（mutong-v0156.css）
+ *
+ * 设计约束（用户明确要求：功能扎实、界面清爽，反感过度美化）
+ *   1. 只做必要交互，不堆动效：只有 background / border-color / color / opacity
+ *      这类「不位移」的过渡，没有任何位移 / 缩放 / 光泽 / 呼吸 / 粒子。
+ *   2. 全部颜色走既有设计令牌（--surface / --line / --text-main / --brand-blue /
+ *      --color-expense / --color-income / --warm-accent），不另起一套视觉；
+ *      深色与其它皮肤自动跟随，不需要写第二套规则。
+ *   3. prefers-reduced-motion: reduce 下所有过渡关闭。
+ *   4. 类名前缀统一 mtc-（mutton custom），避开 Bootstrap 的 .mt-* 工具类。
+ *   5. 不改既有布局骨架：所有新块都是既有卡片 / 表单内部的增量行。
+ * ========================================================================== */
+
+/* ---------- 1. 通用小件 ---------- */
+
+.mtc-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.mtc-line strong {
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-empty {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.mtc-hint {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  line-height: 1.55;
+}
+
+.mtc-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--color-expense);
+  line-height: 1.5;
+}
+
+/* 卡片内小节分隔：一条虚线就够，不加图标不加阴影 */
+.mtc-block {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.mtc-block-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.mtc-block-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+
+.mtc-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* 极简胶囊按钮（比 btn 更轻，用于卡片内联操作） */
+.mtc-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mtc-mini:hover {
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.mtc-mini:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
+/* ---------- 2. 标签胶囊（编辑态） ---------- */
+
+.mtc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.mtc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-main);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mtc-chip:hover {
+  border-color: var(--line-strong);
+}
+
+.mtc-chip.is-on {
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+  font-weight: 600;
+}
+
+.mtc-chip:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 1px;
+}
+
+.mtc-chip-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mtc-chip-new {
+  color: var(--text-muted);
+  border-style: dashed;
+  background: transparent;
+}
+
+/* ---------- 3. 标签徽标（只读展示，账单行内） ---------- */
+
+.mtc-tagline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+  min-width: 0;
+}
+
+.mtc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 9em;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.mtc-badge-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.mtc-badge-inst {
+  color: var(--warm-accent);
+  background: var(--warm-accent-soft);
+  border-color: transparent;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-badge-combined {
+  color: var(--brand-blue);
+  background: var(--brand-soft);
+  border-color: transparent;
+}
+
+/* 表格里徽标不能把行高撑开 */
+.bills-table .mtc-badge {
+  margin-top: 2px;
+}
+
+/* ---------- 4. 预算卡增强 ---------- */
+
+.mtc-budget-extra {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  min-width: 0;
+}
+
+.mtc-budget-remain {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.mtc-budget-remain strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-budget-remain.is-over strong {
+  color: var(--color-expense);
+}
+
+.mtc-cat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 8px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.mtc-cat-item {
+  min-width: 0;
+}
+
+.mtc-cat-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.mtc-cat-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-main);
+}
+
+.mtc-cat-val {
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-cat-val.is-over {
+  color: var(--color-expense);
+  font-weight: 600;
+}
+
+.mtc-bar {
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.mtc-bar-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--brand-blue);
+  transition: width 0.25s ease, background-color 0.15s ease;
+}
+
+.mtc-bar-fill.is-over {
+  background: var(--color-expense);
+}
+
+/* ---------- 5. 首页工具条 + 卡片编辑器 ---------- */
+
+.mtc-home-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 0 2px 10px;
+  flex: 0 0 auto;
+}
+
+.mtc-card-editor {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  max-width: 560px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.mtc-card-editor[hidden] {
+  display: none;
+}
+
+.mtc-editor-group {
+  margin: 10px 0 2px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.mtc-editor-group:first-child {
+  margin-top: 0;
+}
+
+.mtc-editor-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mtc-editor-row:last-of-type {
+  border-bottom: 0;
+}
+
+.mtc-editor-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.mtc-editor-label input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--brand-blue);
+}
+
+.mtc-editor-move {
+  display: flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.mtc-editor-move button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.mtc-editor-move button:hover:not(:disabled) {
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
+}
+
+.mtc-editor-move button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mtc-editor-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+/* 被隐藏的首页卡片：独立类名，绝不与 script.js 的 .is-card-hidden 互相干扰 */
+.mtc-card-hidden {
+  display: none !important;
+}
+
+/* ---------- 6. 详情弹窗里的标签 / 分账 / 分期区 ---------- */
+
+.mtc-detail-extra {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.mtc-detail-extra:empty {
+  display: none;
+}
+
+.mtc-kv {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  padding: 3px 0;
+}
+
+.mtc-kv-key {
+  flex: 0 0 68px;
+  color: var(--text-muted);
+}
+
+.mtc-kv-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-main);
+  word-break: break-word;
+}
+
+/* ---------- 7. 表单内新增字段 ---------- */
+
+.mtc-field {
+  margin-top: 2px;
+}
+
+.mtc-field > .form-label {
+  margin-bottom: 4px;
+}
+
+.mtc-inst-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mtc-inst-grid[hidden] {
+  display: none;
+}
+
+.mtc-check-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.mtc-check-line input {
+  margin: 0;
+  accent-color: var(--brand-blue);
+}
+
+/* ---------- 8. 弹窗内表单（预算 / 分账 / 标签） ---------- */
+
+.mtc-modal-body .form-label {
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.mtc-modal-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.mtc-modal-row > .mtc-grow {
+  flex: 1 1 150px;
+  min-width: 0;
+}
+
+.mtc-modal-row > .mtc-fixed {
+  flex: 0 0 auto;
+}
+
+.mtc-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mtc-member-row:last-child {
+  border-bottom: 0;
+}
+
+.mtc-member-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-main);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtc-member-amount {
+  flex: 0 0 105px;
+  width: 105px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-member-tag {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  color: var(--warm-accent);
+  background: var(--warm-accent-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+}
+
+.mtc-budget-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.mtc-budget-row:last-child {
+  border-bottom: 0;
+}
+
+.mtc-budget-row-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mtc-budget-row input {
+  flex: 0 0 110px;
+  width: 110px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.mtc-scroll {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* 账单页标签筛选下拉：与现有筛选器同宽同高 */
+.mtc-filter-select {
+  max-width: 160px;
+}
+
+/* 筛选栏兜底：原规则是 7 列固定最小宽（合计 938px），面板一窄，
+   最后两列「金额 ≥ / ≤」就被 .panel 的 overflow:hidden 裁掉。
+   这里改成自适应列数，既容纳新增的标签筛选，也让金额框不再被裁。
+   （只作用于桌面：≤767.98px 时 style.css 已用 !important 强制单列，不受影响） */
+@media (min-width: 768px) {
+  .bills-filters {
+    grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  }
+
+  .bills-filters > * {
+    min-width: 0;
+  }
+
+  .mtc-filter-select {
+    max-width: none;
+  }
+}
+
+/* ---------- 9. 移动端（≤767.98px）收敛 ---------- */
+
+@media (max-width: 767.98px) {
+  .mtc-home-tools {
+    padding-bottom: 8px;
+  }
+
+  .mtc-cat-list {
+    max-height: 132px;
+  }
+
+  .mtc-inst-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .mtc-member-amount {
+    flex-basis: 92px;
+    width: 92px;
+  }
+
+  .mtc-kv {
+    font-size: 12px;
+  }
+
+  .mtc-kv-key {
+    flex-basis: 58px;
+  }
+
+  /* 底部 TabBar 是 fixed 的，弹窗内容底部留出安全距离 */
+  .mtc-modal-body {
+    padding-bottom: 4px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mtc-inst-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mtc-filter-select {
+    max-width: 100%;
+  }
+}
+
+/* ---------- 10. 无障碍：减弱动效时一律不动 ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .mtc-mini,
+  .mtc-chip,
+  .mtc-bar-fill {
+    transition: none !important;
+  }
+}
+
+/* 高对比度 / 深色下不加任何滤镜，靠令牌自动适配 */
+@media (forced-colors: active) {
+  .mtc-chip,
+  .mtc-badge,
+  .mtc-mini {
+    border: 1px solid CanvasText;
+  }
+}
+
+/* ---------- 11. 退款徽标 ---------- */
+
+/* 与「已合并」徽标同一套写法，只换暖橙色，和分期徽标（--warm-accent）
+   在色相上错开一点，账单行里三个徽标不会糊成一片 */
+.mtc-badge-refund {
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.12);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+/* ---------- 12. OBS-07 修复：跑马灯在 reduced-motion 下降级 ---------- */
+
+/* 既有 #global-marquee .global-marquee-track 的 global-marquee-scroll
+   （v0143.css，120s 无限循环）没有 reduced-motion 降级；这里只补一条关掉动画，
+   不改 v0143.css / script.js。
+   注意：真正挂动画的是 .global-marquee-track（不是容器 .global-marquee），
+   所以选择器必须带上它；.marquee-track / .global-marquee 一并兜住旧写法。 */
+@media (prefers-reduced-motion: reduce) {
+  #global-marquee .global-marquee-track,
+  .global-marquee-track,
+  .marquee-track,
+  .global-marquee {
+    animation: none !important;
+  }
+}
