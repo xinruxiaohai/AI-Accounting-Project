@@ -15630,3 +15630,110 @@ body.is-sidebar-collapsed #sidebar-toggle {
     background: var(--surface-3);
   }
 }
+
+/* ==========================================================================
+ * v0.16.1 手机端 UI 修复（真实浏览器 390×844 走查 P0/P1/P2）
+ * 追加于文件末尾，仅 max-width:768px 生效，不影响桌面 ≥1024px 双栏。
+ * ========================================================================== */
+@media (max-width: 768px) {
+  /* P0-ROOT（v0.16.2）：解开顶栏 flex-basis 锁死，让"标题+操作 / 搜索框"两行内容自然撑高。
+     根因：基础规则 .topbar{flex:0 0 var(--topbar-h)=64px; flex-shrink:0}（约 278-279 行）
+     把盒子钉在 64px，移动端即便写了 height:auto 也长不高，搜索行会溢出盒底 24~28px，
+     压住下方内容（图表切换条、首页首卡）。此处放开后由内容决定高度，
+     script.js 的 syncTopbarH 会经 ResizeObserver 自动把新高度写进 --zhz-topbar-h。
+     仅在普通浏览器模式的 max-width:768px 生效，standalone(15006) 与桌面 ≥1024px 不受影响。 */
+  .topbar {
+    flex: 0 0 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  /* P0-ROOT 连带核查（4 处旧 --topbar-h 引用里唯一受移动端影响的）：
+     .net-banner 是 position:fixed + top:calc(var(--topbar-h)+12px)=76px 的断网横幅，
+     z-index:1500 大于顶栏 100，顶栏长高到 ~98~102px 后它会横穿顶栏第二行；
+     改用顶栏实测高度，让它始终吊在顶栏下方 12px。其余 3 处
+     （5316 window-controls-overlay / 7632 min-width:769px / 15056 min-width:1024px）
+     都只在桌面生效，无需改动。 */
+  .net-banner {
+    top: calc(var(--zhz-topbar-h, 92px) + 12px) !important;
+  }
+
+  /* P0：图表类型切换条吸顶 —— 先解开 grid 包含块，subnav 才能相对 .main sticky */
+  #page-charts .chart-shell {
+    display: block !important;
+  }
+  #page-charts .chart-subnav {
+    position: sticky !important;
+    /* v0.16.2-FIX：让出顶栏实测高度（--zhz-topbar-h 由 script.js 写入），
+       否则吸顶到 top:0 会被 sticky top:0 / z-index:100 的 .topbar 完全盖住。
+       92px 是 576~768px 两行顶栏的兜底估计值，JS 生效后精确覆盖。 */
+    top: var(--zhz-topbar-h, 92px) !important;
+    /* v0.16.2-A1：z-index 必须高于 sticky 顶栏（.topbar z-index:100）。
+       否则顶栏高度测量有细微偏差、或跑马灯把顶栏整体推下时，吸顶条仍会被毛玻璃盖住 */
+    z-index: 120 !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    gap: 6px !important;
+    overflow-x: visible !important;
+    background: var(--surface) !important;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+    margin: 0 0 10px !important;
+  }
+  /* P-02：6 项子菜单等分两行（3×2）全部默认可见；缩内边距/字号控制吸顶条高度，
+     避免 2 行把图表可视区压得过矮 */
+  #page-charts .chart-subnav-item {
+    flex: 1 1 calc(33.333% - 4px) !important;
+    min-width: 0 !important;
+    white-space: nowrap !important;
+    text-align: center;
+    font-size: 12px;
+    padding: 6px 4px !important;
+  }
+  #page-charts .chart-main {
+    margin-top: 0 !important;
+  }
+
+  /* P-03-FIX（A4）：我的页底部不被固定 tabbar 遮挡。
+     原假设「.content 的 calc(--mtab-h + 20px) 留白托底」不成立：
+     .main 是 flex 容器，.content 作为 flex item 被 flex-shrink 压成 756px，
+     它的 padding-bottom:78px 落在被压扁的盒子底部（实测 bottom=-93），
+     根本不在 #page-profile 之后；真正贴着视口底边的是溢出的 #page-profile。
+     所以必须由 #page-profile 自己预留 tabbar 高度：解除不了「贴底」就往外撑出空白。
+     390×844 实测：按钮 bottom 805 → 739，tabbar top 785（余量 46px），elementFromPoint 命中按钮本身。
+     注：卡片自身的 height:100% + margin-top:auto 贴底观感保持不变，不动面板高度。 */
+  #page-profile {
+    padding-bottom: calc(var(--mtab-h) + 24px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* P-04：记一笔弹窗保存/取消常驻可见；.modal-body 末尾内容会被吸底 footer 遮住，
+     补足与 footer 等高的底部内边距，保证最后一行（备注/分类）也能滚到 footer 上方 */
+  #record-modal .modal-body {
+    padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 88px) !important;
+  }
+  #record-modal .modal-footer {
+    position: sticky !important;
+    bottom: 0 !important;
+    background: var(--surface) !important;
+    z-index: 5 !important;
+    box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.08);
+  }
+
+  /* P-05：FAB 默认降低存在感避免压住右下内容；只降圆球，展开菜单 / 按下时恢复，
+     避免连带把 .fab-panel 菜单项也弄成半透明 */
+  .fab .fab-ball {
+    opacity: 0.72 !important;
+  }
+  .fab.is-open .fab-ball,
+  .fab .fab-ball:active {
+    opacity: 1 !important;
+  }
+
+  /* P-06：跑马灯「重复拼接」源自 marquee-v0143.js 的无缝循环复制，CSS 无法根治；
+     这里只做安全的容器裁切兜底（防横向溢出），保持单行，不改动画连续性 */
+  #global-marquee {
+    max-width: 100vw !important;
+    overflow: hidden !important;
+  }
+  #global-marquee .global-marquee-track {
+    white-space: nowrap !important;
+  }
+}
