@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 410" width="360" height="410" role="img" aria-labelledby="t">
+  <title id="t">账小幽 · 智汇账吉祥物</title>
+  <defs>
+    <linearGradient id="bodyFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.7" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#F7FAFC"/>
+    </linearGradient>
+    <linearGradient id="hemWash" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>
+      <stop offset="0.42" stop-color="#0D6E8C" stop-opacity="0.06"/>
+      <stop offset="0.68" stop-color="#0A9E93" stop-opacity="0.16"/>
+      <stop offset="0.86" stop-color="#00D98A" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#00E08A" stop-opacity="0.62"/>
+    </linearGradient>
+    <linearGradient id="zGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3A6B"/>
+      <stop offset="0.48" stop-color="#0D6E8C"/>
+      <stop offset="1" stop-color="#00E08A"/>
+    </linearGradient>
+    <linearGradient id="z4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">
+      <stop offset="0" stop-color="#041E5B"/>
+      <stop offset="0.1" stop-color="#0B3A6B"/>
+      <stop offset="0.47" stop-color="#0D6E8C"/>
+      <stop offset="1" stop-color="#00E08A"/>
+    </linearGradient>
+    <symbol id="z4mark" viewBox="0 0 615 660">
+      <g fill="url(#z4Grad)">
+        <path d="M 0 0 H 433 L 364 79 H 0 Z"/>
+        <path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/>
+      </g>
+      <path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>
+      <path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/>
+    </symbol>
+    <filter id="glowBlur" x="-70%" y="-350%" width="240%" height="800%"><feGaussianBlur stdDeviation="11"/></filter>
+    <clipPath id="bodyClip"><path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z"/></clipPath>
+  </defs>
+  <ellipse cx="180" cy="386" rx="116" ry="15" fill="#35F0B0" opacity="0.25" filter="url(#glowBlur)"/>
+  <g fill="#0A1420">
+    <rect x="110" y="346" width="31" height="40" rx="15.5"/>
+    <rect x="219" y="346" width="31" height="40" rx="15.5"/>
+  </g>
+  <path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="url(#bodyFill)"/>
+  <g clip-path="url(#bodyClip)">
+    <path d="M47 202 C38 240 38 282 45 316 C51 336 60 346 72 350 C58 322 53 292 53 254 C53 226 58 208 64 192 Z" fill="#EEF2F6" opacity="0.9"/>
+    <rect x="0" y="280" width="360" height="110" fill="url(#hemWash)"/>
+  </g>
+  <g fill="#00E08A" opacity="0.15">
+    <path d="M126 88 L140 48 L153 88 Z"/>
+    <path d="M234 88 L220 48 L207 88 Z"/>
+  </g>
+  <path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="none" stroke="#0A1420" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="155" cy="176" r="12.5" fill="#0A1420"/>
+  <circle cx="205" cy="176" r="12.5" fill="#0A1420"/>
+  <path d="M161 196 Q180 206 199 196" fill="none" stroke="#0A1420" stroke-width="3.4" stroke-linecap="round" opacity="0.62"/>
+  <use href="#z4mark" x="162" y="208" width="37" height="37"/>
+</svg>
