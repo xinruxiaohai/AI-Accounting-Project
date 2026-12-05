@@ -16903,10 +16903,12 @@ body.chart-fs-open .main {
   animation: fabMascotFloat 2.4s ease-in-out infinite;
 }
 
-/* 注意：基础样式里 .fab-menu .fab-ball svg 是 24px，特异性更高，这里必须压住 */
+/* 注意：基础样式里 .fab-menu .fab-ball svg 是 24px，特异性更高，这里必须压住。
+   尺寸统一走 --mascot-w（JS 按设置写入 40/48/54）；换定稿造型后 viewBox 为
+   -18 0 396 410，宽高比 396:410，故高度系数 = 410/396 ≈ 1.0354。 */
 .fab .fab-ball svg.fab-mascot {
-  width: 33px;
-  height: 38px;
+  width: var(--mascot-w, 48px);
+  height: calc(var(--mascot-w, 48px) * 1.0354);
   transform-box: view-box;
   transform-origin: 50% 50%;
 }
@@ -16940,12 +16942,8 @@ body.chart-fs-open .main {
   }
 }
 
-@media (max-width: 575.98px) {
-  .fab .fab-ball svg.fab-mascot {
-    width: 28px;
-    height: 33px;
-  }
-}
+/* v0.16.4：移动端不再硬编码缩小。圆底已去掉，小幽灵直接浮在页面，
+   尺寸统一由 --mascot-w 驱动（40/48/54），手机端点「小/中/大」同样生效。 */
 
 @media (prefers-reduced-motion: reduce) {
   .fab .fab-ball .fab-mascot-wrap,
@@ -17020,10 +17018,11 @@ body.chart-fs-open .main {
   transform: scale(0.96);
 }
 
-/* 小幽灵本体：尺寸走 --mascot-w（36/42/48），点击热区仍是 58px 的球体 */
+/* 小幽灵本体：尺寸走 --mascot-w（40/48/54），点击热区仍是 58px 的球体。
+   换定稿造型后 viewBox 396:410，高度系数 1.0354；此处是唯一尺寸源。 */
 .fab .fab-ball svg.fab-mascot {
-  width: var(--mascot-w, 42px);
-  height: calc(var(--mascot-w, 42px) * 1.1667);
+  width: var(--mascot-w, 48px);
+  height: calc(var(--mascot-w, 48px) * 1.0354);
 }
 
 .fab .fab-ball .fab-mascot-wrap {

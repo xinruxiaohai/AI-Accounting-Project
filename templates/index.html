@@ -3231,64 +3231,81 @@
   </div>
   <button class="fab-ball" type="button" id="fab-ball"
           aria-expanded="false" aria-controls="fab-actions" aria-label="快捷记账">
-    <!-- v0.16：去掉圆形底，小幽灵直接浮在页面上——身体恢复深墨蓝细描边（描边色走
-         currentColor，暗色主题换浅灰蓝，眼睛/嘴固定深色不受主题影响），再加 drop-shadow
-         浮起感。耳朵独立成组（画在身体后面）才能做待机微摆；关闭小幽灵时退回原来的钢笔图标。 -->
+    <!-- v0.16.4：换用定稿造型（design/zhangxiaoyou/mascot.svg）——矮鼓包耳 + 小椭圆手
+         一体成形，胸前带 Z+4 品牌标，描边走 currentColor（暗色主题换浅灰蓝，眼睛/嘴固定
+         深色），四套表情按新 viewBox -18 0 396 410 重算；关闭小幽灵时退回原来的钢笔图标。 -->
     <span class="fab-mascot-wrap">
       <svg class="fab-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
         <path d="M16.8 3.6a2.4 2.4 0 0 1 3.4 3.4L8.9 18.3 3 20l1.7-5.9z"></path>
         <path d="m14.3 6.1 3.4 3.4"></path>
       </svg>
-      <svg class="fab-mascot" viewBox="24 26 312 364" aria-hidden="true" focusable="false">
-        <g class="mascot-ears">
-          <path class="mascot-ear is-left" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
-                stroke-linecap="round" stroke-linejoin="round"
-                d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92"/>
-          <path class="mascot-ear is-right" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
-                stroke-linecap="round" stroke-linejoin="round"
-                d="M 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94"/>
-        </g>
-        <path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
+      <svg class="fab-mascot" viewBox="-18 0 396 410" aria-hidden="true" focusable="false">
+        <defs>
+          <!-- Z+4 品牌标：与主设计稿一致，复合字形填品牌渐变，缩到 37×37 仍可辨 -->
+          <linearGradient id="fabZ4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">
+            <stop offset="0" stop-color="#041E5B"/>
+            <stop offset="0.1" stop-color="#0B3A6B"/>
+            <stop offset="0.47" stop-color="#0D6E8C"/>
+            <stop offset="1" stop-color="#00E08A"/>
+          </linearGradient>
+          <symbol id="fabZ4mark" viewBox="0 0 615 660">
+            <g fill="url(#fabZ4Grad)">
+              <path d="M 0 0 H 433 L 364 79 H 0 Z"/>
+              <path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/>
+            </g>
+            <path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>
+            <path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/>
+          </symbol>
+        </defs>
+        <!-- 定稿身体路径：矮鼓包耳 + 左右小椭圆鼓包手（外鼓 23 / 高 48，三处 G1 平滑）
+             一体成形，描边按 396 宽 viewBox 折到 9.5；耳廓已融入此路径，不再单独画，避免描边叠加。 -->
+        <path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="9.5"
               stroke-linecap="round" stroke-linejoin="round"
-              d="M 112 94 C 138 86 158 81 180 81 C 202 81 199 87 204 92
-                 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348
-                 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374
-                 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170
-                 C 56 132 80 104 112 94 Z"/>
+              d="M 90.7 104 C 100.7 101.6 112 62 136 54 C 148 54 152 88 160 88
+                 C 168 92 192 92 200 88 C 208 88 212 54 224 54 C 248 62 259.3 101.6 269.3 104
+                 C 279.3 106.4 300 130 314 170 C 319 192 326 212 329 234
+                 C 330 243 343 243 349 249 C 354 256 354 262 349 270 C 343 275 330 273 330 282
+                 C 330 302 327 325 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338
+                 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282
+                 C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234
+                 C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z"/>
         <g fill="#0A1420">
           <rect x="110" y="346" width="31" height="40" rx="15.5"/>
           <rect x="219" y="346" width="31" height="40" rx="15.5"/>
         </g>
-        <!-- v0.16：四套表情，靠 #fab 上的状态类切换（.is-dragging / .is-petting / .is-talking），
-             默认态之外的 g 平时 display:none。坐标沿用同一 viewBox，42px 下也认得出。 -->
+        <!-- 胸前 Z+4 品牌标：42px 显示下 37 宽约占 9%，可辨为复合标 -->
+        <use href="#fabZ4mark" x="162" y="216" width="37" height="37"/>
+        <!-- 四套表情，靠 #fab 状态类切换；坐标按新 viewBox -18 0 396 410 重算，
+             眼睛沿用定稿 cx=152.5/207.5 cy=168 r=15.5，语义保持：默认笑 / 拖拽 >_< /
+             抚摸 ^^ / 说话 ○。 -->
         <g class="mascot-face face-default" fill="#0A1420">
           <g class="mascot-eyes">
-            <circle cx="150" cy="178" r="19"/>
-            <circle cx="210" cy="178" r="19"/>
+            <circle cx="152.5" cy="168" r="15.5"/>
+            <circle cx="207.5" cy="168" r="15.5"/>
           </g>
-          <path d="M158 202 Q180 218 202 202" fill="none" stroke="#0A1420" stroke-width="9"
-                stroke-linecap="round" opacity="0.88"/>
+          <path d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="6"
+                stroke-linecap="round" opacity="0.82"/>
         </g>
         <!-- 拖拽：>_<（两条粗斜线 + 短直线嘴） -->
         <g class="mascot-face face-drag" fill="none" stroke="#0A1420" stroke-linecap="round"
            stroke-linejoin="round">
-          <path d="M120 154 L158 178 L120 202" stroke-width="22"/>
-          <path d="M240 154 L202 178 L240 202" stroke-width="22"/>
-          <path d="M166 226 H194" stroke-width="18"/>
+          <path d="M122 144 L160 168 L122 192" stroke-width="22"/>
+          <path d="M238 144 L200 168 L238 192" stroke-width="22"/>
+          <path d="M166 216 H194" stroke-width="18"/>
         </g>
         <!-- 抚摸：^ ^ 眯眼 + 张口小弧 -->
         <g class="mascot-face face-pet">
           <g fill="none" stroke="#0A1420" stroke-width="20" stroke-linecap="round">
-            <path d="M118 190 Q145 158 172 190"/>
-            <path d="M188 190 Q215 158 242 190"/>
+            <path d="M120 180 Q147 148 174 180"/>
+            <path d="M186 180 Q213 148 240 180"/>
           </g>
-          <path d="M162 212 Q180 236 198 212 Z" fill="#0A1420"/>
+          <path d="M162 202 Q180 226 198 202 Z" fill="#0A1420"/>
         </g>
         <!-- 说话：圆点眼 + 小圆嘴 -->
         <g class="mascot-face face-talk">
-          <circle cx="150" cy="178" r="19" fill="#0A1420"/>
-          <circle cx="210" cy="178" r="19" fill="#0A1420"/>
+          <circle cx="152.5" cy="168" r="15.5" fill="#0A1420"/>
+          <circle cx="207.5" cy="168" r="15.5" fill="#0A1420"/>
           <circle cx="180" cy="216" r="15" fill="none" stroke="#0A1420" stroke-width="9"/>
         </g>
       </svg>
