@@ -911,7 +911,10 @@ async function api(path, options, timeoutMs) {
   }
   if (!response.ok) {
     const message = (data && data.error) || "请求失败（HTTP " + response.status + "）";
-    throw new Error(message);
+    // v0.16：带上 HTTP 状态码，调用方才能区分「参数错（400）」与「功能不可用（503）」
+    const failure = new Error(message);
+    failure.status = response.status;
+    throw failure;
   }
   return data;
 }
@@ -2418,6 +2421,10 @@ function saveSettings() {
   localStorage.setItem(LS_CARDS, JSON.stringify(hidden));
   applyCardVisibility();
   toast("显示与主题设置已保存", "success", { exclusive: true });
+  // v0.16：改设置属于操作确认类反馈，不受「账小幽提示」开关限制
+  if (typeof mascotSay === "function") {
+    mascotSay("settings_ok", { delay: 260 });
+  }
   // v0.11.7：设置搬进独立弹窗，保存完顺手收起
   if (window.bootstrap) {
     const modalElement = $("settings-modal");
@@ -6602,6 +6609,23 @@ function showRecordSuccessBubble(data, values) {
     message: "已记入 " + summary,
     recordId: recordId,
   });
+  // v0.16：气泡本身已是账小幽在说话（左侧头像），这里补一句它的口吻，避免再叠一个气泡。
+  // 注意不能走 bubbleAppendNote：它复用同一个 .bubble-note 节点，会把下面的修订提示覆盖掉。
+  if (
+    typeof mascotShowEnabled === "function" &&
+    mascotShowEnabled() &&
+    typeof mascotPickLine === "function" &&
+    typeof MASCOT_LINES === "object"
+  ) {
+    const main = bubble.element ? bubble.element.querySelector(".bubble-main") : null;
+    const quip = mascotPickLine("record_ok", MASCOT_LINES.record_ok);
+    if (main && quip) {
+      const quipEl = document.createElement("p");
+      quipEl.className = "bubble-quip";
+      quipEl.textContent = quip;
+      main.appendChild(quipEl);
+    }
+  }
   bubbleAppendNote(bubble, "哪里不对直接说，比如：改成微信");
   if (recordId) {
     attachBubbleRevise(bubble, recordId);
@@ -6625,6 +6649,9 @@ async function removeRecord(recordId) {
   try {
     await api("/api/records/" + recordId, { method: "DELETE" });
     toast("已删除", "success");
+    if (typeof mascotSay === "function") {
+      mascotSay("bill_delete", { delay: 200 });
+    }
     await refresh();
   } catch (error) {
     toast(error.message, "error");
@@ -7262,6 +7289,11 @@ function switchPage(page) {
   // 首页从隐藏变回可见时 ECharts 需要重新量一次容器宽度
   if (target === "home") {
     window.setTimeout(resizeCharts, 40);
+  }
+
+  // v0.16：账小幽的主动问候（同页 10 分钟一次、全局每小时 8 条，可在设置里关掉）
+  if (typeof mascotOnPageEnter === "function") {
+    mascotOnPageEnter(target);
   }
 }
 
@@ -9294,6 +9326,11 @@ function bindEvents() {
     if ($("fab-ball")) {
       $("fab-ball").addEventListener("click", function (event) {
         event.stopPropagation();
+        // v0.16：单击 / 双击 / 长按 / 拖拽统一由账小幽手势仲裁（initMascotGesture）负责，
+        // 这条老通道只在仲裁模块没起来时兜底，避免一次点击展开两次
+        if (window.__zhzMascotGesture) {
+          return;
+        }
         toggleFab();
       });
     }
@@ -9309,6 +9346,28 @@ function bindEvents() {
     }
     if ($("fab-shot-file")) {
       $("fab-shot-file").addEventListener("change", onFabShotPicked);
+    }
+    // v0.15.5：点击主球时让账小幽转一圈。独立监听，不动上面的展开 / 收起逻辑；
+    // 移除 → 强制重排 → 再加 class，保证连点也能每次重放；animationend 后移除，恢复待机漂浮。
+    const fabMascot = document.querySelector("#fab-ball .fab-mascot");
+    if (fabMascot) {
+      $("fab-ball").addEventListener("click", function () {
+        // 拖拽松手 / 长按开聊天 / 抚摸这些场景不要顺手转一圈；钢笔模式下也不转
+        if (window.__zhzMascotGesture && typeof mascotSuppressClick === "function" && mascotSuppressClick()) {
+          return;
+        }
+        if ($("fab") && ($("fab").classList.contains("is-petting") || document.body.classList.contains("mascot-off"))) {
+          return;
+        }
+        fabMascot.classList.remove("is-spin");
+        fabMascot.getBoundingClientRect(); // 强制一次样式/布局刷新
+        fabMascot.classList.add("is-spin");
+      });
+      fabMascot.addEventListener("animationend", function (event) {
+        if (event.animationName === "fabMascotSpin") {
+          fabMascot.classList.remove("is-spin");
+        }
+      });
     }
     // v0.13：鼠标悬停立刻展开（不用先点钢笔），移出后才开始 3 秒倒计时
     $("fab").addEventListener("mouseenter", function () {
@@ -12091,6 +12150,9 @@ async function restoreTrashRecord(id) {
   try {
     await api("/api/records/" + id + "/restore", { method: "PUT" });
     toast("已恢复到账单列表", "success");
+    if (typeof mascotSay === "function") {
+      mascotSay("bill_restore", { delay: 200 });
+    }
     await loadTrash();
     await refresh();
   } catch (error) {
@@ -12299,6 +12361,9 @@ async function exportCsv(button) {
       URL.revokeObjectURL(url);
     }, 4000);
     toast("CSV 已开始下载（带 BOM，Excel 打开不乱码）", "success");
+    if (typeof mascotSay === "function") {
+      mascotSay("io_ok", { delay: 300 });
+    }
   } catch (error) {
     toast(error.message, "error");
   } finally {
@@ -12557,6 +12622,8 @@ async function init() {
 
   bindEvents();
   bindCategoryPicker();
+  // v0.16：账小幽（气泡人设 / 聊天面板 / 抚摸 / 拖拽 / 四套表情）
+  initMascot();
   bindDebtModalButtons();
   bindIconSettings();
   // v0.14.0：帮助与反馈（设置弹窗第三个 Tab）的交互绑定
@@ -13445,6 +13512,10 @@ const BUBBLE_TITLES = {
   shot: "截图记账",
   fast: "极速记账",
   error: "处理失败",
+  // v0.16：账小幽主动 / 场景化提示
+  mascot: "账小幽",
+  greet: "账小幽",
+  pet: "账小幽",
 };
 
 function bubbleIconSvg(kind) {
@@ -13473,13 +13544,22 @@ function createBubble(kind) {
   const element = document.createElement("div");
   element.className = "bubble is-in";
   element.dataset.bubbleId = String(bubbleSerial);
+  // v0.16：气泡变成「账小幽在说话」——左侧小幽灵头像 + 右上角类型徽标 + 可手动关闭。
+  // 结构刻意保留 .bubble-title / .bubble-msg，bubbleFinish / bubbleWriteText / bubbleAppendNote 全部照旧。
+  // 关掉「显示小幽灵」后退回纯图标样式（头像由 mascotSvgHtml 提供，与 FAB / 聊天同一套图形）。
+  const withAvatar = typeof mascotShowEnabled === "function" ? mascotShowEnabled() : true;
   element.innerHTML =
-    '<div class="bubble-icon">' +
+    (withAvatar
+      ? '<span class="bubble-avatar" aria-hidden="true">' + mascotSvgHtml(24) + "</span>"
+      : '<div class="bubble-icon">' + bubbleIconSvg(kind) + "</div>") +
+    '<div class="bubble-main"><div class="bubble-title-row">' +
+    '<span class="bubble-kind">' +
     bubbleIconSvg(kind) +
-    "</div>" +
-    '<div class="bubble-main"><div class="bubble-title">' +
-    (BUBBLE_TITLES[kind] || "处理中") +
-    '</div><div class="bubble-msg"></div></div>' +
+    "</span>" +
+    '<div class="bubble-title">' +
+    escapeHtml(BUBBLE_TITLES[kind] || "处理中") +
+    "</div></div><div class=\"bubble-msg\"></div></div>" +
+    '<button class="bubble-close" type="button" aria-label="关闭这条提示"><span aria-hidden="true">×</span></button>' +
     '<div class="bubble-progress"></div>';
   stack.prepend(element);
   const bubble = {
@@ -13492,6 +13572,14 @@ function createBubble(kind) {
     fadeTimer: null,
   };
   activeBubbles.set(bubble.id, bubble);
+  const closeBtn = element.querySelector(".bubble-close");
+  if (closeBtn) {
+    closeBtn.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      removeBubble(bubble, false);
+    });
+  }
   return bubble;
 }
 
@@ -15921,3 +16009,1113 @@ function bindFeedbackTickets() {
     new ResizeObserver(syncTopbarH).observe(tbNode);
   }
 })();
+
+/* ==================================================================
+ * v0.16：账小幽 —— 会说话的品牌吉祥物
+ * ------------------------------------------------------------------
+ * 1) 气泡：所有气泡左侧挂一枚小幽灵头像（createBubble 里注入），
+ *    场景化回应走本地文案池，不额外调接口。
+ * 2) 频率控制：同类场景 60s；切页问候按「活跃指数」走（安静=不问候，
+ *    正常 10min/页、每小时 4 条，活泼 5min/8 条，话痨 2min/15 条）；
+ *    功能反馈（记账成功 / 删除恢复 / 导入导出）不受限，保证操作有回执。
+ * 3) 手势仲裁：pointerdown 后移动 >5px = 拖拽；按住 500ms = 开聊天；
+ *    快释放 = 单击（延迟 300ms 判定，给双击让步）；双击 = 抚摸。
+ * 4) 拖拽用 fixed 的 left/top 定位并持久化，边界留 8px + 安全区。
+ * 5) 四套表情靠 #fab 上的 .is-dragging / .is-petting / .is-talking 切换。
+ * 6) 设置：显示开关（关掉退回钢笔小按钮）/ 大小三档 / 活跃指数四档，
+ *    全部 localStorage 持久化，页面加载立即生效。
+ * 7) 三处小幽灵（FAB / 气泡头像 / 聊天头像）共用 mascotSvgHtml() 同一套图形。
+ * ================================================================== */
+
+const MASCOT_LS = {
+  posDesktop: "zhz_mascot_pos_desktop",
+  posMobile: "zhz_mascot_pos_mobile",
+  pageGreet: "zhz_mascot_page_greet",
+  greetWindow: "zhz_mascot_greet_window",
+  show: "zhz_mascot_show",
+  size: "zhz_mascot_size",
+  activity: "zhz_mascot_activity",
+};
+
+const MASCOT_SCENE_GAP_MS = 60 * 1000; // 同类场景 60 秒不重复
+const MASCOT_FAB_PAD = 8; // 拖拽边界留白
+const MASCOT_DRAG_THRESHOLD = 5; // 累计移动超过 5px 才算拖拽
+const MASCOT_LONG_PRESS_MS = 500; // 长按 500ms 开聊天
+const MASCOT_DBLCLICK_MS = 300; // 两次单击间隔小于 300ms 判双击
+
+// 活跃指数四档：眨眼周期 / 耳摆幅度与周期 / 漂浮幅度 / 切页问候冷却 / 每小时主动上限
+const MASCOT_ACTIVITY = {
+  0: { text: "安静", blinkMs: 0, earTilt: 0, earMs: 0, floatPx: 1.2, pageGapMs: 0, hourly: 0 },
+  1: { text: "正常", blinkMs: 7000, earTilt: 3, earMs: 3500, floatPx: 2.5, pageGapMs: 10 * 60 * 1000, hourly: 4 },
+  2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, pageGapMs: 5 * 60 * 1000, hourly: 8 },
+  3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, pageGapMs: 2 * 60 * 1000, hourly: 15 },
+};
+const MASCOT_SIZES = { sm: 36, md: 42, lg: 48 };
+
+// 文案池：一律本地，不发请求；每条都是一句话，符合账小幽「温和、朴实」的口径
+const MASCOT_LINES = {
+  record_ok: [
+    "记好啦，这条我收着了",
+    "又帮你记下一笔",
+    "这笔账进本子啦",
+    "记下来了，回头想看都在账单里",
+  ],
+  page_home: ["今天也来看看账本？", "先看看这个月过得怎么样", "账本干净，心里也清爽"],
+  page_assets: ["你的钱都在这儿", "账户余额我盯着的", "钱放在哪，一眼就看清"],
+  page_bills: ["每一笔都在这儿躺着", "想找哪天的账，翻这里", "账单翻起来慢慢看"],
+  page_charts: ["想看看钱花哪了？", "图形比数字更好懂", "这几个月的变化看着挺有意思"],
+  page_profile: ["设置都在这儿", "想把界面调成喜欢的样子？", "偏好改完我记住了"],
+  settings_ok: ["换好了，喜欢吗？", "记住这个偏好啦", "这样顺眼多了"],
+  bill_delete: ["已经挪去回收站，还能找回来", "这条先收起来了", "删掉了，后悔也能捞回来"],
+  bill_restore: ["捡回来了", "这条又回到账本里了", "恢复好啦"],
+  io_ok: ["导入完成，检查一下有没有重复的", "导出好了，记得存好", "文件处理完了，核对一眼更放心"],
+  pet: ["嘿嘿", "有点痒", "谢谢你呀", "再摸一下下", "被你摸得暖暖的"],
+};
+
+const MASCOT_CHAT_FALLBACK = "我现在有点走神，稍后再试试？";
+const MASCOT_CHAT_EMPTY_HINT = "想说点什么呀？先打几个字我再听。";
+
+const mascotState = {
+  sceneAt: {}, // sceneKey -> 上次说的毫秒时间戳
+  lastLine: {}, // sceneKey -> 上次用过的文案（避免连着重复）
+  petTimer: 0,
+  chatOpenedAt: 0,
+  chatHistory: [],
+  chatBusy: false,
+  dragSuppressUntil: 0,
+  safeInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+  resizeTimer: 0,
+};
+
+/* ---------- 头像与通用工具 ---------- */
+
+/**
+ * 账小幽标准像（FAB / 气泡头像 / 聊天头像共用同一套轮廓：
+ * 白身 + 圆耳 + 波浪裙底 + 深色眼笑 + 小黑脚，无品牌标无光晕）。
+ * 描边走 currentColor，亮暗主题由 CSS 换色；眼睛/嘴写死深色不跟主题。
+ * @param {number} size 渲染宽度 px（高度按 viewBox 比例 312:364 自动算）
+ * @param {{strokeWidth?:number}} options
+ */
+function mascotSvgHtml(size, options) {
+  options = options || {};
+  const px = Number(size) || 26;
+  const height = Math.round((px * 364) / 312);
+  // 描边按渲染尺寸折算成 viewBox 单位，保证任何尺寸下实际粗细都 ≈2px
+  const stroke = Number(options.strokeWidth) || Math.max(10, Math.round((312 / px) * 2));
+  const bodyPath =
+    "M 112 94 C 138 86 158 81 180 81 C 202 81 199 87 204 92 " +
+    "C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 " +
+    "C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 " +
+    "C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 " +
+    "C 56 132 80 104 112 94 Z";
+  return (
+    '<svg class="mascot-svg" viewBox="24 26 312 364" width="' + px + '" height="' + height +
+    '" focusable="false" aria-hidden="true">' +
+    '<g class="mascot-ears">' +
+    '<path class="mascot-ear is-left" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
+    '" stroke-linecap="round" stroke-linejoin="round" d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92"/>' +
+    '<path class="mascot-ear is-right" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
+    '" stroke-linecap="round" stroke-linejoin="round" d="M 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94"/>' +
+    "</g>" +
+    '<path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
+    '" stroke-linecap="round" stroke-linejoin="round" d="' + bodyPath + '"/>' +
+    '<g fill="#0A1420">' +
+    '<rect x="110" y="346" width="31" height="40" rx="15.5"/>' +
+    '<rect x="219" y="346" width="31" height="40" rx="15.5"/>' +
+    "</g>" +
+    '<g class="mascot-face face-default" fill="#0A1420">' +
+    '<g class="mascot-eyes"><circle cx="150" cy="178" r="19"/><circle cx="210" cy="178" r="19"/></g>' +
+    '<path d="M158 202 Q180 218 202 202" fill="none" stroke="#0A1420" stroke-width="9" stroke-linecap="round"/>' +
+    "</g></svg>"
+  );
+}
+
+function mascotReadJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      return fallback;
+    }
+    const parsed = JSON.parse(raw);
+    return parsed === null || parsed === undefined ? fallback : parsed;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function mascotWriteJson(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch (error) {
+    /* 隐私模式 / 配额满：提示降级为「不记忆」，不影响主流程 */
+  }
+}
+
+/* ---------- 设置：显示 / 大小 / 活跃指数 ---------- */
+
+/** 显示开关：关掉后 FAB 退回钢笔小按钮，手势与主动说话一并停用 */
+function mascotShowEnabled() {
+  try {
+    return localStorage.getItem(MASCOT_LS.show) !== "0";
+  } catch (error) {
+    return true;
+  }
+}
+
+function mascotReadRaw(key, fallback) {
+  // 开关 / 大小 / 活跃指数存的是裸字符串（"1"、"lg"、"2"），不走 JSON
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null || raw === "" ? fallback : raw;
+  } catch (error) {
+    return fallback;
+  }
+}
+
+function mascotActivityLevel() {
+  const raw = Number(mascotReadRaw(MASCOT_LS.activity, 1));
+  if (!isFinite(raw)) {
+    return 1;
+  }
+  return raw >= 0 && raw <= 3 ? Math.round(raw) : 1;
+}
+
+function mascotActivity() {
+  return MASCOT_ACTIVITY[mascotActivityLevel()] || MASCOT_ACTIVITY[1];
+}
+
+/** 主动问候总开关 = 活跃指数 > 0；操作确认气泡永远不受它影响 */
+function mascotTipsEnabled() {
+  return mascotShowEnabled() && mascotActivityLevel() > 0;
+}
+
+function mascotSizePx() {
+  const size = String(mascotReadRaw(MASCOT_LS.size, "md"));
+  return MASCOT_SIZES[size] || MASCOT_SIZES.md;
+}
+
+/** 把三项设置一次性落到 DOM（data 属性驱动 CSS 变量，页面加载即生效） */
+function mascotApplySettings() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  document.body.classList.toggle("mascot-off", !mascotShowEnabled());
+  fab.dataset.mascotActivity = String(mascotActivityLevel());
+  fab.style.setProperty("--mascot-w", mascotSizePx() + "px");
+  const openChat = $("mascot-open-chat");
+  if (openChat) {
+    openChat.disabled = !mascotShowEnabled();
+    openChat.title = mascotShowEnabled() ? "" : "已关闭小幽灵";
+  }
+}
+
+/* ---------- 场景化气泡 ---------- */
+
+function mascotPickLine(sceneKey, pool) {
+  if (!pool || !pool.length) {
+    return "";
+  }
+  let candidates = pool;
+  if (pool.length > 1) {
+    const last = mascotState.lastLine[sceneKey];
+    const filtered = pool.filter(function (line) {
+      return line !== last;
+    });
+    if (filtered.length) {
+      candidates = filtered;
+    }
+  }
+  const picked = candidates[Math.floor(Math.random() * candidates.length)];
+  mascotState.lastLine[sceneKey] = picked;
+  return picked;
+}
+
+function mascotRenderSay(text, options) {
+  options = options || {};
+  const bubble = createBubble(options.kind || "mascot");
+  if (!bubble) {
+    return;
+  }
+  bubbleFinish(bubble, { title: options.title || "账小幽", message: text });
+}
+
+/**
+ * 让账小幽说一句话。
+ * @param {string} sceneKey MASCOT_LINES 的键
+ * @param {{type?:string, delay?:number, gapMs?:number, title?:string, kind?:string}} options
+ * @returns {string|null} 实际说出的文案（被频率控制拦下时返回 null）
+ */
+function mascotSay(sceneKey, options) {
+  options = options || {};
+  const pool = MASCOT_LINES[sceneKey];
+  if (!pool || !pool.length) {
+    return null;
+  }
+  // 主动问候受活跃指数约束；功能反馈与抚摸不受影响
+  if (options.type === "greet" && !mascotTipsEnabled()) {
+    return null;
+  }
+  const now = Date.now();
+  const gap = typeof options.gapMs === "number" ? options.gapMs : MASCOT_SCENE_GAP_MS;
+  if (now - (mascotState.sceneAt[sceneKey] || 0) < gap) {
+    return null;
+  }
+  const text = mascotPickLine(sceneKey, pool);
+  if (!text) {
+    return null;
+  }
+  mascotState.sceneAt[sceneKey] = now;
+  if (options.delay && options.delay > 0) {
+    window.setTimeout(function () {
+      mascotRenderSay(text, options);
+    }, options.delay);
+    return text;
+  }
+  mascotRenderSay(text, options);
+  return text;
+}
+
+/** 切页面时的主动问候：同页按活跃指数冷却 + 全局每小时上限 */
+function mascotOnPageEnter(page) {
+  if (!page || !PAGE_TITLES[page]) {
+    return;
+  }
+  const sceneKey = "page_" + page;
+  if (!MASCOT_LINES[sceneKey]) {
+    return;
+  }
+  if (!mascotTipsEnabled()) {
+    return;
+  }
+  const now = Date.now();
+  const perPage = mascotReadJson(MASCOT_LS.pageGreet, {});
+  const lastAt = Number(perPage[page] || 0);
+  if (lastAt && now - lastAt < mascotActivity().pageGapMs) {
+    return;
+  }
+  const win = mascotReadJson(MASCOT_LS.greetWindow, { start: 0, count: 0 });
+  const windowStart = Number(win.start || 0);
+  let count = Number(win.count || 0);
+  if (!windowStart || now - windowStart > 60 * 60 * 1000) {
+    count = 0;
+  }
+  if (count >= mascotActivity().hourly) {
+    return;
+  }
+  const said = mascotSay(sceneKey, { type: "greet", delay: 420 });
+  if (!said) {
+    return;
+  }
+  perPage[page] = now;
+  mascotWriteJson(MASCOT_LS.pageGreet, perPage);
+  mascotWriteJson(MASCOT_LS.greetWindow, {
+    start: count === 0 ? now : windowStart,
+    count: count + 1,
+  });
+}
+
+/* ---------- 抚摸 ---------- */
+
+function mascotHeartsSprite(kind) {
+  if (kind === "star") {
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2.6l2.6 6.1 6.6.6-5 4.4 1.5 6.5-5.7-3.4-5.7 3.4 1.5-6.5-5-4.4 6.6-.6z"/></svg>';
+  }
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 21s-8.2-4.9-8.2-10.4A4.6 4.6 0 0 1 12 8.1a4.6 4.6 0 0 1 8.2 2.5C20.2 16.1 12 21 12 21z"/></svg>';
+}
+
+function mascotSpawnHearts() {
+  const box = $("fab-hearts");
+  if (!box) {
+    return;
+  }
+  const count = 3 + Math.floor(Math.random() * 3); // 3~5 个
+  for (let i = 0; i < count; i += 1) {
+    const particle = document.createElement("span");
+    particle.className = "fab-heart";
+    particle.innerHTML = mascotHeartsSprite(i % 2 === 0 ? "heart" : "star");
+    const drift = (Math.random() * 46 - 23).toFixed(1);
+    const spin = (Math.random() * 44 - 22).toFixed(0);
+    const delay = i * 70 + Math.random() * 70;
+    particle.style.setProperty("--hz-drift", drift + "px");
+    particle.style.setProperty("--hz-spin", spin + "deg");
+    particle.style.animationDelay = delay + "ms";
+    box.appendChild(particle);
+    window.setTimeout(function () {
+      particle.remove();
+    }, 1300 + delay);
+  }
+}
+
+function mascotPet() {
+  const fab = $("fab");
+  if (!fab || !mascotShowEnabled()) {
+    return;
+  }
+  if (fab.classList.contains("is-petting")) {
+    return;
+  }
+  fab.classList.add("is-petting");
+  window.clearTimeout(mascotState.petTimer);
+  mascotState.petTimer = window.setTimeout(function () {
+    fab.classList.remove("is-petting");
+  }, 640);
+  mascotSpawnHearts();
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(15);
+    }
+  } catch (error) {
+    /* 不支持震动就算了 */
+  }
+  window.setTimeout(function () {
+    mascotSay("pet", { gapMs: 2500, kind: "pet" });
+  }, 170);
+}
+
+/* ---------- 拖拽 / 位置持久化 ---------- */
+
+function mascotIsMobile() {
+  return window.innerWidth <= 768;
+}
+
+function mascotPosKey() {
+  return mascotIsMobile() ? MASCOT_LS.posMobile : MASCOT_LS.posDesktop;
+}
+
+function mascotReadSafeInsets() {
+  const probe = document.createElement("div");
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText =
+    "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+    "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);";
+  document.body.appendChild(probe);
+  const styles = window.getComputedStyle(probe);
+  const insets = {
+    top: parseFloat(styles.paddingTop) || 0,
+    right: parseFloat(styles.paddingRight) || 0,
+    bottom: parseFloat(styles.paddingBottom) || 0,
+    left: parseFloat(styles.paddingLeft) || 0,
+  };
+  probe.remove();
+  return insets;
+}
+
+function mascotClamp(left, top) {
+  const fab = $("fab");
+  const width = (fab && fab.offsetWidth) || 58;
+  const height = (fab && fab.offsetHeight) || 58;
+  const insets = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
+  const minLeft = MASCOT_FAB_PAD + insets.left;
+  const minTop = MASCOT_FAB_PAD + insets.top;
+  const maxLeft = Math.max(minLeft, window.innerWidth - width - MASCOT_FAB_PAD - insets.right);
+  const maxTop = Math.max(minTop, window.innerHeight - height - MASCOT_FAB_PAD - insets.bottom);
+  return {
+    left: Math.min(Math.max(minLeft, left), maxLeft),
+    top: Math.min(Math.max(minTop, top), maxTop),
+  };
+}
+
+/** 用 fixed 的 left/top 接管定位：right/bottom 一律 auto，且 !important 压过移动端的定位规则 */
+function mascotApplyFabPos(left, top) {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  fab.style.setProperty("left", Math.round(left) + "px", "important");
+  fab.style.setProperty("top", Math.round(top) + "px", "important");
+  fab.style.setProperty("right", "auto", "important");
+  fab.style.setProperty("bottom", "auto", "important");
+}
+
+function mascotClearFabPos() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  ["left", "top", "right", "bottom"].forEach(function (prop) {
+    fab.style.removeProperty(prop);
+  });
+}
+
+function mascotSavePos(left, top) {
+  mascotWriteJson(mascotPosKey(), { left: Math.round(left), top: Math.round(top) });
+}
+
+function mascotReadPos() {
+  const saved = mascotReadJson(mascotPosKey(), null);
+  if (!saved || typeof saved !== "object") {
+    return null;
+  }
+  const left = Number(saved.left);
+  const top = Number(saved.top);
+  if (!isFinite(left) || !isFinite(top)) {
+    return null;
+  }
+  return { left: left, top: top };
+}
+
+function mascotRestorePos() {
+  const saved = mascotReadPos();
+  if (!saved) {
+    mascotClearFabPos();
+    return;
+  }
+  const safe = mascotClamp(saved.left, saved.top);
+  mascotApplyFabPos(safe.left, safe.top);
+}
+
+/** 设置里的「重置位置」：两个端的记录都清掉，回到默认右下角 */
+function mascotResetPos() {
+  try {
+    localStorage.removeItem(MASCOT_LS.posDesktop);
+    localStorage.removeItem(MASCOT_LS.posMobile);
+  } catch (error) {
+    /* 清不掉也只是位置不重置 */
+  }
+  mascotClearFabPos();
+  toast("位置已重置", "success", { exclusive: true });
+}
+
+/* ---------- 手势仲裁（单击 / 双击 / 长按 / 拖拽） ---------- */
+
+const mascotGesture = {
+  pointerId: null,
+  startX: 0,
+  startY: 0,
+  startLeft: 0,
+  startTop: 0,
+  dragging: false,
+  longFired: false,
+  longTimer: 0,
+  clickTimer: 0,
+  lastClickAt: 0,
+};
+
+function mascotSuppressClick() {
+  return Date.now() < mascotState.dragSuppressUntil;
+}
+
+function mascotGestureDown(event) {
+  if (event.button !== undefined && event.button !== 0) {
+    return;
+  }
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const rect = fab.getBoundingClientRect();
+  mascotGesture.pointerId = event.pointerId;
+  mascotGesture.startX = event.clientX;
+  mascotGesture.startY = event.clientY;
+  mascotGesture.startLeft = rect.left;
+  mascotGesture.startTop = rect.top;
+  mascotGesture.dragging = false;
+  mascotGesture.longFired = false;
+  // 新的按下会取消上一次「待执行的单击」，双击才不会被误判成两次展开
+  window.clearTimeout(mascotGesture.clickTimer);
+  mascotGesture.clickTimer = 0;
+  if (!mascotShowEnabled()) {
+    return; // 钢笔按钮模式：不要长按 / 拖拽，松手按单击处理
+  }
+  window.clearTimeout(mascotGesture.longTimer);
+  mascotGesture.longTimer = window.setTimeout(function () {
+    mascotGesture.longTimer = 0;
+    if (mascotGesture.dragging || mascotGesture.pointerId === null) {
+      return;
+    }
+    mascotGesture.longFired = true;
+    mascotState.dragSuppressUntil = Date.now() + 500;
+    mascotGesture.lastClickAt = 0;
+    mascotOpenChat();
+  }, MASCOT_LONG_PRESS_MS);
+}
+
+function mascotGestureMove(event) {
+  if (mascotGesture.pointerId === null || event.pointerId !== mascotGesture.pointerId) {
+    return;
+  }
+  if (!mascotShowEnabled()) {
+    return; // 钢笔按钮模式不支持拖拽
+  }
+  const dx = event.clientX - mascotGesture.startX;
+  const dy = event.clientY - mascotGesture.startY;
+  if (!mascotGesture.dragging) {
+    if (Math.abs(dx) < MASCOT_DRAG_THRESHOLD && Math.abs(dy) < MASCOT_DRAG_THRESHOLD) {
+      return;
+    }
+    mascotGesture.dragging = true;
+    window.clearTimeout(mascotGesture.longTimer);
+    mascotGesture.longTimer = 0;
+    const fab = $("fab");
+    if (fab) {
+      // 拖拽前先把 right/bottom 的定位换成 left/top，位置才不会跳
+      mascotApplyFabPos(mascotGesture.startLeft, mascotGesture.startTop);
+      fab.classList.add("is-dragging");
+    }
+    closeFab(); // 拖拽中菜单自动收起
+  }
+  if (event.cancelable) {
+    event.preventDefault();
+  }
+  const safe = mascotClamp(mascotGesture.startLeft + dx, mascotGesture.startTop + dy);
+  mascotApplyFabPos(safe.left, safe.top);
+}
+
+function mascotGestureUp(event) {
+  if (mascotGesture.pointerId === null || event.pointerId !== mascotGesture.pointerId) {
+    return;
+  }
+  window.clearTimeout(mascotGesture.longTimer);
+  mascotGesture.longTimer = 0;
+  const wasDragging = mascotGesture.dragging;
+  const wasLong = mascotGesture.longFired;
+  mascotGesture.pointerId = null;
+  mascotGesture.dragging = false;
+  mascotGesture.longFired = false;
+
+  if (wasDragging) {
+    const fab = $("fab");
+    if (fab) {
+      fab.classList.remove("is-dragging");
+      const rect = fab.getBoundingClientRect();
+      const safe = mascotClamp(rect.left, rect.top);
+      mascotApplyFabPos(safe.left, safe.top);
+      mascotSavePos(safe.left, safe.top);
+    }
+    // 拖完不能当成点击：连浏览器随后补发的 click 也一起吞掉
+    mascotState.dragSuppressUntil = Date.now() + 420;
+    return;
+  }
+  if (wasLong) {
+    return; // 聊天面板已经开了，松手不再触发展开
+  }
+
+  // 钢笔按钮模式：立刻当普通单击，不引入双击延迟
+  if (!mascotShowEnabled()) {
+    mascotGesture.lastClickAt = 0;
+    toggleFab();
+    return;
+  }
+
+  const now = Date.now();
+  if (mascotGesture.lastClickAt && now - mascotGesture.lastClickAt < MASCOT_DBLCLICK_MS) {
+    window.clearTimeout(mascotGesture.clickTimer);
+    mascotGesture.clickTimer = 0;
+    mascotGesture.lastClickAt = 0;
+    mascotState.dragSuppressUntil = now + 400;
+    mascotPet();
+    return;
+  }
+  mascotGesture.lastClickAt = now;
+  // 单击延迟 300ms 执行，把窗口留给双击
+  mascotGesture.clickTimer = window.setTimeout(function () {
+    mascotGesture.clickTimer = 0;
+    if (mascotSuppressClick()) {
+      return;
+    }
+    toggleFab();
+  }, MASCOT_DBLCLICK_MS);
+}
+
+/* 拖到屏幕左 / 上边缘时，扇形菜单照常往左上展开会被裁掉——
+   这里按剩余空间把四个入口的位移镜像到右下，CSS 里的基准值保持不变 */
+const MASCOT_FAN_OFFSETS = {
+  wide: { record: [-118, 0], ai: [-59, -102], shot: [0, -118], help: [-102, -59] },
+  mid: { record: [-104, 0], ai: [-52, -90], shot: [0, -104], help: [-90, -52] },
+  narrow: { record: [-92, 0], ai: [-46, -80], shot: [0, -92], help: [-80, -46] },
+};
+
+function mascotLayoutFabMenu() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const isOpenNow = fab.classList.contains("is-open");
+  const actions = fab.querySelectorAll(".fab-action[data-fab-action]");
+  if (!isOpenNow) {
+    actions.forEach(function (action) {
+      if (action.style.transform) {
+        action.style.transform = "";
+      }
+    });
+    return;
+  }
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const bp = vw <= 575.98 ? "narrow" : vw <= 1023.98 ? "mid" : "wide";
+  const fan = MASCOT_FAN_OFFSETS[bp];
+  const reach = bp === "wide" ? 118 : bp === "mid" ? 104 : 92;
+  const rect = fab.getBoundingClientRect();
+  // 入口自身 46px：左/上方向要能完整放下「位移 + 入口宽度」
+  const flipX = rect.left - reach < 8;
+  const flipY = rect.top - reach - 46 < 8;
+  actions.forEach(function (action) {
+    const offset = fan[action.getAttribute("data-fab-action")];
+    if (!offset) {
+      return;
+    }
+    const dx = flipX ? -offset[0] : offset[0];
+    const dy = flipY ? -offset[1] : offset[1];
+    action.style.transform = "translate(" + dx + "px, " + dy + "px) scale(1)";
+  });
+}
+
+function mascotInitGesture() {
+  const fab = $("fab");
+  const ball = $("fab-ball");
+  if (!fab || !ball || ball.dataset.mascotGesture === "1") {
+    return;
+  }
+  ball.dataset.mascotGesture = "1";
+  ball.style.touchAction = "none"; // 手机双击不再触发缩放，拖拽也不带着页面滚
+  ball.addEventListener("pointerdown", mascotGestureDown);
+  window.addEventListener("pointermove", mascotGestureMove);
+  window.addEventListener("pointerup", mascotGestureUp);
+  window.addEventListener("pointercancel", mascotGestureUp);
+  // 交给本模块仲裁后，旧的 click → toggleFab 通道要关掉（见 bindEvents 里的守卫）
+  window.__zhzMascotGesture = true;
+
+  // 展开瞬间按剩余空间重排扇形入口（小幽灵被拖到屏幕左/上边缘时镜像到右/下）
+  if (typeof MutationObserver === "function") {
+    new MutationObserver(function () {
+      mascotLayoutFabMenu();
+    }).observe(fab, { attributes: true, attributeFilter: ["class"] });
+  }
+
+  window.addEventListener(
+    "resize",
+    function () {
+      window.clearTimeout(mascotState.resizeTimer);
+      mascotState.resizeTimer = window.setTimeout(function () {
+        mascotState.safeInsets = mascotReadSafeInsets();
+        mascotLayoutFabMenu();
+        const current = $("fab");
+        if (current && (current.style.left || current.style.top)) {
+          const rect = current.getBoundingClientRect();
+          const safe = mascotClamp(rect.left, rect.top);
+          mascotApplyFabPos(safe.left, safe.top);
+          mascotSavePos(safe.left, safe.top);
+        }
+        if (!mascotIsChatOpen()) {
+          return;
+        }
+        mascotPlaceChat();
+      }, 160);
+    },
+    { passive: true }
+  );
+}
+
+/* ---------- 聊天面板 ---------- */
+
+function mascotIsChatOpen() {
+  const panel = $("mascot-chat");
+  return Boolean(panel && !panel.hidden);
+}
+
+/** 面板贴着悬浮球弹出：上方空间够就向上，否则向下，宽度与高度都做视口钳位 */
+function mascotPlaceChat() {
+  const panel = $("mascot-chat");
+  const fab = $("fab");
+  if (!panel || !fab || panel.hidden) {
+    return;
+  }
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(mascotIsMobile() ? vw - 32 : 320, vw - 24);
+  const rect = fab.getBoundingClientRect();
+  const gap = 14;
+  const spaceAbove = rect.top - gap - 8;
+  const spaceBelow = vh - rect.bottom - gap - 8;
+  const preferAbove = spaceAbove >= 320 || spaceAbove >= spaceBelow;
+  const maxHeight = Math.max(220, Math.min(460, preferAbove ? spaceAbove : spaceBelow));
+  let left = rect.left + rect.width / 2 - width / 2;
+  left = Math.min(Math.max(8, left), Math.max(8, vw - width - 8));
+
+  panel.style.width = Math.round(width) + "px";
+  panel.style.left = Math.round(left) + "px";
+  panel.style.right = "auto";
+  panel.style.maxHeight = Math.round(maxHeight) + "px";
+  panel.style.transformOrigin = preferAbove ? "bottom center" : "top center";
+  if (preferAbove) {
+    panel.style.top = "auto";
+    panel.style.bottom = Math.round(vh - rect.top + gap) + "px";
+  } else {
+    panel.style.bottom = "auto";
+    panel.style.top = Math.round(rect.bottom + gap) + "px";
+  }
+}
+
+function mascotScrollChat() {
+  const body = $("mascot-chat-body");
+  if (body) {
+    body.scrollTop = body.scrollHeight;
+  }
+}
+
+function mascotAppendMessage(role, text) {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return null;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const row = document.createElement("div");
+  row.className = "mascot-msg " + (role === "user" ? "is-user" : "is-bot");
+  if (role === "user") {
+    row.innerHTML = '<div class="mascot-msg-bubble">' + escapeHtml(text) + "</div>";
+  } else {
+    row.innerHTML =
+      '<span class="mascot-msg-avatar" aria-hidden="true">' +
+      mascotSvgHtml(20) +
+      "</span>" +
+      '<div class="mascot-msg-bubble">' +
+      escapeHtml(text) +
+      "</div>";
+  }
+  body.appendChild(row);
+  mascotScrollChat();
+  return row;
+}
+
+function mascotAppendTyping() {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return null;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const row = document.createElement("div");
+  row.className = "mascot-msg is-bot is-typing";
+  row.innerHTML =
+    '<span class="mascot-msg-avatar" aria-hidden="true">' +
+    mascotSvgHtml(20) +
+    "</span>" +
+    '<div class="mascot-msg-bubble mascot-typing"><i></i><i></i><i></i></div>';
+  body.appendChild(row);
+  mascotScrollChat();
+  return row;
+}
+
+function mascotSetChatBusy(busy) {
+  mascotState.chatBusy = Boolean(busy);
+  const send = $("mascot-chat-send");
+  if (send) {
+    send.disabled = Boolean(busy);
+    send.textContent = busy ? "…" : "发送";
+  }
+}
+
+function mascotOpenChat() {
+  const panel = $("mascot-chat");
+  if (!panel || !mascotShowEnabled()) {
+    return;
+  }
+  closeFab();
+  // 顺序很重要：先取消 hidden 才能量到真实尺寸，再做定位，最后加 is-open 播入场动画
+  panel.hidden = false;
+  mascotPlaceChat();
+  panel.classList.remove("is-open");
+  void panel.offsetWidth;
+  panel.classList.add("is-open");
+  mascotState.chatOpenedAt = Date.now();
+  const fab = $("fab");
+  if (fab) {
+    fab.classList.add("is-talking");
+  }
+  const input = $("mascot-chat-input");
+  if (input) {
+    window.setTimeout(function () {
+      try {
+        input.focus({ preventScroll: true });
+      } catch (error) {
+        input.focus();
+      }
+    }, 60);
+  }
+  mascotScrollChat();
+}
+
+function mascotCloseChat() {
+  const panel = $("mascot-chat");
+  const fab = $("fab");
+  if (fab) {
+    fab.classList.remove("is-talking");
+  }
+  if (!panel || panel.hidden) {
+    return;
+  }
+  panel.classList.remove("is-open");
+  window.setTimeout(function () {
+    panel.hidden = true;
+  }, 200);
+}
+
+async function mascotSendChat() {
+  const input = $("mascot-chat-input");
+  if (!input || mascotState.chatBusy) {
+    return;
+  }
+  const text = String(input.value || "").trim();
+  if (!text) {
+    input.focus();
+    toast(MASCOT_CHAT_EMPTY_HINT, "info", { exclusive: true });
+    return;
+  }
+  const history = mascotState.chatHistory.slice(-8);
+  mascotAppendMessage("user", text);
+  mascotState.chatHistory.push({ role: "user", content: text });
+  input.value = "";
+  input.style.height = "auto";
+  mascotSetChatBusy(true);
+  const typing = mascotAppendTyping();
+  let replyText = "";
+  try {
+    const data = await api(
+      "/api/mascot/chat",
+      jsonOptions("POST", { message: text, history: history }),
+      25000
+    );
+    replyText = (data && typeof data.reply === "string" ? data.reply : "").trim();
+    if (!replyText) {
+      replyText = MASCOT_CHAT_FALLBACK;
+    }
+  } catch (error) {
+    // 503 = 后端没配模型密钥；没有 status 的通常是网络/超时——这两种都别把技术细节甩给用户
+    const status = error && error.status;
+    if (status === 401) {
+      replyText = "好像登录过期了，刷新一下页面我再来陪你聊。";
+    } else if (!status || status === 503) {
+      replyText = MASCOT_CHAT_FALLBACK;
+    } else {
+      replyText = (error && error.message) || MASCOT_CHAT_FALLBACK;
+    }
+  } finally {
+    if (typing && typing.parentNode) {
+      typing.remove();
+    }
+    mascotSetChatBusy(false);
+  }
+  mascotAppendMessage("assistant", replyText);
+  mascotState.chatHistory.push({ role: "assistant", content: replyText });
+  if (mascotState.chatHistory.length > 16) {
+    mascotState.chatHistory = mascotState.chatHistory.slice(-16);
+  }
+}
+
+function mascotInitChat() {
+  const panel = $("mascot-chat");
+  if (!panel) {
+    return;
+  }
+  const closeBtn = $("mascot-chat-close");
+  if (closeBtn) {
+    closeBtn.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      mascotCloseChat();
+    });
+  }
+  const form = $("mascot-chat-form");
+  if (form) {
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      mascotSendChat();
+    });
+    form.addEventListener("pointerdown", function (event) {
+      event.stopPropagation();
+    });
+  }
+  const input = $("mascot-chat-input");
+  if (input) {
+    input.addEventListener("input", function () {
+      input.style.height = "auto";
+      const next = Math.min(92, Math.max(20, input.scrollHeight));
+      input.style.height = next + "px";
+    });
+    input.addEventListener("keydown", function (event) {
+      if (event.isComposing) {
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        mascotSendChat();
+      }
+    });
+  }
+  const entry = $("fab-chat-entry");
+  if (entry) {
+    entry.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      mascotOpenChat();
+    });
+  }
+  // 点面板外面收起来（打开那一刻的点击不算）
+  document.addEventListener("click", function (event) {
+    if (!mascotIsChatOpen()) {
+      return;
+    }
+    if (Date.now() - mascotState.chatOpenedAt < 320) {
+      return;
+    }
+    if (panel.contains(event.target)) {
+      return;
+    }
+    const fab = $("fab");
+    if (fab && fab.contains(event.target)) {
+      return;
+    }
+    mascotCloseChat();
+  });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && mascotIsChatOpen()) {
+      mascotCloseChat();
+    }
+  });
+}
+
+/* ---------- 设置绑定 ---------- */
+
+function mascotBindSettings() {
+  const showToggle = $("mascot-show");
+  if (showToggle) {
+    showToggle.checked = mascotShowEnabled();
+    showToggle.addEventListener("change", function () {
+      try {
+        localStorage.setItem(MASCOT_LS.show, showToggle.checked ? "1" : "0");
+      } catch (error) {
+        /* 存不下就只影响本次会话 */
+      }
+      mascotApplySettings();
+      toast(showToggle.checked ? "小幽回来了" : "先让钢笔顶会儿班，小幽休息了", "success", { exclusive: true });
+    });
+  }
+
+  const sizeBox = document.querySelector(".mascot-size-choice");
+  const syncSizeUi = function () {
+    if (!sizeBox) {
+      return;
+    }
+    const current = mascotReadJson(MASCOT_LS.size, "md");
+    sizeBox.querySelectorAll("[data-mascot-size]").forEach(function (pill) {
+      const on = pill.getAttribute("data-mascot-size") === current;
+      pill.classList.toggle("is-active", on);
+      pill.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  };
+  if (sizeBox) {
+    syncSizeUi();
+    sizeBox.addEventListener("click", function (event) {
+      const pill = event.target.closest("[data-mascot-size]");
+      if (!pill) {
+        return;
+      }
+      try {
+        localStorage.setItem(MASCOT_LS.size, pill.getAttribute("data-mascot-size"));
+      } catch (error) {
+        /* 只影响本次会话 */
+      }
+      mascotApplySettings();
+      syncSizeUi();
+    });
+  }
+
+  const activityInput = $("mascot-activity");
+  const activityText = $("mascot-activity-text");
+  const syncActivityUi = function () {
+    const level = mascotActivityLevel();
+    if (activityInput) {
+      activityInput.value = String(level);
+    }
+    if (activityText) {
+      activityText.textContent = (MASCOT_ACTIVITY[level] || MASCOT_ACTIVITY[1]).text;
+    }
+  };
+  if (activityInput) {
+    syncActivityUi();
+    activityInput.addEventListener("input", function () {
+      try {
+        localStorage.setItem(MASCOT_LS.activity, String(Math.round(Number(activityInput.value) || 0)));
+      } catch (error) {
+        /* 只影响本次会话 */
+      }
+      mascotApplySettings();
+      syncActivityUi();
+    });
+  }
+
+  const resetBtn = $("mascot-reset-pos");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      mascotResetPos();
+    });
+  }
+  const openChatBtn = $("mascot-open-chat");
+  if (openChatBtn) {
+    openChatBtn.addEventListener("click", function () {
+      if (!mascotShowEnabled()) {
+        toast("已关闭小幽灵，先在「显示小幽灵」里打开再聊", "info", { exclusive: true });
+        return;
+      }
+      mascotOpenChat();
+    });
+  }
+}
+
+/** 导入完成是 auth-v012.js 的活儿，这里只盯 #import-status 的文案，不改别人的代码 */
+function mascotWatchImport() {
+  const status = $("import-status");
+  if (!status || typeof MutationObserver !== "function") {
+    return;
+  }
+  const observer = new MutationObserver(function () {
+    const text = status.textContent || "";
+    if (text.indexOf("导入完成") !== -1) {
+      mascotSay("io_ok");
+    }
+  });
+  observer.observe(status, { childList: true, characterData: true, subtree: true });
+}
+
+function initMascot() {
+  mascotState.safeInsets = mascotReadSafeInsets();
+  mascotApplySettings();
+  mascotRestorePos();
+  mascotInitGesture();
+  mascotInitChat();
+  mascotBindSettings();
+  mascotWatchImport();
+  const chatAvatar = document.querySelector(".mascot-chat-avatar");
+  if (chatAvatar && !chatAvatar.firstElementChild) {
+    chatAvatar.innerHTML = mascotSvgHtml(24);
+  }
+  window.__zhzMascot = {
+    say: mascotSay,
+    sayOnPage: mascotOnPageEnter,
+    pet: mascotPet,
+    openChat: mascotOpenChat,
+    closeChat: mascotCloseChat,
+    resetPos: mascotResetPos,
+    enabled: mascotTipsEnabled,
+    showEnabled: mascotShowEnabled,
+    activity: mascotActivityLevel,
+    size: mascotSizePx,
+    state: function () {
+      return {
+        show: mascotShowEnabled(),
+        size: mascotSizePx(),
+        activity: mascotActivityLevel(),
+        enabled: mascotTipsEnabled(),
+        position: mascotReadPos(),
+        chatOpen: mascotIsChatOpen(),
+        activeBubbles: activeBubbles.size,
+      };
+    },
+  };
+}

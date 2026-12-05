@@ -2318,6 +2318,37 @@
             <span class="settings-label">首页卡片显示</span>
             <div class="card-visibility" id="card-visibility"></div>
           </div>
+          <!-- v0.16：账小幽设置分组——显示开关 / 大小三档 / 活跃指数四档 / 位置与聊天入口。
+               关掉「显示」会退回 F1 之前的钢笔小按钮（功能完全不变），而不是把入口藏掉。 -->
+          <div class="settings-group">
+            <span class="settings-label">账小幽</span>
+            <label class="mascot-switch" for="mascot-show">
+              <input type="checkbox" id="mascot-show" checked>
+              <span class="mascot-switch-track"><span class="mascot-switch-dot"></span></span>
+              <span class="mascot-switch-text">显示小幽灵（关闭后右下角恢复原来的小按钮）</span>
+            </label>
+            <div class="mascot-row">
+              <span class="mascot-row-label">大小</span>
+              <div class="mascot-size-choice" role="radiogroup" aria-label="小幽灵大小">
+                <button type="button" class="mascot-size-pill" data-mascot-size="sm" role="radio" aria-checked="false">小</button>
+                <button type="button" class="mascot-size-pill is-active" data-mascot-size="md" role="radio" aria-checked="true">中</button>
+                <button type="button" class="mascot-size-pill" data-mascot-size="lg" role="radio" aria-checked="false">大</button>
+              </div>
+            </div>
+            <div class="mascot-row">
+              <span class="mascot-row-label">活跃指数</span>
+              <input type="range" id="mascot-activity" min="0" max="3" step="1" value="1" list="mascot-activity-ticks" aria-label="活跃指数，共四档">
+              <datalist id="mascot-activity-ticks">
+                <option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option>
+              </datalist>
+              <span class="mascot-activity-text" id="mascot-activity-text">正常</span>
+            </div>
+            <div class="mascot-actions">
+              <button class="btn btn-sm btn-outline-secondary" type="button" id="mascot-reset-pos">重置位置</button>
+              <button class="btn btn-sm btn-outline-primary" type="button" id="mascot-open-chat">和小幽聊聊</button>
+            </div>
+            <p class="settings-hint">活跃指数越高，小幽灵眨眼、摆耳、主动说话的频率越高；调到「安静」就只剩极轻的漂浮，但记账反馈仍会保留。</p>
+          </div>
           <div class="settings-group icon-picker">
             <span class="settings-label">分类 / 账户图标</span>
             <div class="icon-picker-row">
@@ -3200,12 +3231,102 @@
   </div>
   <button class="fab-ball" type="button" id="fab-ball"
           aria-expanded="false" aria-controls="fab-actions" aria-label="快捷记账">
+    <!-- v0.16：去掉圆形底，小幽灵直接浮在页面上——身体恢复深墨蓝细描边（描边色走
+         currentColor，暗色主题换浅灰蓝，眼睛/嘴固定深色不受主题影响），再加 drop-shadow
+         浮起感。耳朵独立成组（画在身体后面）才能做待机微摆；关闭小幽灵时退回原来的钢笔图标。 -->
+    <span class="fab-mascot-wrap">
+      <svg class="fab-pen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M16.8 3.6a2.4 2.4 0 0 1 3.4 3.4L8.9 18.3 3 20l1.7-5.9z"></path>
+        <path d="m14.3 6.1 3.4 3.4"></path>
+      </svg>
+      <svg class="fab-mascot" viewBox="24 26 312 364" aria-hidden="true" focusable="false">
+        <g class="mascot-ears">
+          <path class="mascot-ear is-left" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92"/>
+          <path class="mascot-ear is-right" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
+                stroke-linecap="round" stroke-linejoin="round"
+                d="M 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94"/>
+        </g>
+        <path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="16"
+              stroke-linecap="round" stroke-linejoin="round"
+              d="M 112 94 C 138 86 158 81 180 81 C 202 81 199 87 204 92
+                 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348
+                 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374
+                 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170
+                 C 56 132 80 104 112 94 Z"/>
+        <g fill="#0A1420">
+          <rect x="110" y="346" width="31" height="40" rx="15.5"/>
+          <rect x="219" y="346" width="31" height="40" rx="15.5"/>
+        </g>
+        <!-- v0.16：四套表情，靠 #fab 上的状态类切换（.is-dragging / .is-petting / .is-talking），
+             默认态之外的 g 平时 display:none。坐标沿用同一 viewBox，42px 下也认得出。 -->
+        <g class="mascot-face face-default" fill="#0A1420">
+          <g class="mascot-eyes">
+            <circle cx="150" cy="178" r="19"/>
+            <circle cx="210" cy="178" r="19"/>
+          </g>
+          <path d="M158 202 Q180 218 202 202" fill="none" stroke="#0A1420" stroke-width="9"
+                stroke-linecap="round" opacity="0.88"/>
+        </g>
+        <!-- 拖拽：>_<（两条粗斜线 + 短直线嘴） -->
+        <g class="mascot-face face-drag" fill="none" stroke="#0A1420" stroke-linecap="round"
+           stroke-linejoin="round">
+          <path d="M120 154 L158 178 L120 202" stroke-width="22"/>
+          <path d="M240 154 L202 178 L240 202" stroke-width="22"/>
+          <path d="M166 226 H194" stroke-width="18"/>
+        </g>
+        <!-- 抚摸：^ ^ 眯眼 + 张口小弧 -->
+        <g class="mascot-face face-pet">
+          <g fill="none" stroke="#0A1420" stroke-width="20" stroke-linecap="round">
+            <path d="M118 190 Q145 158 172 190"/>
+            <path d="M188 190 Q215 158 242 190"/>
+          </g>
+          <path d="M162 212 Q180 236 198 212 Z" fill="#0A1420"/>
+        </g>
+        <!-- 说话：圆点眼 + 小圆嘴 -->
+        <g class="mascot-face face-talk">
+          <circle cx="150" cy="178" r="19" fill="#0A1420"/>
+          <circle cx="210" cy="178" r="19" fill="#0A1420"/>
+          <circle cx="180" cy="216" r="15" fill="none" stroke="#0A1420" stroke-width="9"/>
+        </g>
+      </svg>
+    </span>
+  </button>
+  <!-- v0.16：抚摸时冒出来的爱心 / 星星，绝对定位在悬浮球外层，动画向上飘散后自动移除 -->
+  <div class="fab-hearts" id="fab-hearts" aria-hidden="true"></div>
+  <!-- v0.16：更易发现的聊天入口，展开菜单时出现在小幽灵正上方 -->
+  <button class="fab-chat-entry" type="button" id="fab-chat-entry" aria-label="和小幽聊聊">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M16.8 3.6a2.4 2.4 0 0 1 3.4 3.4L8.9 18.3 3 20l1.7-5.9z"></path>
-      <path d="m14.3 6.1 3.4 3.4"></path>
+      <path d="M20.5 12c0 3.6-3.8 6.5-8.5 6.5-.9 0-1.8-.1-2.6-.3L5 20l1.1-3.2C4.4 15.5 3.5 13.9 3.5 12 3.5 8.4 7.3 5.5 12 5.5s8.5 2.9 8.5 6.5Z"></path>
+      <path d="M9 11.6h.01M12 11.6h.01M15 11.6h.01"></path>
     </svg>
+    <span>和小幽聊聊</span>
   </button>
+</div>
+
+<!-- v0.16：账小幽聊天面板。位置由 script.js 按悬浮球实时位置计算，不持久化聊天记录 -->
+<div class="mascot-chat" id="mascot-chat" role="dialog" aria-modal="false"
+     aria-label="和账小幽聊天" hidden>
+  <div class="mascot-chat-head">
+    <!-- 头像由 script.js 的 mascotSvgHtml(32) 注入，和 FAB / 气泡共用同一套图形 -->
+    <span class="mascot-chat-avatar" aria-hidden="true"></span>
+    <div class="mascot-chat-meta">
+      <strong>账小幽</strong>
+      <span>记账的事都可以问我</span>
+    </div>
+    <button class="mascot-chat-close" type="button" id="mascot-chat-close" aria-label="关闭聊天">×</button>
+  </div>
+  <div class="mascot-chat-body" id="mascot-chat-body" role="log" aria-live="polite">
+    <p class="mascot-chat-empty" id="mascot-chat-empty">我是小幽，记账的事都可以问我</p>
+  </div>
+  <form class="mascot-chat-foot" id="mascot-chat-form">
+    <textarea class="mascot-chat-input" id="mascot-chat-input" rows="1" maxlength="300"
+              placeholder="说说你想记的账…" aria-label="给小幽发消息"></textarea>
+    <button class="mascot-chat-send" type="submit" id="mascot-chat-send">发送</button>
+  </form>
 </div>
 
 <!-- 账单行右键菜单：位置由 script.js 计算并在视口内钳位 -->
