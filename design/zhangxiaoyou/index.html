@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="dsh-design" content="web">
+  <title>账小幽 · 智汇账品牌吉祥物</title>
+  <link rel="icon" href="mascot-16.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+    ::selection { background: var(--mint); color: var(--ink-2); }
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; }
+    button { font: inherit; }
+    .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 40px; }
+    .mono { font-family: var(--font-mono); }
+
+    /* ---------- top bar ---------- */
+    .topbar {
+      position: absolute; inset: 0 0 auto; z-index: 20;
+      color: #fff; padding: 24px 0;
+    }
+    .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { width: 32px; height: 32px; }
+    .brand-word { display: flex; flex-direction: column; line-height: 1.1; }
+    .brand-word strong { font-size: 14px; font-weight: 600; letter-spacing: 0.08em; }
+    .brand-word span { margin-top: 4px; font: 12px/1 var(--font-mono); letter-spacing: 0.22em; color: rgba(218, 238, 246, 0.72); }
+    .top-nav { display: flex; align-items: center; gap: 26px; font-size: 12px; color: rgba(224, 239, 245, 0.7); }
+    .top-nav a { padding: 8px 0; transition: color .2s ease; }
+    .top-nav a:hover { color: var(--mint-light); }
+    .top-meta { display: flex; align-items: center; gap: 18px; font: 12px/1 var(--font-mono); letter-spacing: 0.16em; color: rgba(218, 238, 246, 0.68); }
+    .top-meta .slash { width: 1px; height: 18px; background: rgba(255,255,255,.16); }
+
+    /* ---------- hero ---------- */
+    .hero {
+      position: relative; overflow: hidden;
+      min-height: 760px; padding: 132px 0 36px;
+      color: #fff;
+      background:
+        radial-gradient(900px 600px at 78% 30%, rgba(53, 240, 176, 0.12), transparent 62%),
+        linear-gradient(122deg, #061826 0%, #08223B 46%, #0B3A6B 100%);
+    }
+    .hero::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(255,255,255,0.045) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,0.045) 1px, transparent 1px);
+      background-size: 72px 72px;
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,.9), transparent 82%);
+    }
+    .hero::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(53,240,176,.5), transparent);
+    }
+    .hero-grid {
+      position: relative; z-index: 2;
+      display: grid; grid-template-columns: 1.04fr 0.96fr; gap: 30px; align-items: center;
+    }
+    .hero-copy { max-width: 560px; }
+    .eyebrow {
+      display: flex; align-items: center; gap: 10px; margin: 0;
+      font: 12px/1 var(--font-mono); letter-spacing: 0.22em; color: var(--mint-light);
+    }
+    .eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 12px rgba(0,224,138,.9); }
+    .title-wrap { position: relative; display: inline-block; margin-top: 18px; }
+    h1 {
+      margin: 0; font-family: var(--font-display); font-weight: 700;
+      font-size: 108px; line-height: 0.94; letter-spacing: -0.045em;
+      text-shadow: 0 22px 50px rgba(0, 0, 0, 0.24);
+    }
+    .issue {
+      position: absolute; right: -46px; top: 2px;
+      font: 12px/1 var(--font-mono); letter-spacing: 0.12em; color: rgba(218,238,246,.72);
+      writing-mode: vertical-rl;
+    }
+    .roman { margin: 14px 0 0; font: 12px/1 var(--font-mono); letter-spacing: 0.34em; color: rgba(199, 227, 237, 0.72); }
+    .lede { margin: 30px 0 0; font-size: 24px; line-height: 1.66; font-weight: 400; letter-spacing: 0.01em; color: #EAF4F8; }
+    .intro { margin: 16px 0 0; max-width: 430px; font-size: 14px; line-height: 1.95; color: #A9C1CE; }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 26px; }
+    .tags span {
+      padding: 7px 11px; border: 1px solid rgba(0,224,138,0.26); border-radius: 999px;
+      font: 12px/1 var(--font-mono); letter-spacing: 0.08em; color: #8EF7CD; background: rgba(0,224,138,.045);
+    }
+    .mark-toggle {
+      display: inline-flex; gap: 4px; margin-top: 22px; padding: 4px;
+      border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: rgba(255,255,255,.04);
+    }
+    .mark-btn {
+      display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px;
+      border: 0; border-radius: 999px; background: transparent; color: rgba(224,239,245,.62);
+      font: 12px/1 var(--font-sans); cursor: pointer; transition: background .2s ease, color .2s ease;
+    }
+    .mark-btn i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255,255,255,.3); }
+    .mark-btn:hover { color: #EAF4F8; }
+    .mark-btn:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+    .mark-btn.is-active { background: rgba(0,224,138,.14); color: #8EF7CD; }
+    .mark-btn.is-active i { background: var(--mint); box-shadow: 0 0 8px rgba(0,224,138,.8); }
+    .mark-caption {
+      position: absolute; top: 18px; right: 6px; z-index: 3;
+      font: 12px/1 var(--font-mono); letter-spacing: .14em; color: rgba(142,247,205,.72);
+    }
+    .hero-art { position: relative; height: 560px; display: flex; align-items: center; justify-content: center; }
+    .hero-art::before {
+      content: "01"; position: absolute; left: 6px; top: 4px;
+      font-family: var(--font-display); font-size: 268px; line-height: 1; color: transparent;
+      -webkit-text-stroke: 1px rgba(214, 239, 246, 0.09);
+      letter-spacing: -0.08em;
+    }
+    .hero-orbit {
+      position: absolute; width: 460px; height: 460px; border-radius: 50%;
+      border: 1px solid rgba(180, 220, 232, 0.14);
+      background: radial-gradient(circle at 50% 62%, rgba(53,240,176,.16), rgba(53,240,176,.03) 46%, transparent 68%);
+      box-shadow: inset 0 0 80px rgba(53,240,176,.05);
+    }
+    .hero-orbit::before, .hero-orbit::after {
+      content: ""; position: absolute; border-radius: 50%; border: 1px dashed rgba(180,220,232,.1);
+    }
+    .hero-orbit::before { inset: 34px; }
+    .hero-orbit::after { inset: -24px; border-style: solid; opacity: .5; }
+    .hero-ghost {
+      position: relative; z-index: 2; width: 348px; height: auto;
+      filter: drop-shadow(0 34px 34px rgba(0, 0, 0, 0.34));
+      animation: bob 2.4s ease-in-out infinite;
+    }
+    .art-meta {
+      position: absolute; right: 8px; bottom: 18px; z-index: 3;
+      display: flex; gap: 22px;
+    }
+    .art-meta div { display: flex; flex-direction: column; gap: 5px; }
+    .art-meta span { font: 12px/1 var(--font-mono); letter-spacing: .18em; color: rgba(218,238,246,.65); }
+    .art-meta strong { font: 12px/1 var(--font-mono); font-weight: 500; color: rgba(232,247,250,.82); }
+    .art-note {
+      position: absolute; left: 4px; bottom: 18px; z-index: 3;
+      font: 12px/1.5 var(--font-mono); letter-spacing: .1em; color: rgba(232,247,250,.72);
+    }
+    .art-note span { display: block; margin-top: 4px; font-size: 12px; letter-spacing: .2em; color: rgba(218,238,246,.62); }
+    .hero-foot {
+      position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+      margin-top: 26px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,.1);
+      font: 12px/1 var(--font-mono); letter-spacing: .22em; color: rgba(218,238,246,.58);
+    }
+    .hero-foot .line { flex: 1; height: 1px; margin: 0 18px; background: rgba(255,255,255,.08); }
+
+    @keyframes bob {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-4px); }
+    }
+
+    /* ---------- metrics ---------- */
+    .metrics { background: var(--surface); border-bottom: 1px solid var(--line); }
+    .metrics-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+    .metric { padding: 30px 26px 32px; border-left: 1px solid var(--line); }
+    .metric:first-child { border-left: 0; padding-left: 0; }
+    .metric:last-child { padding-right: 0; }
+    .metric span { display: block; font: 12px/1 var(--font-mono); letter-spacing: .2em; color: var(--muted); }
+    .metric strong { display: block; margin-top: 12px; font: 32px/1 var(--font-display); font-weight: 700; letter-spacing: -.02em; }
+    .metric strong em { font-style: normal; font-size: 14px; margin-left: 4px; color: var(--teal); }
+    .metric p { margin: 9px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+
+    /* ---------- section base ---------- */
+    .section { padding: 104px 0; }
+    .section-head { display: grid; grid-template-columns: 1fr 0.78fr; gap: 60px; align-items: end; margin-bottom: 52px; }
+    .kicker { margin: 0; font: 12px/1 var(--font-mono); letter-spacing: .2em; color: var(--teal); }
+    h2 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 32px; line-height: 1.16; letter-spacing: -.025em; }
+    .section-note { margin: 0 0 4px; max-width: 400px; font-size: 14px; line-height: 1.95; color: var(--muted); }
+
+    /* ---------- form ---------- */
+    .form-grid { display: grid; grid-template-columns: 1.02fr 0.98fr; gap: 50px; align-items: stretch; }
+    .spec-figure {
+      position: relative; min-height: 612px; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      border: 1px solid var(--line); border-radius: var(--r-xl); background: var(--surface);
+      box-shadow: var(--shadow-card);
+    }
+    .spec-figure::before {
+      content: ""; position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(10,20,32,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(10,20,32,.035) 1px, transparent 1px);
+      background-size: 40px 40px;
+      mask-image: radial-gradient(circle at 50% 46%, #000 30%, transparent 76%);
+    }
+    .spec-figure::after {
+      content: ""; position: absolute; width: 390px; height: 390px; border-radius: 50%;
+      border: 1px dashed rgba(13,110,140,.18);
+      top: 50%; left: 50%; transform: translate(-50%, -47%);
+    }
+    .figure-stage { position: relative; z-index: 2; width: 380px; }
+    .figure-ghost { display: block; width: 100%; filter: drop-shadow(0 30px 26px rgba(10,20,32,.12)); }
+    .fig-label, .fig-scale { position: absolute; z-index: 3; font: 12px/1.5 var(--font-mono); letter-spacing: .16em; color: var(--muted); }
+    .fig-label { top: 22px; left: 24px; }
+    .fig-scale { bottom: 22px; right: 24px; text-align: right; }
+    .marker {
+      position: absolute; z-index: 4; width: 26px; height: 26px; border-radius: 50%;
+      display: grid; place-items: center; background: var(--ink-2); color: var(--mint);
+      font: 12px/1 var(--font-mono); box-shadow: 0 0 0 5px rgba(243,247,248,.92);
+    }
+    .m1 { top: 3%; left: 33%; }
+    .m2 { top: 42%; left: 66%; }
+    .m3 { top: 55%; left: 64%; }
+    .m4 { top: 88%; left: 86%; }
+    .m5 { top: 89%; left: 72%; }
+
+    .spec-table { border-top: 1px solid var(--ink); }
+    .spec-row { display: grid; grid-template-columns: 42px 1fr; gap: 8px; padding: 17px 0 18px; border-bottom: 1px solid var(--line); }
+    .spec-row .num { padding-top: 2px; font: 12px/1 var(--font-mono); letter-spacing: .1em; color: var(--teal); }
+    .spec-row h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 0; font-size: 14px; font-weight: 600; letter-spacing: .01em; }
+    .spec-row h3 em { font: 12px/1 var(--font-mono); font-style: normal; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+    .spec-row p { margin: 7px 0 0; font-size: 14px; line-height: 1.8; color: var(--muted); }
+    .spec-foot { margin: 18px 0 0; font: 12px/1.7 var(--font-mono); letter-spacing: .04em; color: var(--muted); }
+
+    .mark-compare { margin-top: 36px; padding-top: 34px; border-top: 1px solid var(--line); }
+    .mark-compare-head { display: grid; grid-template-columns: 1fr 0.9fr; gap: 40px; align-items: end; margin-bottom: 22px; }
+    .mark-compare-head h3 { margin: 10px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1.2; letter-spacing: -.02em; }
+    .mark-compare-head p { margin: 0; max-width: 430px; font-size: 14px; line-height: 1.85; color: var(--muted); }
+    .mark-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .mark-card {
+      display: grid; grid-template-columns: 0.86fr 1.14fr; overflow: hidden;
+      border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+    }
+    .mark-card.is-main { border-color: rgba(13,110,140,.36); box-shadow: 0 24px 50px -42px rgba(8,32,48,.4); }
+    .mark-card-art {
+      position: relative; display: flex; align-items: center; justify-content: center; padding: 18px;
+      background: linear-gradient(150deg, #F8FBFC, #EDF4F5); border-right: 1px solid var(--line);
+    }
+    .mark-card-art img { width: 170px; }
+    .mark-tag {
+      position: absolute; top: 12px; left: 12px; padding: 5px 9px; border-radius: 999px;
+      background: var(--ink-2); color: var(--mint); font: 12px/1 var(--font-mono);
+    }
+    .mark-card-copy { padding: 24px 24px 26px; }
+    .mark-card-copy > span { font: 12px/1 var(--font-mono); letter-spacing: .12em; color: var(--teal); }
+    .mark-card-copy h4 { margin: 10px 0 0; font-family: var(--font-display); font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+    .mark-card-copy p { margin: 10px 0 0; font-size: 14px; line-height: 1.85; color: var(--muted); }
+
+    /* ---------- palette ---------- */
+    .palette {
+      position: relative; overflow: hidden; padding: 96px 0 100px;
+      background: #071A2B; color: #fff;
+    }
+    .palette::before {
+      content: ""; position: absolute; inset: 0;
+      background-image:
+        linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+      background-size: 64px 64px;
+      mask-image: linear-gradient(to bottom, #000, transparent 90%);
+    }
+    .palette .wrap { position: relative; z-index: 1; }
+    .palette-head { display: grid; grid-template-columns: 1fr 0.78fr; gap: 60px; align-items: end; margin-bottom: 44px; }
+    .palette .kicker { color: var(--mint); }
+    .palette h2 { color: #fff; }
+    .palette .section-note { color: #A9C1CE; }
+    .swatches { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+    .swatch .chip {
+      height: 122px; border-radius: 14px; border: 1px solid rgba(255,255,255,.12);
+      background: var(--c);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+    }
+    .swatch .chip.light { border-color: rgba(10,20,32,.12); }
+    .swatch .meta { margin-top: 13px; display: flex; flex-direction: column; gap: 6px; }
+    .swatch .meta span { font: 12px/1 var(--font-mono); letter-spacing: .14em; color: rgba(218,238,246,.65); }
+    .swatch .meta strong { font: 12px/1 var(--font-mono); font-weight: 500; color: rgba(240,250,252,.88); }
+    .gradient-row { display: grid; grid-template-columns: 1fr 360px; gap: 36px; align-items: center; margin-top: 46px; padding-top: 30px; border-top: 1px solid rgba(255,255,255,.12); }
+    .gradient-bar { height: 74px; border-radius: 14px; background: linear-gradient(90deg, #0B3A6B 0%, #0D6E8C 48%, #00E08A 100%); box-shadow: 0 18px 40px -24px rgba(0,224,138,.5); }
+    .gradient-meta span { display: block; font: 12px/1 var(--font-mono); letter-spacing: .18em; color: rgba(218,238,246,.65); }
+    .gradient-meta strong { display: block; margin-top: 9px; font: 14px/1 var(--font-mono); font-weight: 500; color: #EAF7F3; letter-spacing: .02em; }
+    .gradient-meta em { display: block; margin-top: 10px; font-style: normal; font-size: 12px; line-height: 1.7; color: #8FAAB7; }
+
+    /* ---------- scale ---------- */
+    .size-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .size-card {
+      display: flex; flex-direction: column; min-height: 360px; padding: 22px;
+      border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+      box-shadow: 0 20px 46px -38px rgba(8,32,48,.35);
+    }
+    .size-stage {
+      position: relative; height: 178px; border-radius: 14px; border: 1px solid #E4EDEF;
+      background: linear-gradient(150deg, #F8FBFC, #EDF4F5);
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .tab-mock { width: 238px; border: 1px solid #D7E3E6; border-radius: 11px 11px 8px 8px; background: #fff; box-shadow: 0 14px 26px -20px rgba(8,32,48,.28); overflow: hidden; }
+    .tab-row { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-bottom: 1px solid #EDF2F4; }
+    .tab-row img { width: 16px; height: 16px; }
+    .tab-row b { font-size: 12px; font-weight: 500; color: #344955; }
+    .tab-row i { margin-left: auto; font: 12px/1 var(--font-mono); font-style: normal; color: #5D707C; }
+    .url-row { padding: 7px 11px 9px; font: 12px/1 var(--font-mono); color: #5D707C; }
+    .side-mock { width: 238px; border-radius: 11px; background: #0A2237; padding: 13px; box-shadow: 0 16px 28px -18px rgba(6,24,38,.45); }
+    .side-brand { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; margin-bottom: 6px; border-bottom: 1px solid rgba(255,255,255,.09); }
+    .side-brand img { width: 32px; height: 32px; }
+    .side-brand b { font-size: 12px; font-weight: 500; color: #E8F5F7; letter-spacing: .05em; }
+    .side-row { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 6px; font-size: 12px; color: #8199A6; }
+    .side-row::before { content: ""; width: 4px; height: 4px; border-radius: 1px; background: #456174; }
+    .side-row.on { background: rgba(0,224,138,.1); color: #8EF7CD; }
+    .side-row.on::before { background: #00E08A; }
+    .app-tile-wrap { position: relative; padding: 18px; border-radius: 22px; background: radial-gradient(circle at 50% 40%, rgba(53,240,176,.14), transparent 70%); }
+    .app-tile { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 16px 26px -12px rgba(6,24,38,.55); overflow: hidden; }
+    .app-tile img { width: 64px; height: 64px; }
+    .size-head { display: flex; align-items: baseline; gap: 5px; margin-top: 20px; }
+    .size-num { font: 40px/1 var(--font-display); font-weight: 700; letter-spacing: -.03em; color: var(--ink-2); }
+    .size-head .unit { font: 12px/1 var(--font-mono); color: var(--teal); }
+    .size-head .kind { margin-left: auto; font: 12px/1 var(--font-mono); letter-spacing: .12em; color: var(--muted); }
+    .size-copy { margin: 10px 0 0; font-size: 12px; line-height: 1.75; color: var(--muted); }
+
+    .empty-demo {
+      position: relative; overflow: hidden; margin-top: 18px; min-height: 390px;
+      display: grid; grid-template-columns: 0.86fr 1.14fr; align-items: center; gap: 20px;
+      padding: 38px 46px; border-radius: var(--r-xl); color: #fff;
+      background:
+        radial-gradient(520px 280px at 22% 72%, rgba(53,240,176,.14), transparent 66%),
+        linear-gradient(118deg, #061826, #0A2B49 62%, #0B3A6B);
+      box-shadow: 0 34px 70px -46px rgba(6,24,38,.7);
+    }
+    .empty-demo::before {
+      content: ""; position: absolute; inset: 0;
+      background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px);
+      background-size: 56px 56px; mask-image: radial-gradient(circle at 30% 50%, #000, transparent 72%);
+    }
+    .empty-art { position: relative; z-index: 1; display: flex; align-items: center; justify-content: center; }
+    .empty-art img { width: 238px; filter: drop-shadow(0 30px 30px rgba(0,0,0,.35)); animation: bob 2.8s ease-in-out infinite; }
+    .empty-copy { position: relative; z-index: 1; max-width: 470px; }
+    .empty-copy .kicker { color: var(--mint); }
+    .empty-copy h3 { margin: 12px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 32px; line-height: 1.18; letter-spacing: -.02em; }
+    .empty-copy p { margin: 12px 0 0; font-size: 14px; line-height: 1.85; color: #A9C1CE; }
+    .empty-actions { display: flex; gap: 10px; margin-top: 24px; }
+    .fake-btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); font-size: 12px; color: #D9EBF1; }
+    .fake-btn.primary { background: var(--mint); border-color: var(--mint); color: #06231B; font-weight: 600; }
+    .empty-meta { position: absolute; right: 28px; bottom: 22px; font: 12px/1.6 var(--font-mono); letter-spacing: .14em; color: rgba(218,238,246,.62); text-align: right; }
+
+    /* ---------- motion ---------- */
+    .motion { padding: 104px 0 112px; background: #EDF4F5; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+    .motion-grid { display: grid; grid-template-columns: 0.88fr 1.12fr; gap: 56px; align-items: center; }
+    .motion-copy h2 { max-width: 430px; }
+    .motion-copy p { max-width: 410px; margin: 18px 0 0; font-size: 14px; line-height: 1.95; color: var(--muted); }
+    .motion-controls { display: flex; gap: 10px; margin-top: 30px; }
+    .motion-btn {
+      display: inline-flex; align-items: center; gap: 9px; height: 44px; padding: 0 18px;
+      border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--muted);
+      font-size: 12px; cursor: pointer; transition: all .2s ease;
+    }
+    .motion-btn i { width: 6px; height: 6px; border-radius: 50%; background: #B3C4CA; transition: background .2s ease; }
+    .motion-btn:hover { border-color: var(--teal); color: var(--ink); }
+    .motion-btn.is-active { border-color: var(--ink-2); background: var(--ink-2); color: #fff; }
+    .motion-btn.is-active i { background: var(--mint); box-shadow: 0 0 10px rgba(0,224,138,.8); }
+    .motion-specs { list-style: none; margin: 34px 0 0; padding: 0; border-top: 1px solid var(--line-strong); }
+    .motion-specs li { display: flex; justify-content: space-between; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line-strong); font-size: 12px; color: var(--muted); }
+    .motion-specs li span { font: 12px/1.7 var(--font-mono); letter-spacing: .05em; color: var(--ink-2); }
+    .motion-stage {
+      position: relative; overflow: hidden; height: 556px; border-radius: var(--r-xl);
+      background:
+        radial-gradient(420px 300px at 50% 74%, rgba(53,240,176,.18), transparent 66%),
+        linear-gradient(148deg, #061826, #0A2B49 60%, #0B3A6B);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 34px 70px -46px rgba(6,24,38,.7);
+    }
+    .motion-stage::before {
+      content: ""; position: absolute; inset: 0;
+      background-image: linear-gradient(rgba(255,255,255,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.04) 1px, transparent 1px);
+      background-size: 52px 52px; mask-image: radial-gradient(circle at 50% 55%, #000, transparent 75%);
+    }
+    .motion-stage::after {
+      content: ""; position: absolute; left: 12%; right: 12%; bottom: 96px; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(53,240,176,.35), transparent);
+    }
+    .stage-ghost { position: relative; z-index: 1; width: 330px; height: auto; filter: drop-shadow(0 32px 30px rgba(0,0,0,.35)); animation: bob 2.4s ease-in-out infinite; transform-origin: 50% 88%; }
+    .stage-label { position: absolute; left: 24px; bottom: 22px; z-index: 2; font: 12px/1 var(--font-mono); letter-spacing: .18em; color: rgba(218,238,246,.65); }
+    .stage-label strong { display: block; margin-top: 7px; font: 12px/1 var(--font-mono); font-weight: 500; letter-spacing: .1em; color: rgba(232,247,250,.8); }
+    .stage-note { position: absolute; right: 24px; bottom: 22px; z-index: 2; font: 12px/1.7 var(--font-mono); letter-spacing: .12em; color: rgba(218,238,246,.58); text-align: right; }
+    .motion-stage.is-success .stage-ghost { animation: bounce .34s cubic-bezier(.34, 1.56, .64, 1); }
+    .motion-stage.is-success .z-mark { animation: zflash .62s ease; }
+    @keyframes bounce {
+      0% { transform: scale(1); }
+      42% { transform: scale(1.08); }
+      68% { transform: scale(.985); }
+      100% { transform: scale(1); }
+    }
+    @keyframes zflash {
+      0%, 100% { opacity: 1; filter: none; }
+      38% { opacity: .55; filter: drop-shadow(0 0 8px #35F0B0); }
+    }
+
+    /* ---------- rules ---------- */
+    .rules { padding: 104px 0 96px; }
+    .rules-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .rule-card { padding: 30px 32px 32px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+    .rule-card h3 { margin: 0; font: 12px/1 var(--font-mono); letter-spacing: .18em; color: var(--teal); }
+    .rule-card h3.bad { color: #B34A3C; }
+    .rule-list { list-style: none; margin: 22px 0 0; padding: 0; }
+    .rule-list li { display: grid; grid-template-columns: 22px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); font-size: 14px; line-height: 1.7; color: #3E505B; }
+    .rule-list li i { width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; }
+    .rule-list.good li i { background: rgba(0,224,138,.12); color: #067A51; }
+    .rule-list.bad li i { background: rgba(179,74,60,.09); color: #B34A3C; }
+    .assets { margin-top: 20px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+    .assets-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+    .assets-head h3 { margin: 0; font: 12px/1 var(--font-mono); letter-spacing: .18em; color: var(--teal); }
+    .assets-head span { font-size: 12px; color: var(--muted); }
+    .asset-links { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1px; background: var(--line); }
+    .asset-link { display: flex; flex-direction: column; gap: 7px; padding: 20px 24px 22px; background: var(--surface); transition: background .2s ease; }
+    .asset-link:hover { background: #F7FBFC; }
+    .asset-link strong { font: 12px/1 var(--font-mono); font-weight: 500; color: var(--ink-2); }
+    .asset-link span { font-size: 12px; line-height: 1.5; color: var(--muted); }
+
+    /* ---------- footer ---------- */
+    .footer { padding: 30px 0 38px; border-top: 1px solid var(--line); }
+    .footer-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .footer-brand { display: flex; align-items: center; gap: 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em; }
+    .footer-brand img { width: 22px; height: 22px; }
+    .footer-meta { font: 12px/1.6 var(--font-mono); letter-spacing: .14em; color: var(--muted); text-align: right; }
+
+    /* ---------- responsive ---------- */
+    @media (max-width: 1080px) {
+      .wrap { padding: 0 28px; }
+      .top-nav { display: none; }
+      .hero { min-height: 0; padding-top: 116px; }
+      .hero-grid { grid-template-columns: 1fr; }
+      .hero-copy { max-width: 640px; }
+      .hero-art { height: 500px; margin-top: 10px; }
+      .hero-ghost { width: 320px; }
+      .hero-orbit { width: 420px; height: 420px; }
+      .section-head, .palette-head { grid-template-columns: 1fr; gap: 22px; }
+      .form-grid { grid-template-columns: 1fr; }
+      .spec-figure { min-height: 560px; }
+      .swatches { grid-template-columns: repeat(3, 1fr); }
+      .gradient-row { grid-template-columns: 1fr; gap: 20px; }
+      .size-grid { grid-template-columns: repeat(2, 1fr); }
+      .empty-demo { grid-template-columns: 1fr; padding: 34px; }
+      .empty-art img { width: 200px; }
+      .motion-grid { grid-template-columns: 1fr; }
+      .motion-stage { height: 500px; }
+      .rules-grid { grid-template-columns: 1fr; }
+      .asset-links { grid-template-columns: repeat(2, 1fr); }
+      .mark-compare-head { grid-template-columns: 1fr; gap: 14px; }
+      .mark-cards { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 680px) {
+      .wrap { padding: 0 20px; }
+      h1 { font-size: 72px; }
+      .issue { right: -30px; }
+      .lede { font-size: 24px; }
+      .hero-art { height: 420px; }
+      .hero-ghost { width: 270px; }
+      .hero-orbit { width: 350px; height: 350px; }
+      .art-meta { display: none; }
+      .art-note { display: none; }
+      .hero-foot { display: none; }
+      .metrics-grid { grid-template-columns: 1fr; }
+      .metric { padding: 20px 0 22px; border-top: 1px solid var(--line); border-left: 0; }
+      .metric:first-child { border-top: 0; }
+      .section, .palette, .motion, .rules { padding: 68px 0; }
+      h2 { font-size: 32px; }
+      .spec-figure { min-height: 480px; }
+      .figure-stage { width: 300px; }
+      .spec-figure::after { width: 320px; height: 320px; }
+      .swatches { grid-template-columns: repeat(2, 1fr); }
+      .size-grid { grid-template-columns: 1fr; }
+      .empty-demo { padding: 26px 22px; }
+      .empty-copy h3 { font-size: 32px; }
+      .motion-stage { height: 430px; }
+      .stage-ghost { width: 260px; }
+      .asset-links { grid-template-columns: 1fr; }
+      .mark-card { grid-template-columns: 1fr; }
+      .mark-card-art { border-right: 0; border-bottom: 1px solid var(--line); }
+      .mark-card-art img { width: 150px; }
+      .footer-inner { align-items: flex-start; flex-direction: column; }
+      .footer-meta { text-align: left; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .hero-ghost, .stage-ghost, .empty-art img { animation: none; }
+      .motion-stage.is-success .stage-ghost, .motion-stage.is-success .z-mark { animation: none; }
+    }
+  </style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#top" aria-label="回到页首">
+      <img class="brand-mark" src="mascot-32.svg" alt="">
+      <span class="brand-word"><strong>智汇账</strong><span>SMARTLEDGER</span></span>
+    </a>
+    <nav class="top-nav" aria-label="页面导航">
+      <a href="#form">造型</a>
+      <a href="#palette">配色</a>
+      <a href="#scale">尺寸</a>
+      <a href="#motion">动效</a>
+      <a href="#assets">源文件</a>
+    </nav>
+    <div class="top-meta">
+      <span>MASCOT 01</span>
+      <span class="slash"></span>
+      <span>2026</span>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div class="hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><i></i>智汇账 · 品牌吉祥物</p>
+          <div class="title-wrap">
+            <h1>账小幽</h1>
+            <span class="issue">NO. 01</span>
+          </div>
+          <p class="roman">ZHANG XIAO YOU</p>
+          <p class="lede">披着床单的小幽灵，<br>把每一笔账，轻轻收好。</p>
+          <p class="intro">朴素、软糯、敦实。没有五官以外的装饰，也不急着讨好谁——它只是安静地待在账本旁边，替你把数字收进床单里。</p>
+          <div class="tags">
+            <span>1.14 : 1 钟形</span>
+            <span>3% 手绘描边</span>
+            <span>12% 宽的品牌标志（Z+4 复合图形）</span>
+          </div>
+          <div class="mark-toggle" role="group" aria-label="品牌标位置">
+            <button class="mark-btn is-active" type="button" data-mark="chest" aria-pressed="true"><i></i>胸前品牌标志（Z+4）</button>
+            <button class="mark-btn" type="button" data-mark="ear" aria-pressed="false"><i></i>左耳徽章</button>
+          </div>
+        </div>
+        <div class="hero-art">
+          <div class="hero-orbit"></div>
+          <div class="mark-caption" id="markCaption">A / CHEST Z+4</div>
+          <img class="hero-ghost" id="heroGhost" src="mascot.svg" alt="账小幽：白色钟形小幽灵，青绿裙摆，黑点眼睛，胸前有品牌标志（Z+4 复合图形）">
+          <div class="art-note">HEIGHT / WIDTH<span>1.14 : 1</span></div>
+          <div class="art-meta">
+            <div><span>H</span><strong>356</strong></div>
+            <div><span>W</span><strong>312</strong></div>
+            <div><span>STROKE</span><strong>9</strong></div>
+          </div>
+        </div>
+      </div>
+      <div class="hero-foot">
+        <span>SCROLL TO EXPLORE</span>
+        <span class="line"></span>
+        <span>DESIGNED FOR SMARTLEDGER</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="metrics" aria-label="核心比例">
+    <div class="wrap metrics-grid">
+      <div class="metric"><span>OVERALL RATIO</span><strong>1.14<em>: 1</em></strong><p>总高 356，总宽 312，敦实而不飘。</p></div>
+      <div class="metric"><span>OUTLINE</span><strong>3<em>% W</em></strong><p>均匀细线，深墨蓝，手绘感。</p></div>
+      <div class="metric"><span>HEM WIDTH</span><strong>92<em>% W</em></strong><p>三个波浪，中间波谷，两侧波峰。</p></div>
+      <div class="metric"><span>BRAND MARK</span><strong>12<em>% W</em></strong><p>胸前品牌标志（Z+4）或左耳徽章，都只做彩蛋。</p></div>
+    </div>
+  </section>
+
+  <section class="section" id="form">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker">01 / FORM</p>
+          <h2>先是一只布袋，<br>再是一只幽灵。</h2>
+        </div>
+        <p class="section-note">轮廓从上往下收成钟形，底部用三个圆润波浪收住。所有比例以总宽 W 为基准，头身不分，视觉重心压在下方。</p>
+      </div>
+
+      <div class="form-grid">
+        <div class="spec-figure">
+          <span class="fig-label">FIG. 01 — FRONT VIEW</span>
+          <span class="fig-scale">VIEWBOX 360 × 410<br>BODY 312 × 356</span>
+          <div class="figure-stage">
+            <img class="figure-ghost" src="mascot.svg" alt="账小幽正面结构图">
+            <span class="marker m1">01</span>
+            <span class="marker m2">02</span>
+            <span class="marker m3">03</span>
+            <span class="marker m4">04</span>
+            <span class="marker m5">05</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="spec-table">
+            <div class="spec-row">
+              <span class="num">01</span>
+              <div><h3>小耳朵 <em>18% H · 14% W</em></h3><p>缩短、钝化的小三角：顶尖 4–6px 圆角，内缘几乎垂直，两耳更靠近，不再像猫耳。</p></div>
+            </div>
+            <div class="spec-row">
+              <span class="num">02</span>
+              <div><h3>眼睛 <em>8% W · 间距 2d</em></h3><p>两个实心圆点，纯黑偏墨蓝。不加高光、不画睫毛，间距约两个眼睛直径。</p></div>
+            </div>
+            <div class="spec-row">
+              <span class="num">03</span>
+              <div><h3>品牌标 <em>55% H · 12% W</em></h3><p>品牌标志（Z+4 复合图形）用 logo 的深蓝 → 青绿渐变填充，不是纯绿。也可换成左耳徽章，见下方 A / B。</p></div>
+            </div>
+            <div class="spec-row">
+              <span class="num">04</span>
+              <div><h3>裙摆 <em>92% W · 落差 10% H</em></h3><p>三个更深的圆弧，波峰到波谷约 36px。浅色渐变从下往上散开，边缘深、上面淡。</p></div>
+            </div>
+            <div class="spec-row">
+              <span class="num">05</span>
+              <div><h3>小脚 <em>8% H · 10% W</em></h3><p>加宽加高的圆角小柱，一左一右，能稳稳“站住”。不画手，保持轮廓干净。</p></div>
+            </div>
+            <div class="spec-row">
+              <span class="num">06</span>
+              <div><h3>描边 <em>3% W · #0A1420</em></h3><p>线宽一致，不做出毛笔粗细变化。身体只保留左侧一道极浅灰，暗示光源。</p></div>
+            </div>
+          </div>
+          <p class="spec-foot">* 16px 删耳朵、脚、品牌标与光晕；32px 保留耳朵与青绿裙摆；64px 起恢复全部元素。耳标版见 mascot-ear.svg。</p>
+        </div>
+      </div>
+
+      <div class="mark-compare">
+        <div class="mark-compare-head">
+          <div>
+            <p class="kicker">A / B · MARK PLACEMENT</p>
+            <h3>品牌标，放在哪里？</h3>
+          </div>
+          <p>同一只幽灵，两种落点。胸前更像彩蛋，耳上更像一枚品牌耳钉；主形象先用 A，B 留给限定与周边。</p>
+        </div>
+        <div class="mark-cards">
+          <article class="mark-card is-main">
+            <div class="mark-card-art"><span class="mark-tag">推荐</span><img src="mascot.svg" alt="胸前品牌标志（Z+4）版本"></div>
+            <div class="mark-card-copy"><span>A · CHEST Z+4</span><h4>胸前的彩蛋</h4><p>55% 高度、12% 宽度，深蓝到青绿的渐变。远看是干净的白肚子，凑近才发现 Z+4 复合图形。</p></div>
+          </article>
+          <article class="mark-card">
+            <div class="mark-card-art"><img src="mascot-ear.svg" alt="左耳徽章版本"></div>
+            <div class="mark-card-copy"><span>B · EAR BADGE</span><h4>耳上的徽章</h4><p>左耳一枚小圆徽章，深底 + 品牌标志（Z+4 复合图形）+ 极细青绿环，像品牌耳钉。胸口完全留白，整体更安静，也更适合做限定形象。</p></div>
+          </article>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="palette" id="palette">
+    <div class="wrap">
+      <div class="palette-head">
+        <div>
+          <p class="kicker">02 / PALETTE</p>
+          <h2>只借三种颜色。<br>其余留给白。</h2>
+        </div>
+        <p class="section-note">白是身体，墨蓝是线，青绿只落在裙摆、耳内和脚下。品牌标用深蓝 → 青绿渐变，绝不用纯绿。</p>
+      </div>
+
+      <div class="swatches">
+        <div class="swatch"><div class="chip light" style="--c:#FFFFFF"></div><div class="meta"><span>GHOST WHITE</span><strong>#FFFFFF</strong></div></div>
+        <div class="swatch"><div class="chip light" style="--c:#F7FAFC"></div><div class="meta"><span>VOLUME GRAY</span><strong>#F7FAFC</strong></div></div>
+        <div class="swatch"><div class="chip" style="--c:#0A1420"></div><div class="meta"><span>INK OUTLINE</span><strong>#0A1420</strong></div></div>
+        <div class="swatch"><div class="chip" style="--c:#0B3A6B"></div><div class="meta"><span>DEEP NAVY</span><strong>#0B3A6B</strong></div></div>
+        <div class="swatch"><div class="chip" style="--c:#0D6E8C"></div><div class="meta"><span>LOGO TEAL</span><strong>#0D6E8C</strong></div></div>
+        <div class="swatch"><div class="chip" style="--c:#00E08A"></div><div class="meta"><span>BRAND MINT</span><strong>#00E08A</strong></div></div>
+      </div>
+
+      <div class="gradient-row">
+        <div class="gradient-bar"></div>
+        <div class="gradient-meta">
+          <span>LOGO GRADIENT</span>
+          <strong>#0B3A6B → #00E08A</strong>
+          <em>裙摆做约 90px 的浅色过渡，边缘深、上面淡；胸前的品牌标志（Z+4）也用同一组渐变。光晕 #35F0B0，25%。</em>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="scale">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker">03 / SCALE</p>
+          <h2>小到 16 认得出来，<br>大到 200 经得起看。</h2>
+        </div>
+        <p class="section-note">每降一级就删一层，不靠缩小整张图硬塞。16px 只留轮廓和眼睛，32px 加回耳朵与裙摆，64px 起才是完整的它。</p>
+      </div>
+
+      <div class="size-grid">
+        <article class="size-card">
+          <div class="size-stage">
+            <div class="tab-mock">
+              <div class="tab-row"><img src="mascot-16.svg" alt=""><b>智汇账</b><i>×</i></div>
+              <div class="url-row">smartledger.app / overview</div>
+            </div>
+          </div>
+          <div class="size-head"><span class="size-num">16</span><span class="unit">px</span><span class="kind">FAVICON</span></div>
+          <p class="size-copy">只保留钟形轮廓和两点眼睛。耳朵、脚、品牌标志、光晕全部删掉。</p>
+        </article>
+
+        <article class="size-card">
+          <div class="size-stage">
+            <div class="side-mock">
+              <div class="side-brand"><img src="mascot-32.svg" alt=""><b>智汇账</b></div>
+              <div class="side-row on">总览</div>
+              <div class="side-row">记账</div>
+              <div class="side-row">投资</div>
+            </div>
+          </div>
+          <div class="size-head"><span class="size-num">32</span><span class="unit">px</span><span class="kind">SIDEBAR</span></div>
+          <p class="size-copy">加回耳朵和青绿裙摆。舍去微笑、小脚与品牌标。</p>
+        </article>
+
+        <article class="size-card">
+          <div class="size-stage">
+            <div class="app-tile-wrap">
+              <div class="app-tile"><img src="app-icon.svg" alt="智汇账 App 图标"></div>
+            </div>
+          </div>
+          <div class="size-head"><span class="size-num">64</span><span class="unit">px</span><span class="kind">APP ICON</span></div>
+          <p class="size-copy">全部元素归位，光晕收敛。深蓝底上白身体最亮，裙摆留给品牌色。</p>
+        </article>
+      </div>
+
+      <div class="empty-demo">
+        <div class="empty-art"><img src="mascot.svg" alt="账小幽空状态插画"></div>
+        <div class="empty-copy">
+          <p class="kicker">04 / EMPTY STATE · 200PX+</p>
+          <h3>还没有记下第一笔。</h3>
+          <p>账小幽会在这里等你。记一笔、导一份账单，或者只是先看看这个月的钱都去了哪里。</p>
+          <div class="empty-actions"><span class="fake-btn primary">记一笔</span><span class="fake-btn">导入账单</span></div>
+        </div>
+        <div class="empty-meta">FULL DETAIL<br>GLOW + BRAND MARK<br>200 — 320 PX</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="motion" id="motion">
+    <div class="wrap motion-grid">
+      <div class="motion-copy">
+        <p class="kicker">05 / MOTION</p>
+        <h2>让它像在呼吸，<br>而不是在表演。</h2>
+        <p>待机时整体上下浮动 4px，2 秒一个来回，缓入缓出。记账成功只弹一下，300ms，品牌标闪一次青绿，然后回到安静。</p>
+        <div class="motion-controls">
+          <button class="motion-btn is-active" type="button" data-mode="idle"><i></i>待机</button>
+          <button class="motion-btn" type="button" data-mode="success"><i></i>记账成功</button>
+        </div>
+        <ul class="motion-specs">
+          <li>整体浮动<span>4PX / 2S / EASE-IN-OUT</span></li>
+          <li>成功弹跳<span>1 → 1.08 → 1 / 300MS</span></li>
+          <li>品牌标闪光<span>ONE FLASH / #35F0B0</span></li>
+        </ul>
+      </div>
+
+      <div class="motion-stage" id="motionStage">
+        <svg class="stage-ghost" id="stageGhost" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 410" role="img" aria-label="账小幽动效示意">
+          <defs>
+            <linearGradient id="mBody" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.7" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F7FAFC"/>
+            </linearGradient>
+            <linearGradient id="mWash" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>
+              <stop offset="0.42" stop-color="#0D6E8C" stop-opacity="0.06"/>
+              <stop offset="0.68" stop-color="#0A9E93" stop-opacity="0.16"/>
+              <stop offset="0.86" stop-color="#00D98A" stop-opacity="0.34"/>
+              <stop offset="1" stop-color="#00E08A" stop-opacity="0.62"/>
+            </linearGradient>
+            <linearGradient id="mZ" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#0B3A6B"/><stop offset="0.48" stop-color="#0D6E8C"/><stop offset="1" stop-color="#00E08A"/>
+            </linearGradient>
+            <linearGradient id="z4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">
+              <stop offset="0" stop-color="#041E5B"/><stop offset="0.1" stop-color="#0B3A6B"/><stop offset="0.47" stop-color="#0D6E8C"/><stop offset="1" stop-color="#00E08A"/>
+            </linearGradient>
+            <symbol id="z4mark" viewBox="0 0 615 660">
+              <g fill="url(#z4Grad)">
+                <path d="M 0 0 H 433 L 364 79 H 0 Z"/>
+                <path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/>
+              </g>
+              <path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>
+              <path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/>
+            </symbol>
+            <filter id="mGlow" x="-70%" y="-350%" width="240%" height="800%"><feGaussianBlur stdDeviation="11"/></filter>
+            <clipPath id="mClip"><path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z"/></clipPath>
+          </defs>
+          <ellipse cx="180" cy="386" rx="116" ry="15" fill="#35F0B0" opacity="0.25" filter="url(#mGlow)"/>
+          <g fill="#0A1420"><rect x="110" y="346" width="31" height="40" rx="15.5"/><rect x="219" y="346" width="31" height="40" rx="15.5"/></g>
+          <path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="url(#mBody)"/>
+          <g clip-path="url(#mClip)">
+            <path d="M47 202 C38 240 38 282 45 316 C51 336 60 346 72 350 C58 322 53 292 53 254 C53 226 58 208 64 192 Z" fill="#EEF2F6" opacity="0.9"/>
+            <rect x="0" y="280" width="360" height="110" fill="url(#mWash)"/>
+          </g>
+          <g fill="#00E08A" opacity="0.15"><path d="M126 88 L140 48 L153 88 Z"/><path d="M234 88 L220 48 L207 88 Z"/></g>
+          <path d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="none" stroke="#0A1420" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="155" cy="176" r="12.5" fill="#0A1420"/>
+          <circle cx="205" cy="176" r="12.5" fill="#0A1420"/>
+          <path d="M161 196 Q180 206 199 196" fill="none" stroke="#0A1420" stroke-width="3.4" stroke-linecap="round" opacity="0.62"/>
+          <use class="z-mark" href="#z4mark" x="162" y="208" width="37" height="37"/>
+        </svg>
+        <div class="stage-label">IDLE / 待机<strong id="stageMode">呼吸 · 4PX</strong></div>
+        <div class="stage-note">2.4S LOOP<br>REDUCED MOTION: OFF</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="rules" id="assets">
+    <div class="wrap">
+      <div class="section-head">
+        <div>
+          <p class="kicker">06 / GUARDRAILS</p>
+          <h2>可爱要有节制。</h2>
+        </div>
+        <p class="section-note">它已经足够简单，任何一笔添加都要有理由。下面四条是底线，也是它看起来像“账小幽”而不是普通幽灵的原因。</p>
+      </div>
+
+      <div class="rules-grid">
+        <div class="rule-card">
+          <h3>保持</h3>
+          <ul class="rule-list good">
+            <li><i>✓</i><span>白色身体 + 深墨蓝描边，留出床单一样的素净。</span></li>
+            <li><i>✓</i><span>青绿只出现在裙摆下沿、耳内和脚下光晕。</span></li>
+            <li><i>✓</i><span>品牌标志（Z+4）永远小，只做凑近才发现的品牌彩蛋。</span></li>
+            <li><i>✓</i><span>小尺寸按级删元素，不靠缩小整张图硬塞。</span></li>
+          </ul>
+        </div>
+        <div class="rule-card">
+          <h3 class="bad">避免</h3>
+          <ul class="rule-list bad">
+            <li><i>×</i><span>整只染成渐变、3D 立体、金属质感或投影。</span></li>
+            <li><i>×</i><span>腮红、大眼、睫毛、翅膀、尾巴、手。</span></li>
+            <li><i>×</i><span>把轮廓硬拗成 Z 形，牺牲圆润和可爱。</span></li>
+            <li><i>×</i><span>放大品牌标，让它抢过脸和眼睛。</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="assets">
+        <div class="assets-head"><h3>SOURCE FILES</h3><span>矢量 SVG，透明底；App 图标自带深蓝底</span></div>
+        <div class="asset-links">
+          <a class="asset-link" href="mascot.svg" download><strong>mascot.svg</strong><span>胸前品牌标志（Z+4）· 主形象</span></a>
+          <a class="asset-link" href="mascot-ear.svg" download><strong>mascot-ear.svg</strong><span>左耳徽章 · 限定版</span></a>
+          <a class="asset-link" href="mascot-16.svg" download><strong>mascot-16.svg</strong><span>favicon · 16px 精简</span></a>
+          <a class="asset-link" href="mascot-32.svg" download><strong>mascot-32.svg</strong><span>侧栏图标 · 32px</span></a>
+          <a class="asset-link" href="app-icon.svg" download><strong>app-icon.svg</strong><span>App 图标 · 1024 × 1024</span></a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <div class="footer-brand"><img src="mascot-32.svg" alt="">账小幽 · 智汇账</div>
+    <div class="footer-meta">MASCOT 01 / BRAND ASSET<br>ALL PROPORTIONS BASED ON TOTAL WIDTH W</div>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var heroGhost = document.getElementById('heroGhost');
+    var markCaption = document.getElementById('markCaption');
+    var markButtons = Array.prototype.slice.call(document.querySelectorAll('.mark-btn'));
+
+    markButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var ear = btn.getAttribute('data-mark') === 'ear';
+        heroGhost.src = ear ? 'mascot-ear.svg' : 'mascot.svg';
+        heroGhost.alt = ear ? '账小幽耳标版：左耳有品牌徽章' : '账小幽：胸前有品牌标志（Z+4 复合图形）';
+        markCaption.textContent = ear ? 'B / EAR BADGE' : 'A / CHEST Z+4';
+        markButtons.forEach(function (b) {
+          b.classList.toggle('is-active', b === btn);
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+      });
+    });
+
+    var stage = document.getElementById('motionStage');
+    var mode = document.getElementById('stageMode');
+    var buttons = Array.prototype.slice.call(document.querySelectorAll('.motion-btn'));
+    var timer = null;
+
+    function setActive(target) {
+      buttons.forEach(function (btn) {
+        btn.classList.toggle('is-active', btn === target);
+      });
+    }
+
+    function setIdle() {
+      stage.classList.remove('is-success');
+      mode.textContent = '呼吸 · 4PX';
+      setActive(buttons[0]);
+    }
+
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var next = btn.getAttribute('data-mode');
+        clearTimeout(timer);
+        if (next === 'success') {
+          stage.classList.remove('is-success');
+          void stage.offsetWidth;
+          stage.classList.add('is-success');
+          mode.textContent = '成功 · +1 笔';
+          setActive(btn);
+          timer = setTimeout(setIdle, 1100);
+        } else {
+          setIdle();
+        }
+      });
+    });
+  })();
+</script>
+</body>
+</html>

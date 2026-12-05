@@ -1,0 +1,37 @@
+/* dsh-fonts: smiley-sans noto-sans-sc | 设计台字体库（SIL OFL 1.1，免费可商用），文件在 dsh-fonts/。这段由设计台管，别手改 */
+@font-face { font-family: "Smiley Sans"; src: url("dsh-fonts/smiley-sans.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Noto Sans SC"; src: url("dsh-fonts/noto-sans-sc.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+/* /dsh-fonts */
+:root {
+  /* 品牌色 —— 与智汇账 logo 对齐 */
+  --ink: #08131f;
+  --ink-2: #0a1420;
+  --navy: #0b3a6b;
+  --navy-deep: #061826;
+  --teal: #0d6e8c;
+  --mint: #00e08a;
+  --mint-light: #35f0b0;
+
+  /* 纸面 */
+  --paper: #f3f7f8;
+  --paper-2: #eaf1f3;
+  --surface: #ffffff;
+  --line: #dce7ea;
+  --line-strong: #c5d6db;
+  --muted: #5d707c;
+  --muted-2: #8496a0;
+
+  /* 字体 */
+  --font-sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Smiley Sans", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* 尺寸 */
+  --maxw: 1160px;
+  --r-xl: 32px;
+  --r-lg: 24px;
+  --r-md: 16px;
+  --r-sm: 10px;
+  --shadow-card: 0 30px 60px -38px rgba(8, 32, 48, 0.3);
+  --shadow-float: 0 18px 40px -24px rgba(0, 224, 138, 0.45);
+}
