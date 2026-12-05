@@ -16050,7 +16050,7 @@ const MASCOT_ACTIVITY = {
   2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, pageGapMs: 5 * 60 * 1000, hourly: 8 },
   3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, pageGapMs: 2 * 60 * 1000, hourly: 15 },
 };
-const MASCOT_SIZES = { sm: 36, md: 42, lg: 48 };
+const MASCOT_SIZES = { sm: 40, md: 48, lg: 54 };
 
 // 文案池：一律本地，不发请求；每条都是一句话，符合账小幽「温和、朴实」的口径
 const MASCOT_LINES = {
@@ -17002,7 +17002,8 @@ function mascotBindSettings() {
     if (!sizeBox) {
       return;
     }
-    const current = mascotReadJson(MASCOT_LS.size, "md");
+    // size 存的是裸字符串（sm/md/lg），必须用 mascotReadRaw；用 JSON 读会解析失败恒回退 md
+    const current = mascotReadRaw(MASCOT_LS.size, "md");
     sizeBox.querySelectorAll("[data-mascot-size]").forEach(function (pill) {
       const on = pill.getAttribute("data-mascot-size") === current;
       pill.classList.toggle("is-active", on);
