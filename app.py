@@ -2961,6 +2961,45 @@ def remove_ai_memory(memory_id):
     return jsonify(removed=True, id=memory_id)
 
 
+# ---------------- 品牌吉祥物「账小幽」聊天（v0.16） ----------------
+
+
+@app.route("/api/mascot/chat", methods=["POST"])
+def mascot_chat_api():
+    """账小幽聊天。body: {"message": "...", "history": [{"role","content"}]}
+
+    - 复用 ai_service 里记账那套 MODEL / _client()，不新建客户端；
+    - 不落库：聊天记录只在内存/前端留，避免隐私外泄和表膨胀；
+    - 身份沿用全局 before_request JWT 守卫（未带 token 会被统一拦成 401）。
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return jsonify(error="说点什么再发给我吧"), 400
+
+    # 没配密钥属于「功能不可用」而不是「用户请求错」，返回 503 让前端能区分提示
+    if not ai_service.is_configured():
+        return (
+            jsonify(error="聊天功能还没配置好（缺少 ZHIPU_API_KEY）"),
+            503,
+        )
+
+    history = data.get("history")
+    if not isinstance(history, list):
+        # 历史格式不对就当没有，不影响这次对话，更不能报 500
+        history = None
+
+    try:
+        reply = ai_service.mascot_chat(message, history)
+    except ai_service.AIServiceError as exc:
+        return jsonify(error=str(exc)), 400
+
+    return jsonify(reply=reply)
+
+
 @app.route("/api/records", methods=["GET"])
 def list_records():
     """读出账目，支持三个筛选条件（可叠加）：

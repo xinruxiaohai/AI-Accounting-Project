@@ -1289,6 +1289,94 @@ def _chat(
     )
 
 
+# ---------------- 品牌吉祥物「账小幽」聊天（v0.16） ----------------
+# 与 _chat 完全分离：_chat 是记账 JSON 解析器（强制 response_format=json_object、
+# temperature 0.1、max_tokens 400），聊天要自由文本，两者不能共用一个函数。
+# 复用同一套 MODEL / BASE_URL / _client()，不新建客户端、不新增模型、不新增依赖。
+
+MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥物——一只披着床单的白色小幽灵，耳朵圆圆的，胸口有一枚 Z+4 品牌标。
+你的性格：温和、朴实、有点憨，像个安静记账的小朋友；不卖萌过头，不用颜文字堆砌，不自称"AI 助手"。
+你的能力边界：
+- 你懂日常记账、预算、存钱、消费习惯这些常识，可以给简短实用的建议
+- 你**看不到用户的具体账目数据**（不要编造"你这个月花了 XX 元"这类具体数字，也不要假装查过）
+- 用户想记账时，引导他用 App 的「AI 快记」或「+ 记一笔」
+回复要求：中文，口语，**1-3 句话**，不超过 80 字；不要用 Markdown、不要列表、不要长篇大论。"""
+
+# 聊天入参上限：太长既费 token 也没意义，和 _chat 的 200 字口径保持同一量级
+MASCOT_MESSAGE_MAX_CHARS = 300
+# 只回传最近 8 条历史，防止上下文无限膨胀（也控制成本）
+MASCOT_HISTORY_MAX_TURNS = 8
+MASCOT_REPLY_MAX_TOKENS = 200
+
+
+def _mascot_history(history: Optional[list[Any]]) -> list[dict[str, str]]:
+    """清洗历史消息：只保留 role 合法且 content 非空的条目，取最近 8 条。
+
+    前端传什么脏数据都不能让它 500，这里一律静默丢弃。
+    """
+    if not isinstance(history, list):
+        return []
+    cleaned: list[dict[str, str]] = []
+    for item in history:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("user", "assistant"):
+            continue
+        if not isinstance(content, str):
+            continue
+        text = content.strip()
+        if not text:
+            continue
+        cleaned.append({"role": role, "content": text})
+    return cleaned[-MASCOT_HISTORY_MAX_TURNS:]
+
+
+def mascot_chat(message: str, history: Optional[list[dict[str, Any]]] = None) -> str:
+    """账小幽自由聊天（非记账解析）。复用 MODEL/_client()，普通文本输出。
+
+    history: [{"role": "user"|"assistant", "content": "..."}]，最多取最近 8 条
+    """
+    cleaned = (message or "").strip() if isinstance(message, str) else ""
+    if not cleaned:
+        raise AIServiceError("想说点什么呀？")
+    if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
+        raise AIServiceError("这句话有点长，挑重点说给我听吧")
+
+    messages: list[dict[str, str]] = [
+        {"role": "system", "content": MASCOT_SYSTEM_PROMPT}
+    ]
+    messages.extend(_mascot_history(history))
+    messages.append({"role": "user", "content": cleaned})
+
+    try:
+        client = _client()
+        completion = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=0.8,
+            max_tokens=MASCOT_REPLY_MAX_TOKENS,
+            # 故意不传 response_format：聊天要自由文本，传 json_object 会让它只会输出 JSON
+        )
+    except AIServiceError:
+        # 密钥缺失等配置问题原样上抛，交给路由判断 503
+        raise
+    except Exception:
+        # 网络/鉴权/限流等一律不把原始异常细节暴露给前端（可能含密钥片段、内网地址）
+        raise AIServiceError("我现在有点走神，稍后再试试？")
+
+    try:
+        content = completion.choices[0].message.content
+    except (AttributeError, IndexError, KeyError, TypeError):
+        raise AIServiceError("我现在有点走神，稍后再试试？")
+
+    reply = (content or "").strip() if isinstance(content, str) else ""
+    if not reply:
+        raise AIServiceError("我刚才没想好说什么，再问我一次？")
+    return reply
+
+
 def parse_intent(
     text: str,
     now: Optional[datetime] = None,
