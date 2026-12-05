@@ -168,11 +168,13 @@
     color: var(--warm-accent-ink) !important;
     background: var(--warm-accent-soft) !important;
   }
-  /* 悬浮记账按钮：暖色渐变，仅改配色不改定位（定位继续走 style.css 的 .fab/.fab.fab-menu） */
-  .fab-ball,
-  .fab-menu .fab-ball {
-    background: linear-gradient(135deg, #f59e0b, #ea580c) !important;
-    box-shadow: 0 12px 26px rgba(234, 88, 12, 0.42), 0 2px 6px rgba(15, 23, 42, 0.18) !important;
+  /* v0.16：小幽灵去掉圆底，手机端原来这处暖橙覆盖一并改透明。
+     关掉「显示小幽灵」时不命中本规则，由 style.css 的 body.mascot-off 恢复暖橙钢笔按钮。 */
+  body:not(.mascot-off) .fab-ball,
+  body:not(.mascot-off) .fab-menu .fab-ball {
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
   }
   /* 空状态复用现有 .empty-icon 插画，仅放大并染暖色 */
   .bills-table-panel .empty-icon {
