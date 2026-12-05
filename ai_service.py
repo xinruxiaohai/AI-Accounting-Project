@@ -27,6 +27,7 @@ import difflib
 import json
 import os
 import re
+import threading
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
@@ -515,19 +516,59 @@ class AIServiceError(Exception):
     """AI 解析失败：密钥缺失、网络错误、模型输出不是合法 JSON，都走这里。"""
 
 
+class AIServiceUpstreamError(AIServiceError):
+    """v0.16.5：上游（智谱/网络/网关）不可用，区别于「用户参数写错」。
+
+    继承 AIServiceError，所以老代码 `except AIServiceError` 依然能兜住；
+    路由层可据此把「网关走神」映射成 502，而不是把锅甩给用户（400）或服务器（500）。
+    """
+
+
 def is_configured() -> bool:
     """给路由/页面判断「现在能不能用 AI」，不触发任何网络请求。"""
     return bool(os.getenv(API_KEY_ENV, "").strip())
 
 
-def _client(timeout: float = REQUEST_TIMEOUT) -> OpenAI:
+# v0.16.5：OpenAI 客户端改成模块级单例（按「超时 + 重试次数」分桶缓存）。
+# 原来每次请求都新建 OpenAI()，等于每次都重建连接池 + TLS 握手，聊天这种低 QPS 高延迟
+# 场景白扔 100~300ms；gunicorn 是 -w 1 --threads 4，进程内缓存即可，不需要外部连接池。
+#
+# 两个桶的重试策略故意不同（team-lead 裁决：记账不能为聊天的成本优化让路）：
+#   _chat 桶  ：timeout=20s、max_retries=2 —— 记账是核心功能，失败=用户丢一笔账，
+#               宁可多试两次也不能一次抖动就报错；3×20s 的最坏耗时只发生在失败路径。
+#   mascot 桶：timeout=15s、max_retries=0 —— 聊天失败有前端兜底话术，快速失败更重要，
+#               否则最坏 3×15s 白占线程、还会把同一句话重复计费。
+REQUEST_MAX_RETRIES = 2
+MASCOT_MAX_RETRIES = 0
+_CLIENT_LOCK = threading.Lock()
+_CLIENTS: dict[tuple[float, int], OpenAI] = {}
+
+
+def _client(
+    timeout: float = REQUEST_TIMEOUT,
+    max_retries: int = REQUEST_MAX_RETRIES,
+) -> OpenAI:
     key = os.getenv(API_KEY_ENV, "").strip()
     if not key:
         raise AIServiceError(
             "未配置 ZHIPU_API_KEY：请在项目根目录的 .env 里写入 ZHIPU_API_KEY=你的密钥，"
             "保存后重启 Flask 再试"
         )
-    return OpenAI(api_key=key, base_url=BASE_URL, timeout=timeout)
+    cache_key = (float(timeout), int(max_retries))
+    cached = _CLIENTS.get(cache_key)
+    if cached is not None:
+        return cached
+    with _CLIENT_LOCK:
+        cached = _CLIENTS.get(cache_key)
+        if cached is None:
+            cached = OpenAI(
+                api_key=key,
+                base_url=BASE_URL,
+                timeout=cache_key[0],
+                max_retries=cache_key[1],
+            )
+            _CLIENTS[cache_key] = cached
+    return cached
 
 
 def _compact_name(value: Any) -> str:
@@ -1304,13 +1345,24 @@ MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥�
 
 # 聊天入参上限：太长既费 token 也没意义，和 _chat 的 200 字口径保持同一量级
 MASCOT_MESSAGE_MAX_CHARS = 300
-# 只回传最近 8 条历史，防止上下文无限膨胀（也控制成本）
+# 只回传最近 8 条历史（约 4 轮对话），防止上下文无限膨胀（也控制成本）
 MASCOT_HISTORY_MAX_TURNS = 8
+# v0.16.5：历史总字数预算（字符数）。单条已经截到 300，但 8 条×几百字仍能把 prompt
+# 顶到几千字；这里做二次硬预算，从最新往旧累加，超出预算的更早消息直接丢弃。
+MASCOT_HISTORY_CHAR_BUDGET = 2000
 MASCOT_REPLY_MAX_TOKENS = 200
+# v0.16.5：聊天单独用 15s 超时（_chat 保持 20s 不动）。
+# 前端聊天超时是 25s，最坏 15s 一定能先返回，不会出现「前端已经放弃、后端还在占线程」。
+MASCOT_TIMEOUT = 15.0
 
 
 def _mascot_history(history: Optional[list[Any]]) -> list[dict[str, str]]:
-    """清洗历史消息：只保留 role 合法且 content 非空的条目，取最近 8 条。
+    """清洗历史消息：只保留 role 合法且 content 非空的条目，取最近 8 条约 4 轮对话。
+
+    两道闸，都是为了不让前端传脏数据把上游 prompt 打爆：
+    1. 单条 content 硬截到 MASCOT_MESSAGE_MAX_CHARS（300 字）；
+    2. 从最新往旧累加，总字数不超过 MASCOT_HISTORY_CHAR_BUDGET（2000 字），
+       超出预算的更早消息静默丢弃（宁可少一点上下文，也不能每次聊天都烧几千 token）。
 
     前端传什么脏数据都不能让它 500，这里一律静默丢弃。
     """
@@ -1329,14 +1381,33 @@ def _mascot_history(history: Optional[list[Any]]) -> list[dict[str, str]]:
         text = content.strip()
         if not text:
             continue
-        cleaned.append({"role": role, "content": text})
-    return cleaned[-MASCOT_HISTORY_MAX_TURNS:]
+        cleaned.append(
+            {"role": role, "content": text[:MASCOT_MESSAGE_MAX_CHARS]}
+        )
+
+    # 从最新往旧累加预算：一旦超出就停，保证留下的一定是最近的上下文
+    picked: list[dict[str, str]] = []
+    budget = MASCOT_HISTORY_CHAR_BUDGET
+    for item in reversed(cleaned[-MASCOT_HISTORY_MAX_TURNS:]):
+        size = len(item["content"])
+        if size > budget:
+            break
+        budget -= size
+        picked.append(item)
+    picked.reverse()
+    return picked
 
 
 def mascot_chat(message: str, history: Optional[list[dict[str, Any]]] = None) -> str:
     """账小幽自由聊天（非记账解析）。复用 MODEL/_client()，普通文本输出。
 
-    history: [{"role": "user"|"assistant", "content": "..."}]，最多取最近 8 条
+    history: [{"role": "user"|"assistant", "content": "..."}]，最多取最近 8 条约 4 轮对话，
+             且总字数受 MASCOT_HISTORY_CHAR_BUDGET 约束。
+
+    抛错口径（v0.16.5）：
+    - 用户参数问题（空 / 超长）→ AIServiceError，路由回 400，锅在用户；
+    - 上游问题（网络 / 鉴权 / 超时 / 返回结构异常 / 空回复）→ AIServiceUpstreamError，
+      路由回 502，让前端提示「稍后再试」，而不是假装是用户写错了。
     """
     cleaned = (message or "").strip() if isinstance(message, str) else ""
     if not cleaned:
@@ -1351,7 +1422,7 @@ def mascot_chat(message: str, history: Optional[list[dict[str, Any]]] = None) ->
     messages.append({"role": "user", "content": cleaned})
 
     try:
-        client = _client()
+        client = _client(MASCOT_TIMEOUT, MASCOT_MAX_RETRIES)
         completion = client.chat.completions.create(
             model=MODEL,
             messages=messages,
@@ -1363,17 +1434,18 @@ def mascot_chat(message: str, history: Optional[list[dict[str, Any]]] = None) ->
         # 密钥缺失等配置问题原样上抛，交给路由判断 503
         raise
     except Exception:
-        # 网络/鉴权/限流等一律不把原始异常细节暴露给前端（可能含密钥片段、内网地址）
-        raise AIServiceError("我现在有点走神，稍后再试试？")
+        # 网络/鉴权/限流/超时：一律不把原始异常细节暴露给前端（可能含密钥片段、内网地址），
+        # 但必须标记成「上游问题」，路由据此回 502 而不是 400
+        raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
 
     try:
         content = completion.choices[0].message.content
     except (AttributeError, IndexError, KeyError, TypeError):
-        raise AIServiceError("我现在有点走神，稍后再试试？")
+        raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
 
     reply = (content or "").strip() if isinstance(content, str) else ""
     if not reply:
-        raise AIServiceError("我刚才没想好说什么，再问我一次？")
+        raise AIServiceUpstreamError("我刚才没想好说什么，再问我一次？")
     return reply
 
 
