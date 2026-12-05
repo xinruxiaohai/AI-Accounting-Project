@@ -2963,6 +2963,48 @@ def remove_ai_memory(memory_id):
 
 # ---------------- 品牌吉祥物「账小幽」聊天（v0.16） ----------------
 
+# v0.16.5 安全闸：进程内滑动窗口限流 + 全站并发上限。
+# 线上部署是 gunicorn -w 1 --worker-class gthread --threads 4（单进程 4 线程），
+# 所以进程内 dict 计数等于全局计数，不需要 Redis；如果哪天改成多 worker，
+# 这两处必须换成共享存储（Redis），否则限流会被按 worker 数放大 N 倍。
+_MASCOT_RATE = {}  # uid(str) -> [最近 1 小时的请求时间戳]，注意全程持锁访问
+_MASCOT_RATE_LOCK = threading.Lock()
+_MASCOT_SEM = threading.Semaphore(2)  # 全站最多 2 个聊天并发，护住上游额度与线程池
+MASCOT_RATE_PER_MIN = 10
+MASCOT_RATE_PER_HOUR = 60
+MASCOT_RATE_MAX_KEYS = 2000  # 超过就清理最久没说话的 uid，防止 dict 被刷爆内存
+
+
+def _mascot_rate_ok(uid):
+    """账小幽聊天限流（滑动窗口）：1 分钟 10 次 / 1 小时 60 次，超了返回 False。
+
+    只记时间戳不记内容（无隐私），加锁保证 4 线程下计数不丢。
+    """
+    key = str(uid)
+    now = time.time()
+    hour_window = MASCOT_RATE_PER_HOUR
+    with _MASCOT_RATE_LOCK:
+        stamps = _MASCOT_RATE.get(key) or []
+        # 1 小时窗口包含 1 分钟窗口，一次过滤就够，避免数组无限变长
+        stamps = [ts for ts in stamps if ts > now - 3600]
+        if len(stamps) >= hour_window:
+            _MASCOT_RATE[key] = stamps
+            return False
+        if len([ts for ts in stamps if ts > now - 60]) >= MASCOT_RATE_PER_MIN:
+            _MASCOT_RATE[key] = stamps
+            return False
+        stamps.append(now)
+        _MASCOT_RATE[key] = stamps
+        if len(_MASCOT_RATE) > MASCOT_RATE_MAX_KEYS:
+            # 按最后活跃时间升序，砍掉最旧的那些（正常情况下永远碰不到）
+            ordered = sorted(
+                _MASCOT_RATE.items(),
+                key=lambda pair: pair[1][-1] if pair[1] else 0.0,
+            )
+            for old_key, _ in ordered[: len(_MASCOT_RATE) - MASCOT_RATE_MAX_KEYS]:
+                _MASCOT_RATE.pop(old_key, None)
+    return True
+
 
 @app.route("/api/mascot/chat", methods=["POST"])
 def mascot_chat_api():
@@ -2970,7 +3012,8 @@ def mascot_chat_api():
 
     - 复用 ai_service 里记账那套 MODEL / _client()，不新建客户端；
     - 不落库：聊天记录只在内存/前端留，避免隐私外泄和表膨胀；
-    - 身份沿用全局 before_request JWT 守卫（未带 token 会被统一拦成 401）。
+    - 身份沿用全局 before_request JWT 守卫（未带 token 会被统一拦成 401）；
+    - v0.16.5：限流(429) → 并发闸(429) → 上游失败回 502，日志只记元数据不记正文。
     """
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
@@ -2987,17 +3030,54 @@ def mascot_chat_api():
             503,
         )
 
+    # 参数都合法了才计次：无效请求不消耗用户额度
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+
+    if not _mascot_rate_ok(uid):
+        response = jsonify(error="说得有点快，歇一小会儿再聊？")
+        response.status_code = 429
+        response.headers["Retry-After"] = "30"
+        return response
+
+    # 并发闸：拿不到槽位就立刻回，绝不让请求在队列里干等到 nginx 300s 超时
+    if not _MASCOT_SEM.acquire(blocking=False):
+        response = jsonify(error="我这边有点忙，稍等一下下")
+        response.status_code = 429
+        response.headers["Retry-After"] = "5"
+        return response
+
     history = data.get("history")
     if not isinstance(history, list):
         # 历史格式不对就当没有，不影响这次对话，更不能报 500
         history = None
 
+    started = time.perf_counter()
+    ok = False
     try:
         reply = ai_service.mascot_chat(message, history)
+        ok = True
+        return jsonify(reply=reply)
+    except ai_service.AIServiceUpstreamError as exc:
+        # 上游走神（网络/超时/鉴权/结构异常）→ 502：让前端提示「稍后再试」，
+        # 不能回 400 假装是用户写错了，也不要回 500 装成我们的 bug
+        return jsonify(error=str(exc)), 502
     except ai_service.AIServiceError as exc:
+        # 用户参数问题（空 / 超长）→ 400，文案原样给前端
         return jsonify(error=str(exc)), 400
-
-    return jsonify(reply=reply)
+    finally:
+        _MASCOT_SEM.release()
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        # 只记元数据：uid / 入参字符数 / 耗时 / 成败。
+        # 绝不记 message、history、reply 正文——聊天内容属于用户隐私，不进日志。
+        app.logger.warning(
+            "[mascot][upstream] uid=%s chars=%s ms=%s ok=%s",
+            uid,
+            len(message),
+            elapsed_ms,
+            ok,
+        )
 
 
 @app.route("/api/records", methods=["GET"])

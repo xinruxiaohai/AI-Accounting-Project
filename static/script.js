@@ -9369,17 +9369,26 @@ function bindEvents() {
         }
       });
     }
-    // v0.13：鼠标悬停立刻展开（不用先点钢笔），移出后才开始 3 秒倒计时
-    $("fab").addEventListener("mouseenter", function () {
-      window.clearTimeout(fabAutoTimer);
-      openFab();
-    });
-    // 鼠标移出悬浮球（含全部子图标）后才开始 3 秒倒计时
-    $("fab").addEventListener("mouseleave", function () {
-      if ($("fab").classList.contains("is-open")) {
-        scheduleFabAutoClose();
-      }
-    });
+    // v0.13：鼠标悬停立刻展开 —— 只在精细指针（桌面鼠标）启用。
+    // 触摸设备不预开：否则 tap 时浏览器合成的 mouseenter 会先 openFab，随后单击手势 toggle 又把它关掉，
+    // 表现为「轻点展不开菜单」。触摸端改由单击 toggle 打开，再点收起。
+    if (window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+      $("fab").addEventListener("mouseenter", function () {
+        // 触摸后浏览器会补发合成 mouseenter：此时若也展开，会和单击 toggle 打架（开了又被关）。
+        // 触摸 700ms 内的 mouseenter 一律忽略，交给单击手势去 toggle。
+        if (typeof mascotState !== "undefined" && mascotState.lastTouchAt && Date.now() - mascotState.lastTouchAt < 700) {
+          return;
+        }
+        window.clearTimeout(fabAutoTimer);
+        openFab();
+      });
+      // 鼠标移出悬浮球（含全部子图标）后才开始 3 秒倒计时
+      $("fab").addEventListener("mouseleave", function () {
+        if ($("fab").classList.contains("is-open")) {
+          scheduleFabAutoClose();
+        }
+      });
+    }
     document.addEventListener("click", function (event) {
       if ($("fab") && !$("fab").contains(event.target)) {
         closeFab();
@@ -16050,7 +16059,11 @@ const MASCOT_ACTIVITY = {
   2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, pageGapMs: 5 * 60 * 1000, hourly: 8 },
   3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, pageGapMs: 2 * 60 * 1000, hourly: 15 },
 };
-const MASCOT_SIZES = { sm: 40, md: 48, lg: 54 };
+// 尺寸不再写死绝对像素：三档是「基准」的比例系数。基准随视口实时缩放，
+// 同代码在不同窗口给出不同尺寸（大屏更大、小屏更小），拖动窗口不刷新也实时变化。
+const MASCOT_SIZE_RATIO = { sm: 0.81, md: 1.0, lg: 1.19 };
+const MASCOT_SIZE_MIN = 44; // 基准下限：390 宽手机 md≈44，保证点得到
+const MASCOT_SIZE_MAX = 96; // 基准上限：超大屏不至于顶破布局
 
 // 文案池：一律本地，不发请求；每条都是一句话，符合账小幽「温和、朴实」的口径
 const MASCOT_LINES = {
@@ -16084,48 +16097,79 @@ const mascotState = {
   chatBusy: false,
   dragSuppressUntil: 0,
   safeInsets: { top: 0, right: 0, bottom: 0, left: 0 },
+  // v0.16.6：最近一次的「中心点比例」，只在内存里。桌面端/手机端各存一把 localStorage 键，
+  // 缩放跨越 768px 断点时当前键可能没有记录，这时用内存里的比例兜底，
+  // 免得位置停在上一个视口的像素值上（既可能出界，又会让下一次缩放再偏一次）。
+  lastRatio: null,
   resizeTimer: 0,
+  fabDimTimer: 0, // 右键 FAB 降透明的恢复定时器
+  chatDimTimer: 0, // 面板移出后自动降透明的定时器
+  chatHideTimer: 0, // 面板延迟隐藏句柄：关/开都先 clear，防止旧 timer 追杀新面板
+  lastTouchAt: 0, // 最近一次触摸时间：抑制触摸后浏览器合成的 mouseenter 预开菜单
 };
 
 /* ---------- 头像与通用工具 ---------- */
 
 /**
  * 账小幽标准像（FAB / 气泡头像 / 聊天头像共用同一套轮廓：
- * 白身 + 圆耳 + 波浪裙底 + 深色眼笑 + 小黑脚，无品牌标无光晕）。
+ * 白身 + 矮鼓包耳 + 左右小椭圆手 + 波浪裙底 + 深色眼笑 + 小黑脚）。
  * 描边走 currentColor，亮暗主题由 CSS 换色；眼睛/嘴写死深色不跟主题。
- * @param {number} size 渲染宽度 px（高度按 viewBox 比例 312:364 自动算）
+ * v0.16.6：胸标双档 —— px < 120 只画青绿示意点（24~52px 下 Z+4 复合标只有 2~6px，
+ * 糊成一团，U3 实测不可辨）；px >= 120 的大图（空状态插画）才渲染完整 Z+4，
+ * 且自带 defs，不再跨 SVG 引用 FAB 里的 symbol（FAB 隐藏时不至于丢图）。
+ * @param {number} size 渲染宽度 px（高度按 viewBox 比例 396:410 自动算）
  * @param {{strokeWidth?:number}} options
  */
 function mascotSvgHtml(size, options) {
   options = options || {};
   const px = Number(size) || 26;
-  const height = Math.round((px * 364) / 312);
-  // 描边按渲染尺寸折算成 viewBox 单位，保证任何尺寸下实际粗细都 ≈2px
-  const stroke = Number(options.strokeWidth) || Math.max(10, Math.round((312 / px) * 2));
+  // 与 FAB 同一套定稿造型：viewBox -18 0 396 410，高度按 410/396 折算
+  const height = Math.round((px * 410) / 396);
+  // 描边在 viewBox(396) 单位下按渲染尺寸折算，保证小头像实际粗细也可见（≈1.4px）
+  const stroke = Number(options.strokeWidth) || Math.max(6, Math.round((396 / px) * 1.4));
+  const mouth = Math.max(5, Math.round(stroke * 0.63)); // 与 FAB 一致：嘴比身体描边细
   const bodyPath =
-    "M 112 94 C 138 86 158 81 180 81 C 202 81 199 87 204 92 " +
-    "C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 " +
-    "C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 " +
-    "C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 " +
-    "C 56 132 80 104 112 94 Z";
+    "M 90.7 104 C 100.7 101.6 112 62 136 54 C 148 54 152 88 160 88 " +
+    "C 168 92 192 92 200 88 C 208 88 212 54 224 54 C 248 62 259.3 101.6 269.3 104 " +
+    "C 279.3 106.4 300 130 314 170 C 319 192 326 212 329 234 " +
+    "C 330 243 343 243 349 249 C 354 256 354 262 349 270 C 343 275 330 273 330 282 " +
+    "C 330 302 327 325 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 " +
+    "C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282 " +
+    "C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234 " +
+    "C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z";
+  // 胸标：小尺寸给青绿示意点（与 FAB 完全一致的位置与半径），大尺寸给完整 Z+4。
+  // defs 必须在 body 之前（否则 body 的白底会把标盖住），实体标必须在 body 之后。
+  const markDefs =
+    px >= 120
+      ? '<defs><linearGradient id="mascotZ4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">' +
+        '<stop offset="0" stop-color="#041E5B"/><stop offset="0.1" stop-color="#0B3A6B"/>' +
+        '<stop offset="0.47" stop-color="#0D6E8C"/><stop offset="1" stop-color="#00E08A"/></linearGradient>' +
+        '<symbol id="mascotZ4Mark" viewBox="0 0 615 660"><g fill="url(#mascotZ4Grad)">' +
+        '<path d="M 0 0 H 433 L 364 79 H 0 Z"/>' +
+        '<path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 ' +
+        'L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/></g>' +
+        '<path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>' +
+        '<path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/></symbol></defs>'
+      : "";
+  const markBody =
+    px >= 120
+      ? '<use href="#mascotZ4Mark" x="162" y="216" width="37" height="37"/>'
+      : '<circle class="mascot-mark-dot" cx="180" cy="270" r="20" fill="#00E08A"/>';
   return (
-    '<svg class="mascot-svg" viewBox="24 26 312 364" width="' + px + '" height="' + height +
+    '<svg class="mascot-svg" viewBox="-18 0 396 410" width="' + px + '" height="' + height +
     '" focusable="false" aria-hidden="true">' +
-    '<g class="mascot-ears">' +
-    '<path class="mascot-ear is-left" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
-    '" stroke-linecap="round" stroke-linejoin="round" d="M 112 94 L 137.6 35.5 Q 140 30 141.5 35.8 L 156 92"/>' +
-    '<path class="mascot-ear is-right" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
-    '" stroke-linecap="round" stroke-linejoin="round" d="M 204 92 L 218.5 35.8 Q 220 30 222.4 35.5 L 248 94"/>' +
-    "</g>" +
+    markDefs +
     '<path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
     '" stroke-linecap="round" stroke-linejoin="round" d="' + bodyPath + '"/>' +
-    '<g fill="#0A1420">' +
-    '<rect x="110" y="346" width="31" height="40" rx="15.5"/>' +
-    '<rect x="219" y="346" width="31" height="40" rx="15.5"/>' +
+    '<g fill="#0A1420" class="mascot-feet">' +
+    '<rect class="mascot-foot" x="110" y="346" width="31" height="40" rx="15.5"/>' +
+    '<rect class="mascot-foot" x="219" y="346" width="31" height="40" rx="15.5"/>' +
     "</g>" +
+    markBody +
     '<g class="mascot-face face-default" fill="#0A1420">' +
-    '<g class="mascot-eyes"><circle cx="150" cy="178" r="19"/><circle cx="210" cy="178" r="19"/></g>' +
-    '<path d="M158 202 Q180 218 202 202" fill="none" stroke="#0A1420" stroke-width="9" stroke-linecap="round"/>' +
+    '<g class="mascot-eyes"><circle cx="152.5" cy="168" r="15.5"/><circle cx="207.5" cy="168" r="15.5"/></g>' +
+    '<path d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
+    '" stroke-linecap="round" opacity="0.82"/>' +
     "</g></svg>"
   );
 }
@@ -16189,9 +16233,25 @@ function mascotTipsEnabled() {
   return mascotShowEnabled() && mascotActivityLevel() > 0;
 }
 
+function mascotBasePx() {
+  // 基准 = 窄边 × 0.0625 与 短边 × 0.08 取小，再钳到 [44, 96]。
+  // 实测：1280×800→64、1920×1080→86、800×600→48、390×844→44；窗口缩窄时跟着变小。
+  const raw = Math.min(window.innerWidth * 0.0625, window.innerHeight * 0.08);
+  return Math.min(MASCOT_SIZE_MAX, Math.max(MASCOT_SIZE_MIN, Math.round(raw)));
+}
+
 function mascotSizePx() {
   const size = String(mascotReadRaw(MASCOT_LS.size, "md"));
-  return MASCOT_SIZES[size] || MASCOT_SIZES.md;
+  const ratio = MASCOT_SIZE_RATIO[size] || MASCOT_SIZE_RATIO.md;
+  return Math.round(mascotBasePx() * ratio);
+}
+
+/** 只把尺寸落到 --mascot-w：设置变更与窗口 resize 都走这里 */
+function mascotApplySize() {
+  const fab = $("fab");
+  if (fab) {
+    fab.style.setProperty("--mascot-w", mascotSizePx() + "px");
+  }
 }
 
 /** 把三项设置一次性落到 DOM（data 属性驱动 CSS 变量，页面加载即生效） */
@@ -16202,7 +16262,7 @@ function mascotApplySettings() {
   }
   document.body.classList.toggle("mascot-off", !mascotShowEnabled());
   fab.dataset.mascotActivity = String(mascotActivityLevel());
-  fab.style.setProperty("--mascot-w", mascotSizePx() + "px");
+  mascotApplySize();
   const openChat = $("mascot-open-chat");
   if (openChat) {
     openChat.disabled = !mascotShowEnabled();
@@ -16438,21 +16498,91 @@ function mascotClearFabPos() {
   });
 }
 
-function mascotSavePos(left, top) {
-  mascotWriteJson(mascotPosKey(), { left: Math.round(left), top: Math.round(top) });
+/** FAB 容器尺寸（= 拖拽/夹边的盒子；幽灵在球心居中，所以中心点 = 容器中心点） */
+function mascotFabSize() {
+  const fab = $("fab");
+  return {
+    w: (fab && fab.offsetWidth) || 58,
+    h: (fab && fab.offsetHeight) || 58,
+  };
 }
 
+function mascotRatio(value) {
+  return Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10000;
+}
+
+/**
+ * v0.16.6：位置只存「中心点相对视口的比例」{cx, cy}（0~1），不再存像素 left/top。
+ * 原因：FAB 尺寸会随视口变（44~86px），存像素位置时每次 resize 都要拿渲染后的 rect 反推，
+ * 而 rect 已被上一次的尺寸变化带偏 → 反复缩放误差累积，位置逐次跑偏/乱跳。
+ * 存比例后 left/top 永远由 cx*vw 直接算，resize 变成幂等操作。
+ */
+function mascotSavePos(left, top) {
+  const size = mascotFabSize();
+  const vw = window.innerWidth || 1;
+  const vh = window.innerHeight || 1;
+  mascotWriteJson(mascotPosKey(), {
+    cx: mascotRatio((left + size.w / 2) / vw),
+    cy: mascotRatio((top + size.h / 2) / vh),
+  });
+}
+
+/**
+ * 读位置 → {cx, cy}。
+ * 兼容 v0.16.5 及更早的像素格式 {left, top}：用「当前视口 + 当前容器尺寸」换算一次成比例，
+ * 立刻存回去覆盖旧格式（之后永远只走比例路径）。
+ */
 function mascotReadPos() {
   const saved = mascotReadJson(mascotPosKey(), null);
   if (!saved || typeof saved !== "object") {
     return null;
+  }
+  const cx = Number(saved.cx);
+  const cy = Number(saved.cy);
+  if (isFinite(cx) && isFinite(cy) && cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1) {
+    return { cx: cx, cy: cy };
   }
   const left = Number(saved.left);
   const top = Number(saved.top);
   if (!isFinite(left) || !isFinite(top)) {
     return null;
   }
-  return { left: left, top: top };
+  const size = mascotFabSize();
+  const vw = window.innerWidth || 1;
+  const vh = window.innerHeight || 1;
+  const migrated = {
+    cx: mascotRatio((left + size.w / 2) / vw),
+    cy: mascotRatio((top + size.h / 2) / vh),
+  };
+  mascotWriteJson(mascotPosKey(), migrated);
+  return migrated;
+}
+
+/**
+ * 比例 → 像素位置（纯函数式推导，绝不读 getBoundingClientRect 反推）。
+ * 同一比例 + 同一视口 ⇒ 恒定同一 left/top，所以任意次 resize 都不会漂移。
+ */
+function mascotPosFromRatio(pos) {
+  const size = mascotFabSize();
+  const vw = window.innerWidth || 1;
+  const vh = window.innerHeight || 1;
+  mascotState.lastRatio = { cx: pos.cx, cy: pos.cy };
+  return mascotClamp(pos.cx * vw - size.w / 2, pos.cy * vh - size.h / 2);
+}
+
+/** 把「当前渲染位置」归一化成比例存起来：只在拖拽松手时调一次 */
+function mascotCapturePos() {
+  const fab = $("fab");
+  if (!fab) {
+    return null;
+  }
+  const rect = fab.getBoundingClientRect();
+  mascotSavePos(rect.left, rect.top);
+  const saved = mascotReadPos();
+  if (saved) {
+    mascotState.lastRatio = { cx: saved.cx, cy: saved.cy };
+  }
+  return saved;
 }
 
 function mascotRestorePos() {
@@ -16461,7 +16591,7 @@ function mascotRestorePos() {
     mascotClearFabPos();
     return;
   }
-  const safe = mascotClamp(saved.left, saved.top);
+  const safe = mascotPosFromRatio(saved);
   mascotApplyFabPos(safe.left, safe.top);
 }
 
@@ -16500,6 +16630,8 @@ function mascotGestureDown(event) {
   if (event.button !== undefined && event.button !== 0) {
     return;
   }
+  // 左键按下即恢复右键调低的透明度，并正常响应（半透明时点得到）
+  mascotRestoreFab();
   const fab = $("fab");
   if (!fab) {
     return;
@@ -16560,6 +16692,10 @@ function mascotGestureMove(event) {
   }
   const safe = mascotClamp(mascotGesture.startLeft + dx, mascotGesture.startTop + dy);
   mascotApplyFabPos(safe.left, safe.top);
+  // 面板开着时拖着 FAB 走：实时重算，避免面板残留在旧位置
+  if (mascotIsChatOpen()) {
+    mascotPlaceChat();
+  }
 }
 
 function mascotGestureUp(event) {
@@ -16581,7 +16717,7 @@ function mascotGestureUp(event) {
       const rect = fab.getBoundingClientRect();
       const safe = mascotClamp(rect.left, rect.top);
       mascotApplyFabPos(safe.left, safe.top);
-      mascotSavePos(safe.left, safe.top);
+      mascotCapturePos(); // 拖拽结束：把「松手位置」一次性归一化成中心点比例存起来
     }
     // 拖完不能当成点击：连浏览器随后补发的 click 也一起吞掉
     mascotState.dragSuppressUntil = Date.now() + 420;
@@ -16673,6 +16809,21 @@ function mascotInitGesture() {
   window.addEventListener("pointermove", mascotGestureMove);
   window.addEventListener("pointerup", mascotGestureUp);
   window.addEventListener("pointercancel", mascotGestureUp);
+  // 右键降透明只在精细指针（桌面鼠标）上绑；手机长按已用于开聊天，避免冲突
+  const fineP = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (fineP) {
+    ball.addEventListener("contextmenu", mascotFabContextMenu);
+  }
+  // 记录最近一次触摸时间：供 mouseenter 抑制"触摸后合成的 hover 预开"（手机/触摸屏）
+  document.addEventListener(
+    "pointerdown",
+    function (event) {
+      if (event.pointerType === "touch") {
+        mascotState.lastTouchAt = Date.now();
+      }
+    },
+    true
+  );
   // 交给本模块仲裁后，旧的 click → toggleFab 通道要关掉（见 bindEvents 里的守卫）
   window.__zhzMascotGesture = true;
 
@@ -16689,13 +16840,16 @@ function mascotInitGesture() {
       window.clearTimeout(mascotState.resizeTimer);
       mascotState.resizeTimer = window.setTimeout(function () {
         mascotState.safeInsets = mascotReadSafeInsets();
+        mascotApplySize(); // 视口变了，按新基准重算幽灵尺寸（实时、不刷新）
         mascotLayoutFabMenu();
-        const current = $("fab");
-        if (current && (current.style.left || current.style.top)) {
-          const rect = current.getBoundingClientRect();
-          const safe = mascotClamp(rect.left, rect.top);
+        // v0.16.6：位置一律由「中心点比例 × 新视口 − 新尺寸/2」重算，
+        // 绝不读 getBoundingClientRect() 反推 —— 那会把上一次尺寸变化造成的偏移当成用户意图，
+        // 反复缩放就会累积漂移（用户报的「多次缩放位置乱跳」）。
+        // 当前端的键没有记录时（例如从桌面拖到 600px 跨过了 768 断点）用内存比例兜底。
+        const savedPos = mascotReadPos() || mascotState.lastRatio;
+        if (savedPos) {
+          const safe = mascotPosFromRatio(savedPos);
           mascotApplyFabPos(safe.left, safe.top);
-          mascotSavePos(safe.left, safe.top);
         }
         if (!mascotIsChatOpen()) {
           return;
@@ -16705,6 +16859,60 @@ function mascotInitGesture() {
     },
     { passive: true }
   );
+}
+
+/* ---------- 右键降透明 / 面板临时降透明（避免遮挡） ---------- */
+
+function mascotRestoreFab() {
+  const fab = $("fab");
+  window.clearTimeout(mascotState.fabDimTimer);
+  mascotState.fabDimTimer = 0;
+  if (fab) {
+    fab.classList.remove("is-fab-dim");
+  }
+}
+
+/** 右键 FAB：临时把幽灵调到 0.28，2.5s 后平滑恢复；重复右键重置计时 */
+function mascotDimFab() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  fab.classList.add("is-fab-dim");
+  window.clearTimeout(mascotState.fabDimTimer);
+  mascotState.fabDimTimer = window.setTimeout(function () {
+    fab.classList.remove("is-fab-dim");
+    mascotState.fabDimTimer = 0;
+  }, 2500);
+}
+
+/** 屏蔽原生右键菜单并降透明（右键不参与左键手势，清掉可能残留的单击/长按定时器） */
+function mascotFabContextMenu(event) {
+  event.preventDefault();
+  window.clearTimeout(mascotGesture.longTimer);
+  window.clearTimeout(mascotGesture.clickTimer);
+  mascotDimFab();
+}
+
+function mascotClearChatDim() {
+  window.clearTimeout(mascotState.chatDimTimer);
+  mascotState.chatDimTimer = 0;
+  const panel = $("mascot-chat");
+  if (panel) {
+    panel.classList.remove("is-auto-dim");
+  }
+}
+
+/** 鼠标移出面板 1.2s 后自动降到 0.35，让用户看清被遮挡的内容 */
+function mascotScheduleChatDim() {
+  window.clearTimeout(mascotState.chatDimTimer);
+  mascotState.chatDimTimer = window.setTimeout(function () {
+    mascotState.chatDimTimer = 0;
+    const panel = $("mascot-chat");
+    if (panel && mascotIsChatOpen()) {
+      panel.classList.add("is-auto-dim");
+    }
+  }, 1200);
 }
 
 /* ---------- 聊天面板 ---------- */
@@ -16817,8 +17025,13 @@ function mascotOpenChat() {
     return;
   }
   closeFab();
+  // 清掉可能残留的隐藏定时器：防止旧 timer 把刚打开的新面板在 200ms 后隐藏掉
+  window.clearTimeout(mascotState.chatHideTimer);
+  mascotState.chatHideTimer = 0;
   // 顺序很重要：先取消 hidden 才能量到真实尺寸，再做定位，最后加 is-open 播入场动画
   panel.hidden = false;
+  mascotClearChatDim(); // 复位自动降透明 + 清计时器
+  panel.style.opacity = "";
   mascotPlaceChat();
   panel.classList.remove("is-open");
   void panel.offsetWidth;
@@ -16844,16 +17057,20 @@ function mascotOpenChat() {
 function mascotCloseChat() {
   const panel = $("mascot-chat");
   const fab = $("fab");
+  // 先清掉可能残留的隐藏定时器（防御：关→开→关 连续操作时旧 timer 不得追杀新面板）
+  window.clearTimeout(mascotState.chatHideTimer);
+  mascotState.chatHideTimer = 0;
   if (fab) {
     fab.classList.remove("is-talking");
   }
-  if (!panel || panel.hidden) {
+  mascotClearChatDim();
+  if (!panel) {
     return;
   }
-  panel.classList.remove("is-open");
-  window.setTimeout(function () {
-    panel.hidden = true;
-  }, 200);
+  // 立即隐藏：不再等 200ms 淡出，避免「淡出残留 / 看起来关不掉」。hidden 命中后即 display:none。
+  panel.classList.remove("is-open", "is-auto-dim");
+  panel.style.opacity = "";
+  panel.hidden = true;
 }
 
 async function mascotSendChat() {
@@ -16867,7 +17084,10 @@ async function mascotSendChat() {
     toast(MASCOT_CHAT_EMPTY_HINT, "info", { exclusive: true });
     return;
   }
-  const history = mascotState.chatHistory.slice(-8);
+  // 历史只带最近 8 条，且单条 content 截断到 500 字，避免超长回复撑爆请求体（后端也限 8 条）
+  const history = mascotState.chatHistory.slice(-8).map(function (m) {
+    return { role: m.role, content: String(m.content || "").slice(0, 500) };
+  });
   mascotAppendMessage("user", text);
   mascotState.chatHistory.push({ role: "user", content: text });
   input.value = "";
@@ -16956,22 +17176,42 @@ function mascotInitChat() {
       mascotOpenChat();
     });
   }
-  // 点面板外面收起来（打开那一刻的点击不算）
-  document.addEventListener("click", function (event) {
-    if (!mascotIsChatOpen()) {
-      return;
+  // 点面板外任何地方立刻收起：capture 阶段监听 pointerdown，避免被页面内其它 click 冒泡拦掉；
+  // 打开那一刻 220ms 内的按下不算（防止长按开聊的同一手势又把它关掉）。点 FAB 本身也收起。
+  document.addEventListener(
+    "pointerdown",
+    function (event) {
+      if (!mascotIsChatOpen()) {
+        return;
+      }
+      if (Date.now() - mascotState.chatOpenedAt < 220) {
+        return;
+      }
+      if (panel.contains(event.target)) {
+        return;
+      }
+      mascotCloseChat();
+    },
+    true
+  );
+  // 面板上右键 → 立即关闭（比找 × 更快，桌面端）
+  const finePointer = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+  if (finePointer) {
+    panel.addEventListener("contextmenu", function (event) {
+      event.preventDefault();
+      mascotCloseChat();
+    });
+  }
+  // 鼠标移出面板 1.2s 后自动降到 0.35 避免遮挡，移回立即恢复
+  panel.addEventListener("mouseenter", function () {
+    window.clearTimeout(mascotState.chatDimTimer);
+    mascotState.chatDimTimer = 0;
+    panel.classList.remove("is-auto-dim");
+  });
+  panel.addEventListener("mouseleave", function () {
+    if (mascotIsChatOpen()) {
+      mascotScheduleChatDim();
     }
-    if (Date.now() - mascotState.chatOpenedAt < 320) {
-      return;
-    }
-    if (panel.contains(event.target)) {
-      return;
-    }
-    const fab = $("fab");
-    if (fab && fab.contains(event.target)) {
-      return;
-    }
-    mascotCloseChat();
   });
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && mascotIsChatOpen()) {

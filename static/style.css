@@ -5758,7 +5758,8 @@ body {
 .bubble-stack {
   position: fixed;
   right: 22px;
-  bottom: 100px;
+  /* v0.16.6：100px 时大号幽灵（球顶外扩到离底 98px）会和最后一条气泡贴脸，抬到 108px */
+  bottom: 108px;
   z-index: 1080;
   display: flex;
   flex-direction: column-reverse;
@@ -5766,6 +5767,18 @@ body {
   width: 328px;
   max-width: calc(100vw - 32px);
   pointer-events: none;
+}
+
+/* v0.16.6：手机端气泡栈必须让位给幽灵和它展开的 4 个入口。
+   幽灵球底 = 底部导航(58) + 16；展开态最高的入口是 shot（向上 92px，自身高 46）→
+   顶边离视口底 ≈ 58 + 16 + 92 + 23 = 189px。这里取 201px + 12px 间距 = 213px 起，
+   保证气泡底边永远高于 FAB 顶边和 4 个入口，C3 报的「问候气泡盖住幽灵/菜单」不再出现。 */
+@media (max-width: 768px) {
+  .bubble-stack {
+    right: 12px;
+    bottom: calc(var(--mtab-h, 58px) + 213px);
+    max-width: calc(100vw - 24px);
+  }
 }
 
 .bubble {
@@ -5934,9 +5947,14 @@ body {
   }
 }
 
-[data-theme="dark"] .bubble {
-  background: #1b2536;
-  border-color: #2b3648;
+/* v0.16.6：原来写死 #1b2536 / #2b3648，5 个暗色皮肤长得一模一样，而旁边的聊天面板
+   是随主题走的（var(--surface-2)），同一个组件两种底色。改回令牌：
+   背景 surface-2 / 边框 line / 文字 text-main，5 个皮肤各自正确。 */
+[data-theme="dark"] .bubble,
+[data-mode="dark"] .bubble {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--text-main);
 }
 
 /* ---------- 8. 悬浮球四向 + 帮助弹窗 ---------- */
@@ -16907,8 +16925,8 @@ body.chart-fs-open .main {
    尺寸统一走 --mascot-w（JS 按设置写入 40/48/54）；换定稿造型后 viewBox 为
    -18 0 396 410，宽高比 396:410，故高度系数 = 410/396 ≈ 1.0354。 */
 .fab .fab-ball svg.fab-mascot {
-  width: var(--mascot-w, 48px);
-  height: calc(var(--mascot-w, 48px) * 1.0354);
+  width: var(--mascot-w, 64px);
+  height: calc(var(--mascot-w, 64px) * 1.0354);
   transform-box: view-box;
   transform-origin: 50% 50%;
 }
@@ -16972,11 +16990,13 @@ body.chart-fs-open .main {
   color: #0A1420; /* 描边 currentColor：亮色深墨蓝 */
 }
 
+/* v0.16.6：暗色描边原为 #CBD5E1，压在 #E8EEF5 身体上仅 1.27:1（幽灵成了「白贴纸」，边界糊掉）。
+   换成 #64748B，对 #E8EEF5 实测 4.07:1（同口径 4.18:1），满足非文字图形 3:1 基线。 */
 [data-theme="dark"] .fab-mascot,
 [data-theme="dark"] .mascot-svg,
 [data-mode="dark"] .fab-mascot,
 [data-mode="dark"] .mascot-svg {
-  color: #CBD5E1; /* 暗色下深墨蓝会消失，换浅灰蓝 */
+  color: #64748B;
 }
 
 .fab-mascot .mascot-body,
@@ -16997,14 +17017,59 @@ body.chart-fs-open .main {
   fill: #E8EEF5; /* 纯白在暗色背景上过曝 */
 }
 
+/* v0.16.6：两只小脚原本写死 #0A1420，暗底上 1.01~1.06:1 等于隐形（幽灵像被切掉下半身）。
+   暗色改用 #94A3B8（对 #131C2B 实测 7.34:1）；亮色保持深墨蓝。脚是「形体」不是「表情」，
+   所以要跟主题走；眼睛/嘴是画在白身体上的，必须始终 #0A1420。
+   选择器双写：.mascot-foot 是规范 class；`> g[fill="#0A1420"] rect` 兜住还没加 class 的旧标记。 */
+.mascot-foot,
+.fab-mascot > g[fill="#0A1420"] rect,
+.mascot-svg > g[fill="#0A1420"] rect {
+  fill: #0A1420;
+}
+
+[data-theme="dark"] .mascot-foot,
+[data-theme="dark"] .fab-mascot > g[fill="#0A1420"] rect,
+[data-theme="dark"] .mascot-svg > g[fill="#0A1420"] rect,
+[data-mode="dark"] .mascot-foot,
+[data-mode="dark"] .fab-mascot > g[fill="#0A1420"] rect,
+[data-mode="dark"] .mascot-svg > g[fill="#0A1420"] rect {
+  fill: #94A3B8;
+}
+
 /* ---------- 1. FAB：去圆底 + 尺寸三档 + 钢笔回退 ---------- */
 
+/* v0.16.6：球体尺寸必须跟着 --mascot-w 一起走。
+   原来球是死高 58px（手机 50px）+ 网格 padding:1px 6px，大号 64px 图形被塞进 50px 球里：
+   图形溢出 7px 出去、右侧溢出区不在按钮内 → 看得见点不动（U3 实测手机图形距右缘仅 2px、
+   右边约 20px 热区丢失）。
+   这里用「left/top 50% + 负外边距」把球居中放大，不动 transform，
+   所以 hover/active/is-open/is-dragging 那几条 transform 全部原样有效，
+   热区自动覆盖整个可见图形。8px 是呼吸内边距（描边 + 投影不贴边）。 */
 .fab .fab-ball,
 .fab.fab-menu .fab-ball {
   background: transparent;
   border: 0;
   box-shadow: none;
-  overflow: visible; /* 大号 48px 的小幽灵裙底会略超出球体 */
+  overflow: visible; /* 投影 / 摆动时两侧仍要能画出去 */
+  inset: auto;
+  left: 50%;
+  top: 50%;
+  padding: 0;
+  grid-template-columns: minmax(0, 1fr);
+  width: calc(var(--mascot-w, 64px) + 8px);
+  height: calc(var(--mascot-w, 64px) * 1.0354 + 8px);
+  margin-left: calc((var(--mascot-w, 64px) + 8px) * -0.5);
+  margin-top: calc((var(--mascot-w, 64px) * 1.0354 + 8px) * -0.5);
+}
+
+/* 关掉小幽灵时退回 58px 蓝底钢笔圆按钮，尺寸不再跟 --mascot-w */
+body.mascot-off #fab .fab-ball {
+  inset: 0;
+  left: auto;
+  top: auto;
+  width: 58px;
+  height: 58px;
+  margin: 0;
 }
 
 .fab .fab-ball:hover,
@@ -17021,8 +17086,8 @@ body.chart-fs-open .main {
 /* 小幽灵本体：尺寸走 --mascot-w（40/48/54），点击热区仍是 58px 的球体。
    换定稿造型后 viewBox 396:410，高度系数 1.0354；此处是唯一尺寸源。 */
 .fab .fab-ball svg.fab-mascot {
-  width: var(--mascot-w, 48px);
-  height: calc(var(--mascot-w, 48px) * 1.0354);
+  width: var(--mascot-w, 64px);
+  height: calc(var(--mascot-w, 64px) * 1.0354);
 }
 
 .fab .fab-ball .fab-mascot-wrap {
@@ -17143,37 +17208,32 @@ body.mascot-off #fab .fab-chat-entry {
   animation: none;
 }
 
-.fab .fab-ball .fab-mascot .mascot-ear {
-  transform-box: fill-box;
-  transform-origin: 50% 100%;
-  animation: mascotEarSway var(--mascot-ear-period, 3.5s) ease-in-out infinite;
+/* v0.16.6：定稿造型把耳朵并进身体 path 了（拆开单独画会在接缝处露描边缝，之前踩过坑），
+   所以 mascotEarSway 根本没有作用对象 —— C5 实测 #fab 里 .mascot-ear 节点数 = 0，动画空转。
+   改成对整个幽灵做极轻微的左右摇摆（±1.8deg，周期跟活跃指数走），
+   观感上等价于「耳朵在轻轻晃」，又完全不影响剪影和点击热区。
+   挂在 svg 上（而不是 wrap）是为了和 wrap 的漂浮 translateY 各管一个属性，互不覆盖。 */
+.fab .fab-ball .fab-mascot {
+  transform-box: view-box;
+  transform-origin: 50% 92%;
+  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite;
 }
 
-.fab .fab-ball .fab-mascot .mascot-ear.is-right {
-  animation-name: mascotEarSwayR;
-}
-
-@keyframes mascotEarSway {
+@keyframes mascotGhostSway {
   0%,
   100% {
-    transform: rotate(calc(var(--mascot-ear-tilt, 3deg) * -1));
+    transform: rotate(-1.8deg);
   }
   50% {
-    transform: rotate(var(--mascot-ear-tilt, 3deg));
+    transform: rotate(1.8deg);
   }
 }
 
-@keyframes mascotEarSwayR {
-  0%,
-  100% {
-    transform: rotate(var(--mascot-ear-tilt, 3deg));
-  }
-  50% {
-    transform: rotate(calc(var(--mascot-ear-tilt, 3deg) * -1));
-  }
-}
-
-#fab[data-mascot-activity="0"] .fab-mascot .mascot-ear {
+/* 安静档不摇摆；拖拽 / 抚摸 / 说话 / 点击旋转时让位给各自的动画 */
+#fab[data-mascot-activity="0"] .fab-mascot,
+#fab.is-dragging .fab-mascot,
+#fab.is-petting .fab-mascot,
+#fab.is-talking .fab-mascot {
   animation: none;
 }
 
@@ -17299,29 +17359,64 @@ body.mascot-off #fab .fab-chat-entry {
 /* ---------- 5. 聊天入口：小幽灵右肩上的聊天气泡小徽标 ---------- */
 /* 位置放在扇形菜单（左上四分之一圆）够不到的地方：球体右上角，不遮挡任何 action。 */
 
+/* v0.16.6：徽标原来 24px、压在幽灵右耳上（点头顶会误开聊天），而且写死蓝渐变，
+   在 amber 暖橙暗色皮肤下是页面里唯一的冷色。
+   1) 缩到 18px 并沿 45° 外推到球体外侧空白区（耳尖只到图形 72% 宽，这里从 80% 起，不再重叠）；
+   2) 颜色改走 var(--brand-blue) / var(--text-on-brand)，六个皮肤自动同色系；
+   3) 手机端用 ::before 撑出 40px 热区（视觉仍是 18px），解决「24px 图标点不动」——
+      热区向上/右偏，避开耳朵与幽灵本体。 */
 .fab-chat-entry {
   position: absolute;
-  top: -3px;
-  right: -3px;
+  top: -6px;
+  right: -6px;
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
   padding: 0;
   border: 2px solid var(--surface);
   border-radius: 50%;
-  background: linear-gradient(135deg, #38bdf8, #2563eb);
-  color: #fff;
-  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.38);
+  background: var(--brand-blue);
+  color: var(--text-on-brand);
+  box-shadow: 0 3px 9px rgba(15, 23, 42, 0.28);
   cursor: pointer;
   opacity: 0.92;
   transition: transform 0.18s ease, opacity 0.18s ease;
 }
 
+.fab-chat-entry::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
+/* 手机端：视觉放到 20px（仍不压耳），热区撑到 40×40。
+   幽灵在手机上只占 52px 宽、球距屏幕右缘仅 14px，
+   所以热区只能「向上 + 向左」长：right -8 恰好抵到视口右缘（不裁切），left -12 落在右耳外缘，
+   上下则是 -18 / -2 —— 头顶正中（x≈344~349）不在热区内，点头顶仍然是小幽灵自己。 */
+@media (max-width: 768px) {
+  .fab-chat-entry {
+    top: -14px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+  }
+
+  .fab-chat-entry svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  .fab-chat-entry::before {
+    inset: -24px -8px -2px -16px;
+  }
+}
+
 .fab-chat-entry svg {
-  width: 13px;
-  height: 13px;
+  width: 11px;
+  height: 11px;
 }
 
 /* 徽标只需要图标，文字留给读屏（按钮已带 aria-label） */
@@ -17689,7 +17784,10 @@ body.mascot-off #fab .fab-chat-entry {
   border: 0;
   border-radius: 10px;
   background: var(--brand-blue);
-  color: #fff;
+  /* v0.16.6：原来写死 #fff，在 mint_dark(1.92)/amber_dark(2.15)/violet_dark(2.72)/
+     midnight_dark(2.98) 四个暗色皮肤上全部不达 4.5:1。--text-on-brand 已按皮肤给到深墨色
+     （#04211A / #1A1206 / #150F26 / #0B1020），实测 ≥8:1。 */
+  color: var(--text-on-brand);
   font-size: 12.8px;
   font-weight: 600;
   cursor: pointer;
@@ -17863,6 +17961,35 @@ body.mascot-off #fab .fab-chat-entry {
   }
 
   .fab-chat-entry,
+  .mascot-chat {
+    transition: none !important;
+  }
+}
+
+/* ==================================================================
+ * v0.16.5：尺寸比例自适应 + 右键降透明 + 面板自动降透明
+ * 1) FAB 右键 → 幽灵临时降到 0.28，2.5s 后平滑恢复；pointer-events 保持可用。
+ * 2) 面板鼠标移出 1.2s 后自动降到 0.35，避免遮挡信息；移回立即恢复 1。
+ * 3) reduced-motion 下透明度变化保留、过渡改瞬时。
+ * ================================================================== */
+.fab .fab-ball .fab-mascot-wrap,
+.fab .fab-ball .fab-pen {
+  transition: opacity 0.3s ease;
+}
+
+.fab.fab-menu.is-fab-dim .fab-mascot-wrap,
+.fab.fab-menu.is-fab-dim .fab-pen {
+  opacity: 0.28;
+}
+
+/* 面板自动降透明（仅在 is-open 时生效，关闭后一律复位） */
+.mascot-chat.is-open.is-auto-dim {
+  opacity: 0.35;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fab .fab-ball .fab-mascot-wrap,
+  .fab .fab-ball .fab-pen,
   .mascot-chat {
     transition: none !important;
   }
