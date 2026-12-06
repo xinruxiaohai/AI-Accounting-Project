@@ -17001,6 +17001,10 @@ body.chart-fs-open .main {
 .fab-mascot,
 .mascot-svg {
   color: #0A1420; /* 描边 currentColor：亮色深墨蓝 */
+  /* v0.16.10（F4）：bodyFill 渐变端点走变量，亮暗主题只换端点色，
+     不再用 CSS fill 覆盖 SVG 的 url(#...) 渐变（那样会把设计稿渐变整层抹掉）。 */
+  --mascot-body-top: #FFFFFF;
+  --mascot-body-bottom: #F7FAFC;
 }
 
 /* v0.16.6：暗色描边原为 #CBD5E1，压在 #E8EEF5 身体上仅 1.27:1（幽灵成了「白贴纸」，边界糊掉）。
@@ -17010,24 +17014,15 @@ body.chart-fs-open .main {
 [data-mode="dark"] .fab-mascot,
 [data-mode="dark"] .mascot-svg {
   color: #64748B;
+  --mascot-body-top: #E8EEF5;
+  --mascot-body-bottom: #DCE5EF;
 }
 
-.fab-mascot .mascot-body,
-.fab-mascot .mascot-ear,
-.mascot-svg .mascot-body,
-.mascot-svg .mascot-ear {
-  fill: #FFFFFF;
-}
-
-[data-theme="dark"] .fab-mascot .mascot-body,
-[data-theme="dark"] .fab-mascot .mascot-ear,
-[data-mode="dark"] .fab-mascot .mascot-body,
-[data-mode="dark"] .fab-mascot .mascot-ear,
-[data-theme="dark"] .mascot-svg .mascot-body,
-[data-theme="dark"] .mascot-svg .mascot-ear,
-[data-mode="dark"] .mascot-svg .mascot-body,
-[data-mode="dark"] .mascot-svg .mascot-ear {
-  fill: #E8EEF5; /* 纯白在暗色背景上过曝 */
+/* 耳内淡薄荷与脚下柔光都是装饰层，不参与指针命中 */
+.mascot-ear,
+.mascot-glow,
+.mascot-chest-mark {
+  pointer-events: none;
 }
 
 /* v0.16.6：两只小脚原本写死 #0A1420，暗底上 1.01~1.06:1 等于隐形（幽灵像被切掉下半身）。
@@ -18558,4 +18553,70 @@ body.mascot-off #fab .fab-chat-entry {
    不带 !important 的话 hidden 属性等于没用，三组内容会同时露出来。 */
 .settings-group[hidden] {
   display: none !important;
+}
+
+/* ==================================================================
+ * v0.16.10（F）：胸标徽章 / 3D 画布让位 / FAB 扇形入口的 JS 几何
+ * 旧规则里的 translate(-92px…) 只作为无 JS 时的视觉兜底；实际距离
+ * 全部由 script.js 的 mascotLayoutFabMenu() 按可见球体半径写成内联样式。
+ * ================================================================== */
+
+/* 胸标：完整 Z+4 symbol（设计稿真值）；小尺寸退化成加粗 Z，绝不再是纯绿点。
+   .mascot-chest-compact 由 mascotUpdateChestCompact() 按 FAB 实时宽度切换，
+   mascotSvgHtml() 则按渲染 px 直接写死在 <svg class> 上。 */
+.mascot-chest-z {
+  display: none;
+}
+.mascot-chest-compact .mascot-chest-use {
+  display: none;
+}
+.mascot-chest-compact .mascot-chest-z {
+  display: block;
+}
+
+/* G 的 3D canvas 只在待机且 Mascot3D 可用时显示；SVG 留 DOM 供交互态恢复 */
+#fab .fab-mascot-wrap > canvas#fab-mascot-3d {
+  display: none !important;
+  pointer-events: none;
+}
+#fab.fab-3d-on .fab-mascot-wrap > canvas#fab-mascot-3d {
+  display: block !important;
+}
+#fab .fab-mascot {
+  transition: opacity 0.18s ease;
+}
+#fab.fab-3d-on .fab-mascot {
+  opacity: 0;
+}
+
+/* 窄屏短标签方向跟随 JS 算出的实际径向，不再依赖旧 data-fan-flip-* */
+@media (max-width: 575.98px) {
+  #fab .fab-action[data-fan-label="left"] .fab-action-label {
+    right: calc(100% + 6px);
+    left: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  #fab .fab-action[data-fan-label="right"] .fab-action-label {
+    left: calc(100% + 6px);
+    right: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  #fab .fab-action[data-fan-label="up"] .fab-action-label {
+    bottom: calc(100% + 6px);
+    top: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  #fab .fab-action[data-fan-label="down"] .fab-action-label {
+    top: calc(100% + 6px);
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
 }
