@@ -7,34 +7,34 @@
   <meta name="description" content="智汇账 · 您的 AI 资产管家：一分钟记清每一笔，预算、日历、图表与资产一屏掌握。">
   <meta name="theme-color" content="#2563eb">
   <!-- PWA：可从浏览器「安装」到桌面，离线也能打开基本界面 -->
-  <link rel="manifest" href="/manifest.json?v=0.16.6">
-  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.6">
+  <link rel="manifest" href="/manifest.json?v=0.16.9">
+  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.9">
   <!-- v0.13.7：苹果设备添加桌面固定用主 Logo（1024 源图，iOS 自行缩放）；v0.14.0 图标路径加版本号刷新缓存 -->
-  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.6">
+  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.9">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="智汇账">
   <!-- Bootstrap 5 已下载到 static/vendor，本地引用，断网也能用 -->
   <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
   <!-- 自己的样式放在 Bootstrap 之后，才能覆盖它 -->
-  <link rel="stylesheet" href="/static/style.css?v=0.16.6">
-  <link rel="stylesheet" href="/static/v0142.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/style.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/v0142.css?v=0.16.9">
   <!-- v0.15：顶部临时通知跑马灯（首页 / 登录页 / 注册页共用，叠在 auth-gate 之上） -->
-  <link rel="stylesheet" href="/static/v0143.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/v0143.css?v=0.16.9">
   <!-- v0.15：手机号绑定 / 修改弹窗（磨砂玻璃） -->
-  <link rel="stylesheet" href="/static/v01432.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/v01432.css?v=0.16.9">
   <!-- v0.15：移动端 UI 优化末尾覆盖层（暖色强调 / 头像入口 / 筛选折叠） -->
-  <link rel="stylesheet" href="/static/v01435.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/v01435.css?v=0.16.9">
   <!-- v0.15.1：六套主题配色令牌 + 可访问性覆盖层（不 bump 版本串） -->
-  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.9">
   <!-- v0.15.3 · Agent A：设置弹窗定尺（920×680）+ 侧边栏图标尺寸，只覆盖不重写 -->
-  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.9">
   <!-- BIZ-V0151 业务专项覆盖层（月度结账 / 周期模板 / 报销进阶） -->
-  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.9">
   <!-- v0.15.2：账户与分类实体图标 logo 呈现层（放在最后覆盖 object-fit） -->
-  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.9">
   <!-- v0.15.2 · Agent A：移动端页面栈（账户 → 全屏二级页），桌面端一条规则都不生效 -->
-  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.6">
+  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.9">
   <!-- v0.15.5：图表页新增「收支对比 / 累计结余」两张卡片的局部样式。
        只作用于这两个 id，不改 style.css 里的既有规则；颜色一律取主题变量。 -->
   <style>
@@ -1974,9 +1974,20 @@
         </div>
 
         <section id="settings-pane-personal" class="settings-pane">
+          <!-- v0.16.9（P8）：个性化页 6 个分组太长，加二级切换（不做锚点滚动）。
+               切换条粘在 pane 顶部，状态存 localStorage["zhz_settings_subtab_v1"]，默认 mascot。
+               视觉（sticky / 胶囊 / 暗色 / focus）由 C 的 .settings-subtabs / .settings-subtab 负责。 -->
+          <div class="settings-subtabs" role="tablist" aria-label="个性化设置分类">
+            <button type="button" class="settings-subtab is-active" role="tab" id="settings-subtab-mascot"
+                    data-settings-subtab="mascot" aria-selected="true">小幽灵</button>
+            <button type="button" class="settings-subtab" role="tab" id="settings-subtab-look"
+                    data-settings-subtab="look" aria-selected="false">外观</button>
+            <button type="button" class="settings-subtab" role="tab" id="settings-subtab-layout"
+                    data-settings-subtab="layout" aria-selected="false">界面</button>
+          </div>
           <!-- v0.16.6（C3 P1）：账小幽设置分组整组前置到个性化首屏，打开设置即见，不做锚点滚动。
                关掉「显示」会退回 F1 之前的钢笔小按钮（功能完全不变），而不是把入口藏掉。 -->
-          <div class="settings-group">
+          <div class="settings-group" data-settings-group="mascot" id="settings-group-mascot">
             <span class="settings-label">账小幽</span>
             <label class="mascot-switch" for="mascot-show">
               <input type="checkbox" id="mascot-show" checked>
@@ -1985,11 +1996,11 @@
             </label>
             <div class="mascot-row">
               <span class="mascot-row-label">大小</span>
-              <div class="mascot-size-choice" role="radiogroup" aria-label="小幽灵大小">
-                <button type="button" class="mascot-size-pill" data-mascot-size="sm" role="radio" aria-checked="false">小</button>
-                <button type="button" class="mascot-size-pill is-active" data-mascot-size="md" role="radio" aria-checked="true">中</button>
-                <button type="button" class="mascot-size-pill" data-mascot-size="lg" role="radio" aria-checked="false">大</button>
-              </div>
+              <!-- v0.16.9（P7）：三档药丸改为无级滑块，0~100 映射 0.70×~2.00×。
+                   外观由 C 并入 #mascot-activity 那一套（同款轨道 / focus / 暗色），不再包额外容器。 -->
+              <input type="range" id="mascot-size" min="0" max="100" step="1" value="23"
+                     aria-label="小幽灵大小，0 到 100 无级可调">
+              <span class="mascot-size-text" id="mascot-size-text">100%</span>
             </div>
             <div class="mascot-row">
               <span class="mascot-row-label">活跃指数</span>
@@ -2005,7 +2016,7 @@
             </div>
             <p class="settings-hint">活跃指数越高，小幽灵眨眼、摆耳、主动说话的频率越高；调到「安静」就只剩极轻的漂浮，但记账反馈仍会保留。</p>
           </div>
-          <div class="settings-group">
+          <div class="settings-group" data-settings-group="look">
             <span class="settings-label">外观模式</span>
             <!-- v0.15.3：模式（亮/暗）与主题色（5 套）是两个正交维度，切其一不动其二 -->
             <div class="theme-mode" id="theme-mode" role="radiogroup" aria-label="外观模式">
@@ -2014,7 +2025,7 @@
             </div>
             <p class="settings-hint">亮色 / 暗色只改明暗，不会改掉下面选的主题色。</p>
           </div>
-          <div class="settings-group">
+          <div class="settings-group" data-settings-group="look">
             <span class="settings-label">主题色</span>
             <!-- v0.15.3：五套主题色，每套都有亮/暗两档；键盘 Tab / 方向键可达 -->
             <div class="theme-choice" id="theme-choice" role="radiogroup" aria-label="主题色，共五套">
@@ -2341,16 +2352,16 @@
             }
           })();
           </script>
-          <div class="settings-group">
+          <div class="settings-group" data-settings-group="look">
             <span class="settings-label">品牌图标主题</span>
             <div class="brand-logo-grid" id="brand-logo-grid" role="radiogroup" aria-label="品牌图标主题"></div>
             <p class="settings-hint">共 8 款，只影响本机侧边栏与登录页的品牌图标；浏览器标签页和 PWA 桌面图标固定使用默认 Logo。</p>
           </div>
-          <div class="settings-group">
+          <div class="settings-group" data-settings-group="layout">
             <span class="settings-label">首页卡片显示</span>
             <div class="card-visibility" id="card-visibility"></div>
           </div>
-          <div class="settings-group icon-picker">
+          <div class="settings-group icon-picker" data-settings-group="layout">
             <span class="settings-label">分类 / 账户图标</span>
             <div class="icon-picker-row">
               <label class="icon-picker-field">
@@ -3319,11 +3330,14 @@
           </g>
           <path d="M162 200 Q180 224 198 200 Z" fill="#0A1420"/>
         </g>
-        <!-- 说话：圆点眼 + 细线圆嘴 -->
+        <!-- 说话：圆点眼 + 可动的下巴（v0.16.9 P5）。原来是静态 r=15 圆嘴，
+             再没有任何动画，所以用户说「嘴巴完全不会动」。
+             现在嘴拆成 .mascot-jaw 组，由 C 的 CSS（mascotJawTalk 关键帧 + scaleY）
+             驱动张合；类名是 B/C 唯一接口，逐字一致，不许改名。 -->
         <g class="mascot-face face-talk">
           <circle cx="152.5" cy="168" r="15.5" fill="#0A1420"/>
           <circle cx="207.5" cy="168" r="15.5" fill="#0A1420"/>
-          <circle cx="180" cy="214" r="15" fill="none" stroke="#0A1420" stroke-width="5.5"/>
+          <g class="mascot-jaw"><ellipse cx="180" cy="212" rx="14" ry="9" fill="#0A1420"/></g>
         </g>
       </svg>
     </span>
@@ -3364,6 +3378,22 @@
     <p class="mascot-chat-empty" id="mascot-chat-empty">我是小幽，记账的事都可以问我</p>
   </div>
   <form class="mascot-chat-foot" id="mascot-chat-form">
+    <!-- v0.16.9（B4 P6）：聊天框直接传图记账。三个入口共用一条链路
+         （按钮选图 / 面板内拖拽 / 面板聚焦时 Ctrl+V 粘贴），全部走
+         readOriginalImageFile → postShotImage → 现成的防重确认弹窗。 -->
+    <input type="file" id="mascot-chat-file" accept="image/*" multiple hidden
+           class="visually-hidden" aria-hidden="true" tabindex="-1">
+    <button class="icon-btn mascot-chat-img" type="button" id="mascot-chat-img"
+            style="flex:0 0 auto"
+            aria-label="发一张账单截图，让小幽直接记账" title="发张账单截图，我直接记">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+        <circle cx="8.5" cy="9.5" r="1.5"></circle>
+        <path d="m4 17 4.6-4.6a1.6 1.6 0 0 1 2.3 0L16 17"></path>
+        <path d="m14.4 14.4 1.9-1.9a1.6 1.6 0 0 1 2.3 0L21 15"></path>
+      </svg>
+    </button>
     <textarea class="mascot-chat-input" id="mascot-chat-input" rows="1" maxlength="300"
               placeholder="说说你想记的账…" aria-label="给小幽发消息"></textarea>
     <button class="mascot-chat-send" type="submit" id="mascot-chat-send">发送</button>
@@ -3521,28 +3551,28 @@
 <script src="/static/vendor/echarts.min.js"></script>
 <!-- Sortable：分类 / 账户拖拽排序，本地引入 -->
 <script src="/static/vendor/sortable.min.js"></script>
-<script src="/static/auth-v012.js?v=0.16.6"></script>
-<script src="/static/access-guard.js?v=0.16.6"></script>
+<script src="/static/auth-v012.js?v=0.16.9"></script>
+<script src="/static/access-guard.js?v=0.16.9"></script>
 <!-- 业务逻辑：切页、三栏看板、账单表格、记账弹窗、资产页、分类管理、日历、通知、主题 -->
-<script src="/static/script.js?v=0.16.6"></script>
+<script src="/static/script.js?v=0.16.9"></script>
 <!-- v0.15.2 · Agent A：包装 script.js 的 selectAccount，实现移动端页面栈（不改 script.js 本体） -->
-<script src="/static/mobile-stack-v0152.js?v=0.16.6" defer></script>
+<script src="/static/mobile-stack-v0152.js?v=0.16.9" defer></script>
   <!-- BIZ-V0151 业务专项：独立 JS，避免与 F 并行期的 script.js 冲突 -->
-  <script src="/static/biz-v0151.js?v=0.16.6"></script>
+  <script src="/static/biz-v0151.js?v=0.16.9"></script>
 <!-- v0.15：全局跑马灯。放在 script.js 之后，才能拿到 window.__zhRefresh -->
-<script src="/static/marquee-v0143.js?v=0.16.6" defer></script>
-<script src="/static/charts-v013.js?v=0.16.6"></script>
+<script src="/static/marquee-v0143.js?v=0.16.9" defer></script>
+<script src="/static/charts-v013.js?v=0.16.9"></script>
 <!-- v0.13.3：投资账户双视图看板（持仓 / 流水），依赖 script.js 的公共设施，必须放在它之后 -->
-<script src="/static/invest-v0133.js?v=0.16.6"></script>
+<script src="/static/invest-v0133.js?v=0.16.9"></script>
 <!-- v0.14.2：我的反馈对话流（依赖 script.js 的工单列表，必须放在它之后）；v0.15.3 起权限管理面板已从用户端移除 -->
-<script src="/static/user-feedback-v0142.js?v=0.16.6"></script>
+<script src="/static/user-feedback-v0142.js?v=0.16.9"></script>
 <!-- v0.15.4：设置页「最近登录设备」面板（按需加载，独立于 script.js） -->
-<script src="/static/login-devices-v0154.js?v=0.16.6"></script>
+<script src="/static/login-devices-v0154.js?v=0.16.9"></script>
 <!-- v0.15.4：移动端资产页 —— 顶栏搜索收成图标 + 点开浮层（只在 ≤575.98px 生效） -->
-<script src="/static/mobile-assets-v0154.js?v=0.16.6"></script>
+<script src="/static/mobile-assets-v0154.js?v=0.16.9"></script>
 <!-- v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义（独立文件，只在既有骨架上做增量） -->
-<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.6">
-<script src="/static/mutong-v0156.js?v=0.16.6" defer></script>
+<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.9">
+<script src="/static/mutong-v0156.js?v=0.16.9" defer></script>
 
 </body>
 </html>

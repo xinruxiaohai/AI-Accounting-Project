@@ -3073,6 +3073,451 @@ def _mascot_budget_context(hint):
     return sentence
 
 
+# ---------------- v0.16.9：真实数据事实块（解决 P1「这个没有功能」） ----------------
+# 用户问「还有多少预算」，模型只能回「具体预算数字我这边看不到」——因为 prompt 明令
+# 不许看账目，且没有任何真实数据喂给它。这里用**现成只读聚合函数**拼一块纯文本事实，
+# 作为最后一条 system 注入；prompt 只允许照抄这块里的数字，块外一律不许编。
+# 口径红线：不写新 SQL、不改统计口径、不碰 records 写路径；任何异常一律返回 None，
+# 整块不发（宁可只聊不答数，也绝不能 500 或把脏数据喂给模型）。
+_MASCOT_FACTS_MAX_CHARS = 600  # 与 ai_service.MASCOT_FACTS_MAX_CHARS 同一个口径
+# v0.16.9 补：前端 localStorage 的月度预算（script.js readBudget()，默认 3000）不可能进
+# 数据库（budgets 表线上是空的），但它就印在用户首页那张卡上。不接收它，用户问「还有多少
+# 预算」时后端只能诚实说「还没设预算」，而屏幕上是 ¥3,000 / 4% → 第二次判「没有功能」。
+_MASCOT_MONTHLY_BUDGET_MAX = 1e9
+
+
+def _mascot_monthly_budget(raw):
+    """校验前端传来的月度预算：0 < x <= 1e9 的有限数字（bool 不算）。非法一律 None，绝不 500。
+
+    "abc" / -5 / true / 1e12 / None / 字符串 "3000" 全部当没传——宁可回落到库里口径，
+    也不能因为一个脏参数让整条聊天挂掉，更不能把 1e12 这种数印进事实块。
+    """
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+        return None
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 0 or value > _MASCOT_MONTHLY_BUDGET_MAX:
+        return None
+    return round(value, 2)
+
+
+def _mascot_budget_percent(used, limit):
+    """已用百分比（整数，四舍五入）；limit<=0 时返回 0，绝不除零。"""
+    if not limit or limit <= 0:
+        return 0
+    return int(round(float(used) / float(limit) * 100))
+
+
+def _mascot_facts(uid, monthly_budget=None):
+    """拼「本轮可用事实」纯文本块；无数据时也返回事实（"- 本月还没有记账记录"）。
+    数据源（全部只读）：
+      * database.monthly_settlement("YYYY-MM", uid) → income/expense/net/count/categories
+      * database.budget_status(uid, "YYYY-MM")     → total.has_budget/pct
+      * database.list_records()[:3]                → 最近 3 笔（按 id DESC，已有 ORDER BY）
+    monthly_budget：前端 localStorage 里的月度预算（首页卡片上那个数）。有效时它是**第一条**
+    预算行（用户心里的"本月预算"就是它）；库里的预算另起一行、标签必须不同，绝不混成一行。
+    金额一律 %.2f；异常（表缺失/字段缺失/数据层未就绪）→ 返回 None，绝不 500。
+    """
+    budget_override = _mascot_monthly_budget(monthly_budget)
+    try:
+        period = datetime.datetime.now().strftime("%Y-%m")
+        settlement = database.monthly_settlement(period, uid)
+        if not isinstance(settlement, dict):
+            return None
+
+        expense = float(settlement.get("expense") or 0.0)
+        income = float(settlement.get("income") or 0.0)
+        net = float(settlement.get("net") or 0.0)
+        count = int(settlement.get("count") or 0)
+
+        lines = [
+            "【本轮可用事实】以下由系统按当前账号实时统计，可直接引用，但不得改写、推算或新增其它数字：",
+            "（用户问「本月花了多少/还有多少预算/最近记了什么」时，直接照抄下面相同口径的那条，"
+            "不要回答「没拿到数据」）",
+        ]
+        if count <= 0:
+            lines.append("- 本月(%s)还没有记账记录" % period)
+        else:
+            net_text = ("-¥%.2f" % abs(net)) if net < 0 else ("¥%.2f" % net)
+            lines.append(
+                "- 本月(%s)：支出 ¥%.2f，收入 ¥%.2f，结余 %s，共 %d 笔"
+                % (period, expense, income, net_text, count)
+            )
+            categories = settlement.get("categories") or []
+            top = []
+            for item in categories:
+                if not isinstance(item, dict):
+                    continue
+                amount = float(item.get("amount") or 0.0)
+                if amount <= 0:
+                    continue
+                top.append(
+                    "%s ¥%.2f(%d%%)"
+                    % (
+                        str(item.get("name") or "未分类")[:12],
+                        amount,
+                        int(round(float(item.get("pct") or 0.0))),
+                    )
+                )
+                if len(top) >= 3:
+                    break
+            if top:
+                lines.append(
+                    "- "
+                    + ("本月支出前三：" if len(top) >= 3 else "本月支出分类：")
+                    + "、".join(top)
+                )
+
+        # 预算：总预算 / 已用 / 剩余三个数都给（都是本服务算出来的真实数），
+        # 但不给「够不够/宽不宽裕」这类结论——那是模型该闭嘴的地方（甲令）。
+        # v0.16.9 补：首页 localStorage 预算（monthly_budget）优先，且与库里预算分行并列。
+        page_budget = None
+        try:
+            budget = _p2_db.budget_status(uid, period) or {}
+            total = budget.get("total") or {}
+            if total.get("has_budget"):
+                page_budget = {
+                    "amount": float(total.get("amount") or 0.0),
+                    "used": float(total.get("used") or 0.0),
+                    "remaining": float(total.get("remaining") or 0.0),
+                    "pct": int(round(float(total.get("pct") or 0.0))),
+                }
+        except Exception:
+            # 预算数据层未就绪 / 表缺失：当没有库预算，绝不 500
+            page_budget = None
+
+        if budget_override:
+            # 用户心里的"本月预算"= 首页那张卡上的数，必须排第一行
+            pct = _mascot_budget_percent(expense, budget_override)
+            remaining = round(budget_override - expense, 2)
+            if remaining < 0:
+                tail = "，已超支，已用 %d%%，超出 ¥%.2f" % (pct, abs(remaining))
+            else:
+                tail = "，已用 %d%%，还剩 ¥%.2f" % (pct, remaining)
+            lines.append(
+                "- 本月预算：¥%.2f（用户首页设置），本月已支出 ¥%.2f%s"
+                % (budget_override, expense, tail)
+            )
+            # 库里另有预算且金额不同 → 另起一行，标签必须区分开
+            if page_budget and abs(page_budget["amount"] - budget_override) > 0.005:
+                lines.append(
+                    "- 预算页另设的本月预算：¥%.2f，已用 %d%%，剩余 ¥%.2f"
+                    % (page_budget["amount"], page_budget["pct"], page_budget["remaining"])
+                )
+        elif page_budget:
+            tail = (
+                "，已超出 ¥%.2f（已超支）" % abs(page_budget["remaining"])
+                if (page_budget["remaining"] < 0 or page_budget["pct"] >= 100)
+                else "，剩余 ¥%.2f" % page_budget["remaining"]
+            )
+            lines.append(
+                "- 本月总预算：¥%.2f，已用 ¥%.2f（%d%%）%s"
+                % (page_budget["amount"], page_budget["used"], page_budget["pct"], tail)
+            )
+        else:
+            lines.append("- 本月总预算：这个月还没设预算")
+
+        # 最近 3 笔：list_records 已是本用户 + 未删除 + id DESC，切片即可（不新增 SQL）
+        try:
+            recent = list(database.list_records() or [])[:3]
+            # 列表本来就按 id DESC，这里再按日期兜一层，保证「最近」= 时间上最近
+            recent.sort(key=lambda item: str((item or {}).get("date") or ""), reverse=True)
+            items = []
+            for record in recent:
+                if not isinstance(record, dict):
+                    continue
+                raw_date = str(record.get("date") or "")
+                day = raw_date[5:10] if len(raw_date) >= 10 else raw_date
+                rtype = record.get("type")
+                mark = "+" if rtype == "income" else ("→" if rtype == "transfer" else "-")
+                note = str(record.get("note") or "").strip()[:12]
+                items.append(
+                    "%s %s %s¥%.2f%s"
+                    % (
+                        day or "--",
+                        str(record.get("category") or "未分类")[:8],
+                        mark,
+                        float(record.get("amount") or 0.0),
+                        (" " + note) if note else "",
+                    )
+                )
+            if items:
+                lines.append("- 最近 3 笔：" + "；".join(items))
+        except Exception:
+            pass
+
+        block = "\n".join(lines).strip()
+        if not block:
+            return None
+        return block[:_MASCOT_FACTS_MAX_CHARS]
+    except Exception:
+        # 事实块是「加分项」不是「必需品」：任何异常都静默降级成「本轮无事实」
+        return None
+
+
+def _mascot_budget_question(text):
+    """这句话是否在问预算（本地正则，0 延迟）。只有问预算才发甲令。"""
+    return isinstance(text, str) and bool(_MASCOT_BUDGET_QUESTION.search(text))
+
+
+def _mascot_budget_hint_from_db(uid, monthly_budget=None):
+    """造一份「预算结论」hint，给 _mascot_budget_context 复核用（甲令的输入）。
+
+    为什么需要它：P1 实测「还有多少预算」→ 老链路只有前端传 budget_hint 才有甲令，
+    前端没传就直接落到乙令「这个月还没设预算」——而事实块里明明写着「已用 22%」，
+    两条口径自相矛盾，模型只能挑一条照抄（实测抄了乙令，答成没设预算）。
+    这里用只读聚合补上 hint，让甲令与事实块口径一致。**优先级**（v0.16.9 补）：
+      1. 前端 localStorage 的 monthly_budget 有效 → 优先用它（用户屏幕上的就是它）；
+         top_category 传「总预算」，pct = 本月支出 / monthly_budget，over = pct >= 100；
+      2. monthly_budget 缺失/非法 → 回落到 budgets 表的 total；
+      3. 都没有 / 数据层未就绪 → None（此时才允许乙令说「还没设预算」）。
+    仍然走 _mascot_budget_context 的三重白名单校验，不直接拼自由文本。
+    """
+    override = _mascot_monthly_budget(monthly_budget)
+    try:
+        period = datetime.datetime.now().strftime("%Y-%m")
+        if override:
+            settlement = database.monthly_settlement(period, uid) or {}
+            expense = float(settlement.get("expense") or 0.0)
+            pct = _mascot_budget_percent(expense, override)
+            return {
+                "has_budget": True,
+                "top_category": "总预算",
+                "top_pct": pct,
+                "over": pct >= 100,
+            }
+        total = ((_p2_db.budget_status(uid, period) or {}).get("total")) or {}
+        if not total.get("has_budget"):
+            return None
+        pct = float(total.get("pct") or 0.0)
+        return {
+            "has_budget": True,
+            "top_category": "总",
+            "top_pct": pct,
+            "over": pct >= 100 or float(total.get("remaining") or 0.0) < 0,
+        }
+    except Exception:
+        return None
+
+
+# ---------------- v0.16.9：SSE 流式聊天（解决 P3「回复很慢」） ----------------
+# 记账候选的本地正则：必须**同时**出现「金额」与「记账动词/消费词」才算候选，
+# 避免「我这个月花了多少」这类查询句被误判成记账（虽然 parse 也会判 chitchat，
+# 但多打一次模型就是白白多等 1~2 秒，这正是 P3 的根因）。
+_MASCOT_AMOUNT_HINT = re.compile(
+    r"(?:\d|[零一二两三四五六七八九十百千半]{1,6}(?:元|块))"
+)
+_MASCOT_RECORD_VERB = re.compile(
+    r"花|买|购|吃|喝|付|收|工资|打车|房租|地铁|公交|充值|充|记账|记一笔|消费|订|交|报销|转账|红包"
+)
+# 只在这句话确实问预算时，才把「甲令（必须复述预算结论）」发下去。
+# 不加这道闸，用户问「我这个月花了多少」也会被甲令拽去答预算（实测答成
+# “本月总预算已用 22%，也就是 ¥120.00”——数字对，但答非所问）。
+_MASCOT_BUDGET_QUESTION = re.compile(r"预算|超支|超额|还剩|剩多少|够不够|够花|用超")
+# 记账草稿的固定话术分片长度（8~12 字之间取 9，保证 ≥5 片、体感逐字）
+_MASCOT_DRAFT_CHUNK = 9
+
+
+def _mascot_record_candidate(text):
+    """本地判「像记账」：金额 + 动词同时命中。纯正则，0 延迟，不发模型。"""
+    if not isinstance(text, str):
+        return False
+    body = text.strip()
+    if not body:
+        return False
+    return bool(_MASCOT_AMOUNT_HINT.search(body) and _MASCOT_RECORD_VERB.search(body))
+
+
+def _mascot_sse(event, payload):
+    """拼一帧 SSE：event 行 + 单行 data JSON + 空行。手写，不引依赖。"""
+    return "event: %s\ndata: %s\n\n" % (
+        event,
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+    )
+
+
+def _mascot_draft_text(result):
+    """记账草稿的固定话术（不交给模型，0 延迟、0 幻觉）。"""
+    amount = float(result.get("amount") or 0.0)
+    category = str(result.get("category") or "").strip() or "未分类"
+    note = str(result.get("note") or "").strip()
+    kind = "收入" if result.get("type") == "income" else "支出"
+    when = str(result.get("date") or "")[:16]
+    text = "我整理好草稿啦：%s ¥%.2f，分类「%s」" % (kind, amount, category)
+    if note:
+        text += "，备注「%s」" % note[:12]
+    if when:
+        text += "，时间 %s" % when
+    return text + "。点下面的确认才会写进账本哦。"
+
+
+def _mascot_draft_chunks(text):
+    """把固定话术按 9 字一片切开（8~12 字区间内），末尾不足也算一片。"""
+    body = text or ""
+    step = _MASCOT_DRAFT_CHUNK
+    return [body[i:i + step] for i in range(0, len(body), step) if body[i:i + step]]
+
+
+@app.route("/api/mascot/stream", methods=["POST"])
+def mascot_stream_api():
+    """账小幽流式聊天（v0.16.9）。body: {"message","history","budget_hint"}
+
+    与 /api/mascot/chat 的区别只有一个：模型输出**边生成边下发**（SSE），
+    首字从「整段生成完」提前到「首个 token」，用户不用等全文。
+
+    事件：meta / delta / draft / done / err（见 temp/20261206_v0169_契约 第二节 A3）。
+    红线：
+      * 限流与并发拒绝仍走普通 JSON 429（前端好处理），不进 SSE；
+      * 并发闸的 release 在**生成器 finally**，不在路由 finally——否则流还没读完就放槽，
+        并发上限形同虚设；
+      * 上游异常绝不回显原始文本；日志只记 uid/字符数/耗时/intent/成败，正文一律不记。
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return jsonify(error="说点什么再发给我吧"), 400
+    # 超长属于「用户写错」，当场 400（否则会一路走到生成器里被当成上游异常，语义错位）
+    if len(message.strip()) > ai_service.MASCOT_MESSAGE_MAX_CHARS:
+        return jsonify(error="这句话有点长，挑重点说给我听吧"), 400
+
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+
+    if not _mascot_rate_ok(uid):
+        response = jsonify(error="说得有点快，歇一小会儿再聊？", code="rate_limited")
+        response.status_code = 429
+        response.headers["Retry-After"] = "30"
+        return response
+
+    if not _MASCOT_SEM.acquire(blocking=False):
+        response = jsonify(error="我这边有点忙，稍等一下下", code="busy")
+        response.status_code = 429
+        response.headers["Retry-After"] = "5"
+        return response
+
+    history = data.get("history")
+    if not isinstance(history, list):
+        history = None
+    # 前端 localStorage 的月度预算（首页卡片那个数）；非法值一律当没传，绝不 500
+    monthly_budget = data.get("monthly_budget")
+    # Should-3 白名单拼句：前端传来的金额明细在这里就被丢弃
+    # v0.16.9：①只有真的在问预算才发甲令（否则问「花了多少」会被拽去答预算）；
+    #          ②前端没传/传了不合规的 hint 时，用只读聚合自己补一份，与事实块口径一致；
+    #          ③monthly_budget 有效时优先用它造 hint（屏幕上写 ¥3000，就不能答"还没设预算"）。
+    context = None
+    if _mascot_budget_question(message):
+        context = _mascot_budget_context(data.get("budget_hint")) or _mascot_budget_context(
+            _mascot_budget_hint_from_db(uid, monthly_budget)
+        )
+    candidate = _mascot_record_candidate(message)
+    # 事实块必须在**请求上下文里**算好再交给生成器：流式阶段请求上下文已被弹出，
+    # database.set_current_user() 的 ContextVar 不再可见，此时调 list_records() 会
+    # 回落到默认 uid=1 → 把 1 号管理员的账喂给别的用户（严重隐私事故）。
+    facts = _mascot_facts(uid, monthly_budget)
+    started = time.perf_counter()
+    released = False
+
+    def _release():
+        """幂等释放并发槽：正常结束/上游异常/客户端 abort 都会走到这里。"""
+        nonlocal released
+        if not released:
+            released = True
+            _MASCOT_SEM.release()
+
+    def _generate():
+        intent = "record" if candidate else "chat"
+        ok = False
+        full = ""
+        try:
+            # 第一帧先冲缓冲：nginx/反代不 flush 的话，用户要等流结束才看到东西（线上等于白做）
+            yield _mascot_sse("meta", {"intent": intent})
+
+            if not ai_service.is_configured():
+                yield _mascot_sse(
+                    "err",
+                    {
+                        "message": "聊天功能还没配置好（缺少 ZHIPU_API_KEY）",
+                        "code": "not_configured",
+                    },
+                )
+                return
+
+            drafted = False
+            if candidate:
+                # 记账候选：只打 1 次解析模型；有金额 → 出草稿 + 固定话术分片；判 chitchat → 回落聊天
+                result = ai_service.mascot_parse_record(message, history)
+                intent = result.get("intent") or "chitchat"
+                if intent == "record" and result.get("amount"):
+                    yield _mascot_sse(
+                        "draft",
+                        {
+                            "intent": "record",
+                            "amount": result.get("amount"),
+                            "category": result.get("category"),
+                            "note": result.get("note"),
+                            "date": result.get("date"),
+                            "type": result.get("type"),
+                            "confidence": result.get("confidence"),
+                        },
+                    )
+                    full = _mascot_draft_text(result)
+                    for piece in _mascot_draft_chunks(full):
+                        yield _mascot_sse("delta", {"text": piece})
+                    drafted = True
+
+            if not drafted:
+                # 聊天：直接流式，全程只 1 次模型调用
+                intent = "chat"
+                for piece in ai_service.mascot_chat_stream(message, history, context, facts):
+                    full += piece
+                    yield _mascot_sse("delta", {"text": piece})
+
+            ok = True
+            yield _mascot_sse(
+                "done", {"full": full, "ms": int((time.perf_counter() - started) * 1000)}
+            )
+        except ai_service.AIServiceError:
+            # 上游走神 / 参数异常：只给固定话术，绝不回显原始异常文本（可能含密钥片段/内网地址）
+            yield _mascot_sse(
+                "err", {"message": "我现在有点走神，稍后再试试？", "code": "upstream"}
+            )
+        except GeneratorExit:
+            # 客户端断开：清理在 finally 里做，这里只把关闭信号继续抛出去
+            raise
+        finally:
+            # 关键：槽位必须在这里放。放路由 finally 会导致「响应已返回但流没读完」就放槽，
+            # 并发上限形同虚设，上游额度照样被打爆。
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            _release()
+            (app.logger.info if ok else app.logger.warning)(
+                "[mascot-stream] uid=%s chars=%s ms=%s intent=%s ok=%s",
+                uid,
+                len(message),
+                elapsed_ms,
+                intent,
+                ok,
+            )
+
+    try:
+        response = Response(_generate(), mimetype="text/event-stream")
+        # 必须显式覆盖：Flask 默认不带 charset；X-Accel-Buffering 不加 nginx 会缓存整条流
+        response.headers["Content-Type"] = "text/event-stream; charset=utf-8"
+        response.headers["Cache-Control"] = "no-cache, no-transform"
+        response.headers["X-Accel-Buffering"] = "no"
+        response.headers["Connection"] = "keep-alive"
+    except Exception:
+        # 响应都没建起来（极端情况）：槽位在这里放掉，绝不让并发闸慢性泄漏
+        _release()
+        raise
+    return response
+
+
 @app.route("/api/mascot/chat", methods=["POST"])
 def mascot_chat_api():
     """账小幽聊天。body: {"message": "...", "history": [{"role","content"}]}
@@ -3122,12 +3567,19 @@ def mascot_chat_api():
 
     # Should-3：预算情境由白名单拼句。前端传来的金额明细字段（used/amount 等）
     # 在这里就被丢弃，拼出的 context 只有一句不含金额的聚合结论。
-    context = _mascot_budget_context(data.get("budget_hint"))
+    monthly_budget = data.get("monthly_budget")
+    context = None
+    if _mascot_budget_question(message):
+        context = _mascot_budget_context(data.get("budget_hint")) or _mascot_budget_context(
+            _mascot_budget_hint_from_db(uid, monthly_budget)
+        )
+    # v0.16.9：真实事实块（只读聚合）。算不出来就是 None，整块不发，老行为不变。
+    facts = _mascot_facts(uid, monthly_budget)
 
     started = time.perf_counter()
     ok = False
     try:
-        reply = ai_service.mascot_chat(message, history, context)
+        reply = ai_service.mascot_chat(message, history, context, facts)
         ok = True
         return jsonify(reply=reply)
     except ai_service.AIServiceUpstreamError as exc:
@@ -5973,7 +6425,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.6"
+APP_VERSION_FALLBACK = "v0.16.9"
 
 
 def detect_version():

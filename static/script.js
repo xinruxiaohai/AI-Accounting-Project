@@ -7973,12 +7973,12 @@ function readOriginalImageFile(file) {
 }
 
 /** 截图识别接口：force=true 表示用户已确认「仍然记账」，跳过 10 分钟防重 */
-function postShotImage(original, force) {
+function postShotImage(original, force, signal) {
   const body = { image: original.dataUrl, mime: original.mime };
   if (force) {
     body.force = true;
   }
-  return apiRecordRequest("/api/records/ai/image", jsonOptions("POST", body), SHOT_REQUEST_TIMEOUT_MS);
+  return apiRecordRequest("/api/records/ai/image", jsonOptions("POST", body), SHOT_REQUEST_TIMEOUT_MS, signal);
 }
 
 /**
@@ -14430,18 +14430,37 @@ function aiRecordSummary(record) {
  * 后端命中防重时返回 HTTP 409 {duplicate:true,candidate,parsed}；
  * 普通 api() 会把非 2xx 当错误并丢掉响应体，这里把「重复」当成一种正常结果返回，
  * 由调用方弹窗确认。返回 {status:"duplicate", duplicate, parsed} 或正常响应体。
+ * v0.16.9：第 4 个参数可传外部 AbortSignal（聊天框传图时用户关面板就能真的掐断请求）。
  */
-async function apiRecordRequest(path, options, timeoutMs) {
+async function apiRecordRequest(path, options, timeoutMs, externalSignal) {
   const waitMs = Number(timeoutMs) || REQUEST_TIMEOUT_MS;
   const controller = new AbortController();
   const timer = window.setTimeout(function () {
     controller.abort();
   }, waitMs);
+  let externalAborted = false;
+  const onExternalAbort = function () {
+    externalAborted = true;
+    controller.abort();
+  };
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      externalAborted = true;
+      controller.abort();
+    } else {
+      externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+    }
+  }
   let response;
   try {
     response = await fetch(path, Object.assign({}, options, { signal: controller.signal }));
   } catch (error) {
     if (error && error.name === "AbortError") {
+      if (externalAborted) {
+        const cancelled = new Error("已取消");
+        cancelled.aborted = true;
+        throw cancelled;
+      }
       throw new Error("请求超时（" + Math.round(waitMs / 1000) + " 秒），请检查网络后重试");
     }
     if (error instanceof TypeError) {
@@ -14450,6 +14469,9 @@ async function apiRecordRequest(path, options, timeoutMs) {
     throw error;
   } finally {
     window.clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
   }
   let data = null;
   try {
@@ -14473,7 +14495,10 @@ async function apiRecordRequest(path, options, timeoutMs) {
   }
   if (!response.ok) {
     const message = (data && data.error) || "请求失败（HTTP " + response.status + "）";
-    throw new Error(message);
+    // v0.16.9：把 HTTP 状态码带出来，聊天框传图才能按 413/422/502 分别说人话
+    const failure = new Error(message);
+    failure.status = response.status;
+    throw failure;
   }
   return data;
 }
@@ -16086,9 +16111,14 @@ const MASCOT_ACTIVITY = {
   2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, spinMs: 5500, pageGapMs: 5 * 60 * 1000, hourly: 8 },
   3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, spinMs: 4500, pageGapMs: 2 * 60 * 1000, hourly: 15 },
 };
-// 尺寸不再写死绝对像素：三档是「基准」的比例系数。基准随视口实时缩放，
-// 同代码在不同窗口给出不同尺寸（大屏更大、小屏更小），拖动窗口不刷新也实时变化。
-const MASCOT_SIZE_RATIO = { sm: 0.81, md: 1.0, lg: 1.19 };
+// v0.16.9（P7）：尺寸从「三档比例」改成「无级滑块 0~100」。
+// 老档位只留作迁移表：读到 sm/md/lg 时换成 8/23/38 并立刻写回数字，用户设置不丢。
+const MASCOT_SIZE_LEGACY = { sm: 8, md: 23, lg: 38 };
+const MASCOT_SIZE_DEFAULT = 23; // 原「中」= 1.00×
+const MASCOT_SIZE_FACTOR_MIN = 0.70; // v=0
+const MASCOT_SIZE_FACTOR_SPAN = 1.30; // v=100 → 0.70 + 1.30 = 2.00×
+const MASCOT_SIZE_VIEWPORT_CAP = 0.38; // 最终不超过 min(vw,vh) 的 38%
+const MASCOT_SIZE_TOUCH_FLOOR = 32; // 手指最小可拖面积（390 宽手机 v=0 时 ≈31px）
 const MASCOT_SIZE_MIN = 44; // 基准下限：390 宽手机 md≈44，保证点得到
 const MASCOT_SIZE_MAX = 96; // 基准上限：超大屏不至于顶破布局
 
@@ -16142,6 +16172,11 @@ const mascotState = {
   chatReturnFocus: null, // 打开聊天前的焦点，关闭时归还
   chatHistoryRendered: false, // 持久化历史是否已在本次会话渲染过
   draft: null, // 对话式记账：待确认草稿（不写库）
+  // v0.16.9（B1/B4）：流式中断与传图状态
+  chatAbort: null, // 当前这一轮流式回复的 AbortController
+  chatGen: 0, // 轮次编号：新一轮顶掉旧一轮，旧的收尾不再动 UI
+  shotBusy: false, // 正在识别账单截图（避免连点叠图）
+  shotUrls: [], // 待回收的缩略图 objectURL（面板关闭时统一 revoke）
 };
 
 /* ---------- 头像与通用工具 ---------- */
@@ -16204,8 +16239,13 @@ function mascotSvgHtml(size, options) {
     markBody +
     '<g class="mascot-face face-default" fill="#0A1420">' +
     '<g class="mascot-eyes"><circle cx="152.5" cy="168" r="15.5"/><circle cx="207.5" cy="168" r="15.5"/></g>' +
-    '<path d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
-    '" stroke-linecap="round" opacity="0.82"/>' +
+    // v0.16.9（B3 P5）：嘴拆成 .mascot-mouth（微笑线）+ .mascot-jaw（下巴开口）两层，
+    // 类名与 templates/index.html 的 face-talk 逐字一致，C 的 CSS 只认这几个名字。
+    '<g class="mascot-mouth">' +
+    '<path class="mascot-mouth-line" d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
+    '" stroke-linecap="round"/>' +
+    '<g class="mascot-jaw"><ellipse cx="180" cy="200" rx="15" ry="9" fill="#0A1420" opacity="0"/></g>' +
+    "</g>" +
     "</g></svg>"
   );
 }
@@ -16276,18 +16316,97 @@ function mascotBasePx() {
   return Math.min(MASCOT_SIZE_MAX, Math.max(MASCOT_SIZE_MIN, Math.round(raw)));
 }
 
-function mascotSizePx() {
-  const size = String(mascotReadRaw(MASCOT_LS.size, "md"));
-  const ratio = MASCOT_SIZE_RATIO[size] || MASCOT_SIZE_RATIO.md;
-  return Math.round(mascotBasePx() * ratio);
+/**
+ * 读「大小」滑块的当前值（0~100 整数）。
+ * 兼容 v0.16.6 的 sm/md/lg：读到就换算成 8/23/38 并**立刻写回数字**，
+ * 否则每次刷新都会再迁移一次（而且用户以为自己存的档位还在）。
+ */
+function mascotSizeValue() {
+  const raw = mascotReadRaw(MASCOT_LS.size, "");
+  if (raw === "" || raw === null || raw === undefined) {
+    return MASCOT_SIZE_DEFAULT;
+  }
+  if (Object.prototype.hasOwnProperty.call(MASCOT_SIZE_LEGACY, raw)) {
+    const migrated = MASCOT_SIZE_LEGACY[raw];
+    try {
+      localStorage.setItem(MASCOT_LS.size, String(migrated));
+    } catch (error) {
+      /* 存不下也照常返回迁移结果 */
+    }
+    return migrated;
+  }
+  const num = Number(raw);
+  if (!isFinite(num)) {
+    return MASCOT_SIZE_DEFAULT;
+  }
+  return Math.max(0, Math.min(100, Math.round(num)));
 }
 
-/** 只把尺寸落到 --mascot-w：设置变更与窗口 resize 都走这里 */
+/** v(0~100) → 倍率：0→0.70×，50→1.35×，100→2.00× */
+function mascotSizeFactor(value) {
+  const v = Math.max(0, Math.min(100, Number(value) || 0));
+  return MASCOT_SIZE_FACTOR_MIN + (v / 100) * MASCOT_SIZE_FACTOR_SPAN;
+}
+
+/**
+ * 最终像素：round(基准 × 倍率)，再钳到 min(vw,vh)×0.38。
+ * 1920×1080 → 基准 86，100% ≈ 172px（旧「大」只有 114px）；
+ * 1280×800 → 64 → 128px。
+ */
+function mascotSizePx() {
+  const value = mascotSizeValue();
+  const target = Math.round(mascotBasePx() * mascotSizeFactor(value));
+  const cap = Math.min(window.innerWidth || 0, window.innerHeight || 0) * MASCOT_SIZE_VIEWPORT_CAP;
+  const capped = Math.min(target, Math.round(cap));
+  return Math.max(MASCOT_SIZE_TOUCH_FLOOR, capped);
+}
+
+/** 同步滑块位置与右侧百分比读数（读数 = round(倍率×100)，0% 也是「70%」以外唯一的真相） */
+function mascotSyncSizeUi() {
+  const slider = $("mascot-size");
+  const text = $("mascot-size-text");
+  const value = mascotSizeValue();
+  if (slider && String(slider.value) !== String(value)) {
+    slider.value = String(value);
+  }
+  if (text) {
+    text.textContent = Math.round(mascotSizeFactor(value) * 100) + "%";
+  }
+}
+
+/**
+ * 只把尺寸落到 --mascot-w，并按新尺寸重新夹一次位置。
+ * 为什么必须重新夹：幽灵的可见球体比 #fab 容器大（球 = --mascot-w + 8px 居中溢出），
+ * 100% 时球比容器宽 120px，光改 --mascot-w 会让它从右下角漏出屏幕。
+ */
 function mascotApplySize() {
   const fab = $("fab");
   if (fab) {
     fab.style.setProperty("--mascot-w", mascotSizePx() + "px");
+    mascotRepositionForSize();
   }
+  mascotSyncSizeUi();
+}
+
+/** 尺寸变化后按「比例锚点 → 新尺寸夹边」重算位置；没有记录就按当前渲染位置夹一次并存成比例 */
+function mascotRepositionForSize() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const saved = mascotReadPos() || mascotState.lastRatio;
+  if (saved) {
+    const safe = mascotPosFromRatio(saved);
+    mascotApplyFabPos(safe.left, safe.top);
+    return;
+  }
+  const rect = mascotFabRect();
+  if (!rect) {
+    return;
+  }
+  const safe = mascotClamp(rect.left, rect.top);
+  mascotApplyFabPos(safe.left, safe.top);
+  mascotSavePos(safe.left, safe.top);
 }
 
 /** 把三项设置一次性落到 DOM（data 属性驱动 CSS 变量，页面加载即生效） */
@@ -16591,7 +16710,8 @@ function mascotUpdateYield() {
   const HIT =
     'input,textarea,select,[contenteditable="true"],' +
     ".account-balance-value,.bill-amount,.record-amount,.amount-shortcuts,[data-amount]";
-  const r = fab.getBoundingClientRect();
+  // 用可见球体的矩形做命中采样（容器比球小，用容器会漏掉大尺寸时外圈的区域）
+  const r = mascotFabRect() || fab.getBoundingClientRect();
   const pts = [
     [0.5, 0.5],
     [0.2, 0.2],
@@ -16674,9 +16794,9 @@ function mascotReadSafeInsets() {
 }
 
 function mascotClamp(left, top) {
-  const fab = $("fab");
-  const width = (fab && fab.offsetWidth) || 58;
-  const height = (fab && fab.offsetHeight) || 58;
+  const size = mascotFabSize();
+  const width = size.w;
+  const height = size.h;
   const insets = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
   const minLeft = MASCOT_FAB_PAD + insets.left;
   const minTop = MASCOT_FAB_PAD + insets.top;
@@ -16688,14 +16808,24 @@ function mascotClamp(left, top) {
   };
 }
 
-/** 用 fixed 的 left/top 接管定位：right/bottom 一律 auto，且 !important 压过移动端的定位规则 */
+/**
+ * 用 fixed 的 left/top 接管定位：right/bottom 一律 auto，且 !important 压过移动端的定位规则。
+ * 入参是**可见球体**左上角；球体比容器大时以容器中心对齐，所以要减掉 (容器-球)/2 的差值。
+ */
 function mascotApplyFabPos(left, top) {
   const fab = $("fab");
   if (!fab) {
     return;
   }
-  fab.style.setProperty("left", Math.round(left) + "px", "important");
-  fab.style.setProperty("top", Math.round(top) + "px", "important");
+  const ball = fab.querySelector(".fab-ball");
+  const contW = fab.offsetWidth || 58;
+  const contH = fab.offsetHeight || 58;
+  const ballW = (ball && ball.getBoundingClientRect().width) || contW;
+  const ballH = (ball && ball.getBoundingClientRect().height) || contH;
+  const dx = (contW - ballW) / 2;
+  const dy = (contH - ballH) / 2;
+  fab.style.setProperty("left", Math.round(left - dx) + "px", "important");
+  fab.style.setProperty("top", Math.round(top - dy) + "px", "important");
   fab.style.setProperty("right", "auto", "important");
   fab.style.setProperty("bottom", "auto", "important");
 }
@@ -16710,13 +16840,32 @@ function mascotClearFabPos() {
   });
 }
 
-/** FAB 容器尺寸（= 拖拽/夹边的盒子；幽灵在球心居中，所以中心点 = 容器中心点） */
+/**
+ * v0.16.9（P7）：这里必须是「可见球体」的尺寸，不是 #fab 容器尺寸。
+ * #fab 容器固定 58px 左右，而球体 = --mascot-w + 8px 且以 left/top 50% 居中溢出：
+ * md 档球 65px、100% 档球 130~180px。拿容器尺寸做夹边，大尺寸会整整漏出屏幕半只。
+ */
 function mascotFabSize() {
   const fab = $("fab");
+  const ball = fab ? fab.querySelector(".fab-ball") : null;
+  const rect = ball ? ball.getBoundingClientRect() : fab ? fab.getBoundingClientRect() : null;
   return {
-    w: (fab && fab.offsetWidth) || 58,
-    h: (fab && fab.offsetHeight) || 58,
+    w: (rect && rect.width) || 58,
+    h: (rect && rect.height) || 58,
   };
+}
+
+/**
+ * 可见球体的矩形。位置坐标系统一用「球体左上角」：
+ * 存比例、夹边、吸附、读位置全部走它；只有 mascotApplyFabPos 落样式时才换算回容器坐标。
+ */
+function mascotFabRect() {
+  const fab = $("fab");
+  if (!fab) {
+    return null;
+  }
+  const ball = fab.querySelector(".fab-ball");
+  return (ball || fab).getBoundingClientRect();
 }
 
 function mascotRatio(value) {
@@ -16788,7 +16937,10 @@ function mascotCapturePos() {
   if (!fab) {
     return null;
   }
-  const rect = fab.getBoundingClientRect();
+  const rect = mascotFabRect();
+  if (!rect) {
+    return null;
+  }
   mascotSavePos(rect.left, rect.top);
   const saved = mascotReadPos();
   if (saved) {
@@ -16855,7 +17007,10 @@ function mascotGestureDown(event) {
   if (!fab) {
     return;
   }
-  const rect = fab.getBoundingClientRect();
+  const rect = mascotFabRect();
+  if (!rect) {
+    return;
+  }
   mascotGesture.pointerId = event.pointerId;
   mascotGesture.startX = event.clientX;
   mascotGesture.startY = event.clientY;
@@ -16936,7 +17091,10 @@ function mascotGestureUp(event) {
     const fab = $("fab");
     if (fab) {
       fab.classList.remove("is-dragging");
-      const rect = fab.getBoundingClientRect();
+      const rect = mascotFabRect();
+      if (!rect) {
+        return;
+      }
       let safe = mascotClamp(rect.left, rect.top);
       // v0.16.6（C4 Should-4）：贴边吸附只在 pointerup 一次性做，绝不进 resize 分支，
       // 保证 F6 的 {cx,cy} 中心点比例锚定与 resize 幂等不被破坏。
@@ -17084,8 +17242,11 @@ function mascotBallKeydown(event) {
   if (!fab) {
     return;
   }
-  const rect = fab.getBoundingClientRect();
-  const safe = mascotClamp(rect.left + dx, rect.top + dy);
+  const keyRect = mascotFabRect();
+  if (!keyRect) {
+    return;
+  }
+  const safe = mascotClamp(keyRect.left + dx, keyRect.top + dy);
   mascotApplyFabPos(safe.left, safe.top);
   mascotCapturePos();
   mascotUpdateYield();
@@ -17230,15 +17391,44 @@ function mascotClearChatDim() {
   }
 }
 
-/** 鼠标移出面板 1.2s 后自动降到 0.35，让用户看清被遮挡的内容 */
+/**
+ * 面板临时降透明（v0.16.9 B2，修 P4「打字时鼠标在对话框上却降透明度」）。
+ * 原版回调只判 mascotIsChatOpen()，所以只要鼠标在面板上（特别是面板刚弹出来、
+ * 指针早就在面板位置、根本不会再触发 mouseenter）就一定会被降成 0.35。
+ * 现在四道豁免任一成立都不降：
+ *   ① 鼠标正在面板上（:hover）
+ *   ② 焦点在面板内（= 正在打字/正在用键盘操作）
+ *   ③ 输入框里有内容（正在写但焦点被别的元素抢走时）
+ *   ④ 正在等回复（chatBusy）
+ */
 function mascotScheduleChatDim() {
   window.clearTimeout(mascotState.chatDimTimer);
   mascotState.chatDimTimer = window.setTimeout(function () {
     mascotState.chatDimTimer = 0;
     const panel = $("mascot-chat");
-    if (panel && mascotIsChatOpen()) {
-      panel.classList.add("is-auto-dim");
+    if (!panel || !mascotIsChatOpen()) {
+      return;
     }
+    let hovering = false;
+    try {
+      hovering = panel.matches(":hover");
+    } catch (error) {
+      hovering = false;
+    }
+    if (hovering) {
+      return;
+    }
+    if (panel.contains(document.activeElement)) {
+      return;
+    }
+    const input = $("mascot-chat-input");
+    if (input && String(input.value || "").trim() !== "") {
+      return;
+    }
+    if (mascotState.chatBusy) {
+      return;
+    }
+    panel.classList.add("is-auto-dim");
   }, 1200);
 }
 
@@ -17259,7 +17449,10 @@ function mascotPlaceChat() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const width = Math.min(mascotIsMobile() ? vw - 32 : 320, vw - 24);
-  const rect = fab.getBoundingClientRect();
+  const rect = mascotFabRect();
+  if (!rect) {
+    return;
+  }
   const gap = 14;
   const spaceAbove = rect.top - gap - 8;
   const spaceBelow = vh - rect.bottom - gap - 8;
@@ -17707,10 +17900,21 @@ function mascotCloseChat() {
   // 先清掉可能残留的隐藏定时器（防御：关→开→关 连续操作时旧 timer 不得追杀新面板）
   window.clearTimeout(mascotState.chatHideTimer);
   mascotState.chatHideTimer = 0;
+  // v0.16.9（B1）：关面板 = 中断正在跑的流式回复 / 截图识别，气泡里已收到的文字保留
+  mascotAbortChat();
   if (fab) {
     fab.classList.remove("is-talking");
   }
   mascotClearChatDim();
+  // v0.16.9（B4）：缩略图 objectURL 到这里才回收，避免贴上去的图变空白
+  while (mascotState.shotUrls.length) {
+    const url = mascotState.shotUrls.pop();
+    try {
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      /* 不是合法 objectURL 就算了 */
+    }
+  }
   if (!panel) {
     return;
   }
@@ -17733,10 +17937,316 @@ function mascotCloseChat() {
   mascotAnnounce("聊天关了", "chat-close");
 }
 
+/* ---------- v0.16.9（B1 P3）：流式回复（手写 SSE，不引依赖） ---------- */
+
+/** 流式滚动用的 60ms 节流句柄 + 「用户是否贴着底部」标记 */
+let mascotScrollTimer = 0;
+let mascotScrollStick = true;
+
+/** 用户此刻是否在聊天列表底部附近（48px 容差） */
+function mascotChatNearBottom() {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return true;
+  }
+  return body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+}
+
+/**
+ * 流式滚动：60ms 节流，且只有「用户原本就在底部附近」才跟着滚。
+ * 用户正往上翻历史时被强行拽回底部是最难受的体验，所以 stick 标记交给
+ * 面板的 scroll 事件维护（往上翻立刻 false，回到底部再 true）。
+ */
+function mascotScrollChatThrottled() {
+  if (mascotScrollTimer) {
+    return;
+  }
+  mascotScrollTimer = window.setTimeout(function () {
+    mascotScrollTimer = 0;
+    if (!mascotScrollStick) {
+      return;
+    }
+    const body = $("mascot-chat-body");
+    if (body) {
+      body.scrollTop = body.scrollHeight;
+    }
+  }, 60);
+}
+
+/**
+ * 解析一条 SSE 事件块（两个空行之间的内容）→ {event, data}。
+ * 规范：一行一个 `field: value`；`event:` 给事件名；`data:` 可多行（拼接后再 JSON.parse）；
+ * 以 `:` 开头的是注释/心跳（如 `: ping`），必须忽略。解析失败返回 null（不打断整条流）。
+ */
+function mascotParseSseBlock(block) {
+  const lines = String(block || "").split("\n");
+  let event = "message";
+  const data = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line || line.charAt(0) === ":") {
+      continue;
+    }
+    const sep = line.indexOf(":");
+    const field = sep === -1 ? line : line.slice(0, sep);
+    let value = sep === -1 ? "" : line.slice(sep + 1);
+    if (value.charAt(0) === " ") {
+      value = value.slice(1);
+    }
+    if (field === "event") {
+      event = value;
+    } else if (field === "data") {
+      data.push(value);
+    }
+  }
+  if (!data.length) {
+    return null;
+  }
+  try {
+    return { event: event, data: JSON.parse(data.join("\n")) };
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * 逐块读取响应体并分发事件（不用 EventSource：这里要 POST + Authorization 头）。
+ * 缓冲区按 \n\n 切事件；跨 chunk 被截断的帧留在 buffer 里等下一块，最后一个没带
+ * 空行结尾的事件在流结束时补发一次。
+ */
+async function mascotPumpSse(response, handlers) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8");
+  let buffer = "";
+  let finished = false;
+  try {
+    while (true) {
+      const step = await reader.read();
+      if (step.done) {
+        break;
+      }
+      if (step.value && step.value.length) {
+        buffer += decoder.decode(step.value, { stream: true });
+      }
+      buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      let cut = buffer.indexOf("\n\n");
+      while (cut !== -1) {
+        const evt = mascotParseSseBlock(buffer.slice(0, cut));
+        buffer = buffer.slice(cut + 2);
+        if (evt && typeof handlers[evt.event] === "function") {
+          handlers[evt.event](evt.data);
+        }
+        cut = buffer.indexOf("\n\n");
+      }
+    }
+    finished = true;
+  } finally {
+    if (!finished) {
+      try {
+        await reader.cancel();
+      } catch (error) {
+        /* 已经断了的流，cancel 失败无所谓 */
+      }
+    }
+  }
+  buffer = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  if (buffer) {
+    const tail = mascotParseSseBlock(buffer);
+    if (tail && typeof handlers[tail.event] === "function") {
+      handlers[tail.event](tail.data);
+    }
+  }
+}
+
+/** POST /api/mascot/stream，并校验「确实是事件流」；不合格就抛可回退的错误 */
+async function mascotOpenStream(body, controller) {
+  const response = await fetch("/api/mascot/stream", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  });
+  if (!response.ok) {
+    let detail = null;
+    try {
+      detail = await response.json();
+    } catch (error) {
+      detail = null;
+    }
+    const failure = new Error((detail && detail.error) || "流式接口不可用（HTTP " + response.status + "）");
+    failure.status = response.status;
+    failure.noStream = true;
+    throw failure;
+  }
+  const ctype = String((response.headers && response.headers.get("Content-Type")) || "");
+  if (!response.body || typeof response.body.getReader !== "function" || ctype.indexOf("text/event-stream") === -1) {
+    const failure = new Error("接口没有返回事件流");
+    failure.noStream = true;
+    throw failure;
+  }
+  return response;
+}
+
+/** 插入一条 bot 消息空壳：头像 + 空气泡（可选三点 typing）；流式渲染先占位再追加 */
+function mascotAppendBotBubble(withTyping, extraClass) {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return { row: null, bubble: null, avatar: null };
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const row = document.createElement("div");
+  row.className = "mascot-msg is-bot" + (extraClass ? " " + extraClass : "");
+  const avatar = document.createElement("span");
+  avatar.className = "mascot-msg-avatar";
+  avatar.setAttribute("aria-hidden", "true");
+  avatar.innerHTML = mascotSvgHtml(20);
+  const bubble = document.createElement("div");
+  bubble.className = "mascot-msg-bubble";
+  if (withTyping) {
+    bubble.innerHTML = '<span class="mascot-typing"><i></i><i></i><i></i></span>';
+  }
+  row.appendChild(avatar);
+  row.appendChild(bubble);
+  body.appendChild(row);
+  mascotScrollChat();
+  return { row: row, bubble: bubble, avatar: avatar };
+}
+
+/** 旧接口的错误映射（401 / 429 / 503 / 网络），回退路径与图片链路共用 */
+function mascotChatErrorText(error) {
+  const status = error && error.status;
+  if (status === 401) {
+    return "好像登录过期了，刷新一下页面我再来陪你聊。";
+  }
+  if (status === 429) {
+    return "说得有点快，歇一小会儿再找我，或用「AI 快记」先记着～";
+  }
+  if (!status || status === 503) {
+    return MASCOT_CHAT_FALLBACK;
+  }
+  return (error && error.message) || MASCOT_CHAT_FALLBACK;
+}
+
+/** 流式 err 事件 → 口语化提示（后端 code 只有 busy/rate_limited/upstream/not_configured） */
+function mascotStreamErrorText(info) {
+  const code = String((info && info.code) || "");
+  if (code === "busy") {
+    return "我这边正忙，歇一小会儿再问一次？";
+  }
+  if (code === "rate_limited") {
+    return "说得有点快，喘口气再问我～";
+  }
+  if (code === "not_configured") {
+    return "模型还没配好，我先帮不上；想记账可以用「AI 快记」。";
+  }
+  if (code === "unauthorized") {
+    return "好像登录过期了，刷新一下页面我再来陪你聊。";
+  }
+  if (code === "upstream") {
+    return MASCOT_CHAT_FALLBACK;
+  }
+  return String((info && info.message) || "").trim() || MASCOT_CHAT_FALLBACK;
+}
+
+/**
+ * auth-v012.js 给 window.fetch 包了一层：任何 reject 都弹「网线被小老鼠咬断」。
+ * 用户主动 abort 也会走那条 catch，所以中断后 100ms 把这条 toast 收掉
+ * （只动 .funny-toast 的 is-show 类，不改别人的文件，真实网络故障提示不受影响）。
+ */
+function mascotQuietFunnyToast() {
+  window.setTimeout(function () {
+    const box = document.querySelector(".funny-toast.is-show");
+    if (box) {
+      box.classList.remove("is-show");
+    }
+  }, 100);
+}
+
+/** 中断当前这一轮流式回复（关闭面板 / Esc / 再次发送）；已收到的文字保留在气泡里 */
+function mascotAbortChat() {
+  const controller = mascotState.chatAbort;
+  if (!controller) {
+    return;
+  }
+  mascotState.chatAbort = null;
+  try {
+    controller.abort();
+  } catch (error) {
+    /* 已结束的控制器 abort 是空操作 */
+  }
+  mascotQuietFunnyToast();
+}
+
+/**
+ * v0.16.9：把首页预算卡上的「本月预算」随聊天请求带给后端。
+ * 真因：线上 budgets 表是空的，但首页显示的 ¥3,000 只存在 localStorage；
+ * 不带过去，小幽灵会答「这个月还没设预算」，和屏幕直接矛盾。
+ * 非法值宁可不传（后端会自动回落到 budgets 表口径），不把脏数据送进事实块。
+ */
+function mascotMonthlyBudget() {
+  try {
+    const value = Number(readBudget());
+    return Number.isFinite(value) && value > 0 && value <= 1e9 ? value : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
+ * 旧接口回退（v0.16.6 原样保留）：先 parse-record 再 /api/mascot/chat。
+ * 只返回结果，绝不抛错——回退路径本身失败也要有话说。
+ */
+async function mascotLegacyReply(text, history) {
+  let parsed = null;
+  let parseOk = false;
+  try {
+    parsed = await api("/api/mascot/parse-record", jsonOptions("POST", { message: text, history: history }), 20000);
+    parseOk = Boolean(parsed && typeof parsed === "object");
+  } catch (error) {
+    parseOk = false; // 503/429/网络失败 → 降级为普通聊天，绝不落库
+  }
+  if (parseOk && parsed.intent === "record" && parsed.amount > 0 && parsed.note) {
+    return {
+      reply: "我整理好草稿啦，你看一眼，点确认才写进账本～",
+      draft: {
+        amount: cents(parsed.amount),
+        category: parsed.category || "",
+        note: String(parsed.note || "").slice(0, 20),
+        date: parsed.date || "",
+        type: parsed.type === "income" ? "income" : "expense",
+        confidence: Number(parsed.confidence) || 0,
+      },
+    };
+  }
+  const budgetHint = await mascotBuildBudgetHint();
+  try {
+    const body = { message: text, history: history };
+    if (budgetHint) {
+      body.budget_hint = budgetHint;
+    }
+    const monthlyBudget = mascotMonthlyBudget();
+    if (monthlyBudget !== null) {
+      body.monthly_budget = monthlyBudget;
+    }
+    const data = await api("/api/mascot/chat", jsonOptions("POST", body), 25000);
+    const reply = (data && typeof data.reply === "string" ? data.reply : "").trim();
+    return { reply: reply || MASCOT_CHAT_FALLBACK, draft: null };
+  } catch (error) {
+    return { reply: mascotChatErrorText(error), draft: null };
+  }
+}
+
 async function mascotSendChat() {
   const input = $("mascot-chat-input");
-  if (!input || mascotState.chatBusy) {
+  if (!input) {
     return;
+  }
+  // 正在等回复时再次发送 = 中断上一条（已收到的文字留在原气泡里，不会丢）
+  if (mascotState.chatBusy) {
+    mascotAbortChat();
   }
   const text = String(input.value || "").trim();
   if (!text) {
@@ -17744,7 +18254,7 @@ async function mascotSendChat() {
     toast(MASCOT_CHAT_EMPTY_HINT, "info", { exclusive: true });
     return;
   }
-  // 历史只带最近 8 条，且单条 content 截断到 500 字，避免超长回复撑爆请求体（后端也限 8 条）
+  // 历史只带最近 8 条，单条截断 500 字（后端也限 8 条）
   const history = mascotState.chatHistory.slice(-8).map(function (m) {
     return { role: m.role, content: String(m.content || "").slice(0, 500) };
   });
@@ -17753,78 +18263,541 @@ async function mascotSendChat() {
   mascotSaveChatHistory(); // 用户消息立即持久化
   input.value = "";
   input.style.height = "auto";
+
+  // 每轮一个 gen：被新一轮顶掉的那一轮不再碰 UI / 历史，避免「旧轮把发送按钮一直锁着」
+  const gen = ++mascotState.chatGen;
+  const controller = new AbortController();
+  mascotState.chatAbort = controller;
+  const isCurrent = function () {
+    return gen === mascotState.chatGen;
+  };
+
   mascotSetChatBusy(true);
-  const typing = mascotAppendTyping();
+  mascotScrollStick = mascotChatNearBottom();
+  const shell = mascotAppendBotBubble(true, "is-streaming");
   let replyText = "";
-  let renderPreview = false;
+  let gotFirst = false;
+  let gotAny = false;
   let draft = null;
-  // 第一步：先走 parse-record，只解析不写库（A1 块 0 编排）
-  let parsed = null;
-  let parseOk = false;
+  let errInfo = null;
+  let fellBack = false;
+
+  // 首字到达：清掉三点 typing、点亮说话头像（C 的 .is-speaking 靠它驱动下巴）
+  const firstByte = function () {
+    if (gotFirst) {
+      return;
+    }
+    gotFirst = true;
+    shell.bubble.textContent = "";
+    if (shell.avatar) {
+      shell.avatar.classList.add("is-speaking");
+    }
+  };
+
+  const handlers = {
+    meta: function () {},
+    delta: function (payload) {
+      const piece = String((payload && payload.text) || "");
+      if (!piece) {
+        return;
+      }
+      firstByte();
+      gotAny = true;
+      replyText += piece;
+      shell.bubble.textContent += piece; // 只追加文本：绝不每片 innerHTML 重建
+      mascotScrollChatThrottled();
+    },
+    draft: function (payload) {
+      if (!payload || typeof payload !== "object") {
+        return;
+      }
+      draft = {
+        amount: cents(payload.amount),
+        category: payload.category || "",
+        note: String(payload.note || "").slice(0, 20),
+        date: payload.date || "",
+        type: payload.type === "income" ? "income" : "expense",
+        confidence: Number(payload.confidence) || 0,
+      };
+    },
+    done: function (payload) {
+      if (!replyText && payload && typeof payload.full === "string") {
+        replyText = payload.full;
+      }
+    },
+    err: function (payload) {
+      errInfo = payload && typeof payload === "object" ? payload : { code: "upstream" };
+    },
+  };
+
   try {
-    parsed = await api(
-      "/api/mascot/parse-record",
-      jsonOptions("POST", { message: text, history: history }),
-      20000
-    );
-    parseOk = parsed && typeof parsed === "object";
-  } catch (error) {
-    parseOk = false; // 503/429/网络失败 → 降级为普通聊天，绝不落库
-  }
-  const intent = parseOk && parsed.intent === "record" ? "record" : "chitchat";
-  if (intent === "record" && parsed.amount > 0 && parsed.note) {
-    // 记账意图 → 渲染可确认草稿（此处绝不写库）
-    draft = {
-      amount: cents(parsed.amount),
-      category: parsed.category || "",
-      note: String(parsed.note || "").slice(0, 20),
-      date: parsed.date || "",
-      type: parsed.type === "income" ? "income" : "expense",
-      confidence: Number(parsed.confidence) || 0,
-    };
-    renderPreview = true;
-    replyText = "我整理好草稿啦，你看一眼，点确认才写进账本～";
-    mascotState.draft = draft;
-  } else {
-    // chitchat 或 parse 降级 → 走原聊天接口拿自由文本，并带预算情境（白名单）
     const budgetHint = await mascotBuildBudgetHint();
-    try {
-      const body = { message: text, history: history };
-      if (budgetHint) {
-        body.budget_hint = budgetHint;
-      }
-      const data = await api("/api/mascot/chat", jsonOptions("POST", body), 25000);
-      replyText = (data && typeof data.reply === "string" ? data.reply : "").trim();
-      if (!replyText) {
-        replyText = MASCOT_CHAT_FALLBACK;
-      }
-    } catch (error) {
-      // 503 = 后端没配模型密钥；没有 status 的通常是网络/超时——这两种都别把技术细节甩给用户
-      const status = error && error.status;
-      if (status === 401) {
-        replyText = "好像登录过期了，刷新一下页面我再来陪你聊。";
-      } else if (status === 429) {
-        replyText = "说得有点快，歇一小会儿再找我，或用「AI 快记」先记着～";
-      } else if (!status || status === 503) {
-        replyText = MASCOT_CHAT_FALLBACK;
-      } else {
-        replyText = (error && error.message) || MASCOT_CHAT_FALLBACK;
-      }
+    const body = { message: text, history: history };
+    if (budgetHint) {
+      body.budget_hint = budgetHint;
+    }
+    const monthlyBudget = mascotMonthlyBudget();
+    if (monthlyBudget !== null) {
+      body.monthly_budget = monthlyBudget;
+    }
+    const response = await mascotOpenStream(body, controller);
+    await mascotPumpSse(response, handlers);
+  } catch (error) {
+    if (controller.signal.aborted) {
+      // 用户主动中断：保留已收到的文字，什么都不用补
+    } else if (!gotAny && error.status === 401) {
+      errInfo = { code: "unauthorized" };
+    } else if (!gotAny && error.status === 429) {
+      errInfo = { code: "rate_limited" };
+    } else if (!gotAny && (error.noStream || !error.status || error.status >= 500)) {
+      fellBack = true; // 接口未上线 / 反代不支持流 / 网络断 / 5xx → 回退旧接口
+    } else if (!errInfo) {
+      errInfo = { code: "upstream" };
     }
   }
-  if (typing && typing.parentNode) {
-    typing.remove();
+
+  // 回退：老接口一次返回全文，同样落进这条气泡（保留 401/429/503 映射）
+  if (fellBack && isCurrent()) {
+    try {
+      const legacy = await mascotLegacyReply(text, history);
+      if (legacy.draft) {
+        draft = legacy.draft;
+      }
+      replyText = legacy.reply || MASCOT_CHAT_FALLBACK;
+    } catch (error) {
+      replyText = mascotChatErrorText(error);
+    }
+    firstByte();
+    shell.bubble.textContent = replyText;
+  } else if (errInfo && !replyText && isCurrent()) {
+    replyText = mascotStreamErrorText(errInfo);
+    firstByte();
+    shell.bubble.textContent = replyText;
   }
-  mascotSetChatBusy(false);
-  if (renderPreview && draft) {
+
+  if (shell.avatar) {
+    shell.avatar.classList.remove("is-speaking");
+  }
+  if (shell.row) {
+    shell.row.classList.remove("is-streaming");
+  }
+
+  if (!replyText && controller.signal.aborted) {
+    // 一个字都没收到就被中断：别留一个空气泡挂着
+    if (shell.row && shell.row.parentNode) {
+      shell.row.remove();
+    }
+  } else if (!replyText) {
+    replyText = MASCOT_CHAT_FALLBACK;
+    shell.bubble.textContent = replyText;
+  }
+
+  if (isCurrent()) {
+    if (mascotState.chatAbort === controller) {
+      mascotState.chatAbort = null;
+    }
+    mascotSetChatBusy(false);
+  }
+  if (draft) {
+    mascotState.draft = draft;
     mascotRenderPreviewCard(draft); // 卡片走独立 DOM，不进 chatHistory 正文
   }
-  mascotAppendMessage("assistant", replyText);
-  mascotState.chatHistory.push({ role: "assistant", content: replyText });
-  if (mascotState.chatHistory.length > 16) {
-    mascotState.chatHistory = mascotState.chatHistory.slice(-16);
+  if (replyText && isCurrent()) {
+    mascotState.chatHistory.push({ role: "assistant", content: replyText });
+    if (mascotState.chatHistory.length > 16) {
+      mascotState.chatHistory = mascotState.chatHistory.slice(-16);
+    }
+    mascotSaveChatHistory();
   }
-  mascotSaveChatHistory();
+}
+
+/* ---------- v0.16.9（B4 P6）：聊天框直接传图记账 ---------- */
+
+/**
+ * 用户气泡里的缩略图（objectURL）。objectURL 统一记在 mascotState.shotUrls，
+ * 面板关闭时 revoke —— 立刻 revoke 会让已经贴上去的图在某些 Edge 版本上变空白。
+ */
+function mascotAppendUserImage(objectUrl) {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return null;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const row = document.createElement("div");
+  row.className = "mascot-msg is-user";
+  const bubble = document.createElement("div");
+  bubble.className = "mascot-msg-bubble is-image";
+  const img = document.createElement("img");
+  img.className = "mascot-msg-thumb";
+  img.alt = "账单截图";
+  img.src = objectUrl;
+  // 没有 CSS 兜底时也不会把气泡撑爆；C 用 .mascot-msg-thumb 覆盖即可
+  img.style.maxWidth = "100%";
+  img.style.maxHeight = "160px";
+  img.style.borderRadius = "8px";
+  img.style.display = "block";
+  bubble.appendChild(img);
+  row.appendChild(bubble);
+  body.appendChild(row);
+  mascotScrollChat();
+  return bubble;
+}
+
+/** 截图记账成功后的气泡尾巴：「看账单」按钮（跳账单页并尽量打开该笔详情） */
+function mascotAppendBillAction(bubble, recordId) {
+  if (!bubble) {
+    return;
+  }
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "mascot-msg-action";
+  btn.textContent = "看账单";
+  btn.style.display = "block";
+  btn.style.marginTop = "6px";
+  btn.style.padding = "0";
+  btn.style.border = "0";
+  btn.style.background = "none";
+  btn.style.color = "var(--brand-blue)";
+  btn.style.font = "inherit";
+  btn.style.textDecoration = "underline";
+  btn.style.cursor = "pointer";
+  btn.addEventListener("click", function (event) {
+    event.preventDefault();
+    event.stopPropagation();
+    mascotCloseChat();
+    switchPage("bills");
+    if (recordId) {
+      window.setTimeout(function () {
+        openRecordDetail(recordId);
+      }, 280);
+    }
+  });
+  bubble.appendChild(btn);
+}
+
+/** 摘要口径与 aiRecordSummary 一致，只是顺序按用户要的「分类 ¥金额 备注（日期）」 */
+function mascotShotSummary(record) {
+  const row = record || {};
+  const category = row.category || row.category_name || "未分类";
+  const amount = row.amount !== undefined && row.amount !== null && row.amount !== "" ? money(row.amount) : "";
+  const note = row.note || row.merchant || row.account || "";
+  const date = String(row.date || row.created_at || "").slice(0, 10);
+  if (!amount && !row.category && !row.category_name && !note) {
+    return aiRecordSummary(record); // 字段都没回来时退回现成摘要，别输出「未分类（日期）」
+  }
+  const parts = [category];
+  if (amount) {
+    parts.push(amount);
+  }
+  // 备注常常就等于分类名（视觉模型只认出「餐饮」），重复念两遍很蠢，这里去重
+  if (note && note !== category) {
+    parts.push(note);
+  }
+  return parts.join(" ") + (date ? "（" + date + "）" : "");
+}
+
+/** 截图链路的错误 → 口语化（422 认不出 / 413 太大 / 502 上游 / 401 过期 / 超时） */
+function mascotShotErrorText(error) {
+  const status = error && error.status;
+  const raw = String((error && error.message) || "");
+  if (status === 413) {
+    return "这张图太大了，挑小一点（或截窄一点）再发我？";
+  }
+  if (status === 422) {
+    return "这张图我没读出金额，换一张把金额露出来的截图？";
+  }
+  if (status === 502 || status === 504) {
+    return "识别服务这会儿不太稳，过一会儿再发一次？";
+  }
+  if (status === 503) {
+    return "识别功能还没开，先用「AI 快记」记一笔？";
+  }
+  if (status === 401) {
+    return "好像登录过期了，刷新一下页面再发我。";
+  }
+  if (status === 429) {
+    return "发得有点快，喘口气再发～";
+  }
+  if (/超时/.test(raw)) {
+    return "这张图看了好久还没结果，八成网络慢，再发一次试试？";
+  }
+  return raw || "这张图没认出来，换一张试试？";
+}
+
+/** 把 postShotImage 和「用户取消」赛跑：关闭面板 / Esc 之后不再更新气泡 */
+function mascotRaceAbort(promise, controller) {
+  if (!controller) {
+    return promise;
+  }
+  return new Promise(function (resolve, reject) {
+    const onAbort = function () {
+      const error = new Error("已取消");
+      error.aborted = true;
+      reject(error);
+    };
+    if (controller.signal.aborted) {
+      onAbort();
+      return;
+    }
+    controller.signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      function (value) {
+        controller.signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      function (error) {
+        controller.signal.removeEventListener("abort", onAbort);
+        reject(error);
+      }
+    );
+  });
+}
+
+/**
+ * 识别一张账单截图并落库（复用 postShotImage + openDuplicateModal，不新增后端接口）。
+ * @param {File} file
+ * @param {number} index 第几张（从 1 开始）
+ * @param {number} total 一共几张
+ * @param {AbortController} controller 传图期间允许取消（真断请求，不只是忽略结果）
+ */
+async function mascotRecordShotOne(file, index, total, controller) {
+  const progress = total > 1 ? " " + index + "/" + total : "";
+  let objectUrl = "";
+  try {
+    objectUrl = URL.createObjectURL(file);
+    mascotState.shotUrls.push(objectUrl);
+    mascotAppendUserImage(objectUrl);
+    // 历史里只写「发了一张图」，base64 / 缩略图一律不进 localStorage
+    mascotState.chatHistory.push({ role: "user", content: "（发了一张账单截图" + progress + "）" });
+    if (mascotState.chatHistory.length > 16) {
+      mascotState.chatHistory = mascotState.chatHistory.slice(-16);
+    }
+    mascotSaveChatHistory();
+  } catch (error) {
+    objectUrl = "";
+  }
+
+  const shell = mascotAppendBotBubble(false, "is-streaming");
+  const say = function (text) {
+    if (shell.bubble) {
+      shell.bubble.textContent = text;
+    }
+    mascotScrollChat();
+  };
+  say("正在看这张图" + progress + "…");
+
+  try {
+    const original = await mascotRaceAbort(readOriginalImageFile(file), controller);
+    say("正在看这张图" + progress + "…");
+    // signal 直接交给 postShotImage：关面板 / Esc 会真的断掉这个请求，不会「点了取消还落库」
+    let data = await mascotRaceAbort(postShotImage(original, false, controller.signal), controller);
+    // 10 分钟内相似账目：复用现成的确认弹窗，确认后 force=true 重发同一张
+    if (data && data.status === "duplicate") {
+      say("这张好像刚记过，先跟我核对一下…");
+      const accepted = await openDuplicateModal(data.duplicate, data.parsed);
+      if (!accepted) {
+        say("这张就不重复记了，回头想记再发我一次。");
+        return false;
+      }
+      say("好，我再记一遍" + progress + "…");
+      data = await mascotRaceAbort(postShotImage(original, true, controller.signal), controller);
+      if (data && data.status === "duplicate") {
+        say("还是被判成重复了，这张先没记；真要记去「AI 快记」里改一下。");
+        return false;
+      }
+    }
+    const record = (data && data.record) || {};
+    const recordId = (data && data.id) || record.id;
+    const confidence = aiConfidenceOf(data);
+    const warn = confidence !== null && confidence < AI_CONFIDENCE_WARN;
+    const text = "记好啦：" + mascotShotSummary(record) + (warn ? "（分类可能不准，记得核对）" : "");
+    say(text);
+    mascotAppendBillAction(shell.bubble, recordId);
+    mascotScrollChat();
+    mascotState.chatHistory.push({ role: "assistant", content: text });
+    if (mascotState.chatHistory.length > 16) {
+      mascotState.chatHistory = mascotState.chatHistory.slice(-16);
+    }
+    mascotSaveChatHistory();
+    if (typeof resetPaging === "function") {
+      resetPaging();
+    }
+    if (typeof refresh === "function") {
+      try {
+        await refresh();
+      } catch (error) {
+        /* 刷新失败不影响「已记好」结论 */
+      }
+    }
+    return true;
+  } catch (error) {
+    if (error && error.aborted) {
+      say("这张先不看了，随时再发我。");
+    } else {
+      say(mascotShotErrorText(error));
+    }
+    return false;
+  } finally {
+    if (shell.row) {
+      shell.row.classList.remove("is-streaming");
+    }
+  }
+}
+
+/** 多图串行：一张一个气泡，进度 1/3、2/3 …；传图期间锁住发送按钮但可中断 */
+async function mascotSendShotFiles(files) {
+  const list = Array.prototype.slice.call(files || []).filter(function (file) {
+    return file && (!file.type || file.type.indexOf("image/") === 0);
+  });
+  if (!list.length) {
+    toast("只能认图片（png / jpg / webp），换一张试试？", "info", { exclusive: true });
+    return;
+  }
+  if (mascotState.shotBusy) {
+    toast("上一张还在看，稍等一下下", "info", { exclusive: true });
+    return;
+  }
+  mascotState.shotBusy = true;
+  const controller = new AbortController();
+  mascotState.chatAbort = controller;
+  mascotSetChatBusy(true);
+  try {
+    for (let i = 0; i < list.length; i += 1) {
+      if (controller.signal.aborted) {
+        break;
+      }
+      await mascotRecordShotOne(list[i], i + 1, list.length, controller);
+    }
+  } finally {
+    mascotState.shotBusy = false;
+    if (mascotState.chatAbort === controller) {
+      mascotState.chatAbort = null;
+    }
+    mascotSetChatBusy(false);
+  }
+}
+
+/** dataTransfer 里是否拖着文件（拖文字/拖链接时不插手，别影响正常拖选） */
+function mascotHasFileDrag(event) {
+  const dt = event && event.dataTransfer;
+  if (!dt) {
+    return false;
+  }
+  const types = dt.types;
+  if (types && types.length) {
+    for (let i = 0; i < types.length; i += 1) {
+      if (types[i] === "Files") {
+        return true;
+      }
+    }
+    return false;
+  }
+  return Boolean(dt.items && dt.items.length);
+}
+
+/**
+ * 三个入口统一绑在这里：①图片按钮 ②面板内拖拽 ③面板聚焦时 Ctrl/Cmd+V。
+ * 全部走同一个 mascotSendShotFiles，避免三套逻辑各写一遍出错。
+ */
+function mascotInitChatImage() {
+  const panel = $("mascot-chat");
+  const fileInput = $("mascot-chat-file");
+  const pickBtn = $("mascot-chat-img");
+  if (pickBtn && fileInput) {
+    pickBtn.addEventListener("click", function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      fileInput.click();
+    });
+    fileInput.addEventListener("change", function () {
+      // 先把 FileList 快照下来再清空 input，否则 value="" 之后文件就取不到了
+      const files = Array.prototype.slice.call(fileInput.files || []);
+      fileInput.value = "";
+      if (files.length) {
+        mascotSendShotFiles(files);
+      }
+    });
+  }
+  if (panel) {
+    let dragDepth = 0;
+    const clearDrag = function () {
+      dragDepth = 0;
+      panel.classList.remove("is-dragover");
+    };
+    panel.addEventListener("dragenter", function (event) {
+      if (!mascotHasFileDrag(event)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      dragDepth += 1;
+      panel.classList.add("is-dragover");
+    });
+    panel.addEventListener("dragover", function (event) {
+      if (!mascotHasFileDrag(event)) {
+        return;
+      }
+      event.preventDefault(); // 不阻止默认行为浏览器会直接把图打开
+      event.stopPropagation();
+      if (event.dataTransfer) {
+        event.dataTransfer.dropEffect = "copy";
+      }
+    });
+    panel.addEventListener("dragleave", function (event) {
+      // 拖出子元素也会触发 dragleave，所以用计数；这里不看 types（有些浏览器此时已清空），
+      // 否则高亮会一直挂在那儿
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0 || !panel.contains(event.relatedTarget)) {
+        panel.classList.remove("is-dragover");
+        if (!panel.contains(event.relatedTarget)) {
+          dragDepth = 0;
+        }
+      }
+    });
+    panel.addEventListener("drop", function (event) {
+      const files = event.dataTransfer ? event.dataTransfer.files : null;
+      // 落盘时不再依赖 types（drag 阶段才可靠）：只要真有文件就接管
+      if (!files || !files.length) {
+        return;
+      }
+      event.preventDefault(); // 不拦的话浏览器会直接把图在新标签页打开
+      event.stopPropagation();
+      clearDrag();
+      mascotSendShotFiles(files);
+    });
+  }
+  // 粘贴：只在面板开着且焦点在面板里时接管，避免抢走别处的粘贴
+  document.addEventListener("paste", function (event) {
+    const host = $("mascot-chat");
+    if (!host || !mascotIsChatOpen()) {
+      return;
+    }
+    if (!host.contains(document.activeElement)) {
+      return;
+    }
+    const clipboard = event.clipboardData;
+    if (!clipboard || !clipboard.items) {
+      return;
+    }
+    const files = [];
+    for (let i = 0; i < clipboard.items.length; i += 1) {
+      const item = clipboard.items[i];
+      if (item && item.kind === "file" && String(item.type || "").indexOf("image/") === 0) {
+        const file = item.getAsFile();
+        if (file) {
+          files.push(file);
+        }
+      }
+    }
+    if (!files.length) {
+      return;
+    }
+    event.preventDefault();
+    mascotSendShotFiles(files);
+  });
 }
 
 function mascotInitChat() {
@@ -17901,17 +18874,61 @@ function mascotInitChat() {
       mascotCloseChat();
     });
   }
+  // v0.16.9（B2）：降透明的四道豁免在 mascotScheduleChatDim 里，这里补三处「立即恢复」：
+  // 焦点进入面板（开始打字）、指针进入面板、指针在面板上移动 —— 一律马上清掉 is-auto-dim。
+  // 面板刚弹出来时指针早就在面板位置，不会再有 mouseenter，所以 pointermove 必不可少。
+  panel.addEventListener("focusin", function () {
+    mascotClearChatDim();
+  });
+  panel.addEventListener("pointerenter", function () {
+    mascotClearChatDim();
+  });
+  panel.addEventListener("pointermove", function () {
+    if (mascotState.chatDimTimer || panel.classList.contains("is-auto-dim")) {
+      mascotClearChatDim();
+    }
+  });
+  // 焦点离开面板且指针也不在面板上时，才重新走一次「延时降透明」
+  panel.addEventListener("focusout", function (event) {
+    if (!mascotIsChatOpen()) {
+      return;
+    }
+    let hovering = false;
+    try {
+      hovering = panel.matches(":hover");
+    } catch (error) {
+      hovering = false;
+    }
+    if (hovering) {
+      return;
+    }
+    const next = event && event.relatedTarget;
+    if (next && panel.contains(next)) {
+      return;
+    }
+    mascotScheduleChatDim();
+  });
+  // 流式滚动「是否贴着底部」由面板自己的滚动事件维护（用户往上翻 → 不再被拽回底部）
+  const body = $("mascot-chat-body");
+  if (body) {
+    body.addEventListener(
+      "scroll",
+      function () {
+        mascotScrollStick = mascotChatNearBottom();
+      },
+      { passive: true }
+    );
+  }
   // 鼠标移出面板 1.2s 后自动降到 0.35 避免遮挡，移回立即恢复
   panel.addEventListener("mouseenter", function () {
-    window.clearTimeout(mascotState.chatDimTimer);
-    mascotState.chatDimTimer = 0;
-    panel.classList.remove("is-auto-dim");
+    mascotClearChatDim();
   });
   panel.addEventListener("mouseleave", function () {
     if (mascotIsChatOpen()) {
       mascotScheduleChatDim();
     }
   });
+  mascotInitChatImage();
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape") {
       // v0.16.6：先关聊，再关菜单；聊天输入里的 Esc 只关聊，不连带影响其它弹窗
@@ -17949,33 +18966,46 @@ function mascotBindSettings() {
     });
   }
 
-  const sizeBox = document.querySelector(".mascot-size-choice");
-  const syncSizeUi = function () {
-    if (!sizeBox) {
-      return;
-    }
-    // size 存的是裸字符串（sm/md/lg），必须用 mascotReadRaw；用 JSON 读会解析失败恒回退 md
-    const current = mascotReadRaw(MASCOT_LS.size, "md");
-    sizeBox.querySelectorAll("[data-mascot-size]").forEach(function (pill) {
-      const on = pill.getAttribute("data-mascot-size") === current;
-      pill.classList.toggle("is-active", on);
-      pill.setAttribute("aria-checked", on ? "true" : "false");
-    });
-  };
-  if (sizeBox) {
-    syncSizeUi();
-    sizeBox.addEventListener("click", function (event) {
-      const pill = event.target.closest("[data-mascot-size]");
-      if (!pill) {
+  // v0.16.9（P7）：三档药丸改成无级滑块。input 事件用 rAF 节流（拖动时不每像素写一次布局），
+  // change（松手 / 键盘确认）再补一次面板重定位 —— 面板跟着球走，大尺寸下也不跑偏。
+  const sizeSlider = $("mascot-size");
+  if (sizeSlider) {
+    sizeSlider.value = String(mascotSizeValue());
+    mascotSyncSizeUi();
+    let sizeRaf = 0;
+    let sizePending = null;
+    const flushSize = function () {
+      sizeRaf = 0;
+      if (sizePending === null) {
         return;
       }
+      const value = sizePending;
+      sizePending = null;
       try {
-        localStorage.setItem(MASCOT_LS.size, pill.getAttribute("data-mascot-size"));
+        localStorage.setItem(MASCOT_LS.size, String(value));
       } catch (error) {
         /* 只影响本次会话 */
       }
-      mascotApplySettings();
-      syncSizeUi();
+      mascotApplySize(); // --mascot-w + 按新尺寸夹边 + 刷新右侧读数
+    };
+    sizeSlider.addEventListener("input", function () {
+      sizePending = Math.round(Number(sizeSlider.value) || 0);
+      if (!sizeRaf) {
+        sizeRaf = window.requestAnimationFrame(flushSize);
+      }
+    });
+    sizeSlider.addEventListener("change", function () {
+      if (sizeRaf) {
+        window.cancelAnimationFrame(sizeRaf);
+        sizeRaf = 0;
+      }
+      sizePending = Math.round(Number(sizeSlider.value) || 0);
+      flushSize();
+      mascotRepositionForSize();
+      if (mascotIsChatOpen()) {
+        mascotPlaceChat();
+      }
+      mascotSyncSizeUi();
     });
   }
 
@@ -18021,6 +19051,120 @@ function mascotBindSettings() {
   }
 }
 
+/* ---------- v0.16.9（P8）：设置页二级切换 ---------- */
+
+const SETTINGS_SUBTAB_KEY = "zhz_settings_subtab_v1";
+const SETTINGS_SUBTABS = ["mascot", "look", "layout"];
+
+function mascotReadSubtab() {
+  let raw = "";
+  try {
+    raw = String(localStorage.getItem(SETTINGS_SUBTAB_KEY) || "");
+  } catch (error) {
+    raw = "";
+  }
+  return SETTINGS_SUBTABS.indexOf(raw) === -1 ? "mascot" : raw;
+}
+
+/** 只切显示：非当前组加 hidden（C 已保证 .settings-group[hidden]{display:none!important}） */
+function mascotApplySubtab(name, options) {
+  options = options || {};
+  const target = SETTINGS_SUBTABS.indexOf(name) === -1 ? "mascot" : name;
+  const pane = $("settings-pane-personal");
+  if (!pane) {
+    return;
+  }
+  pane.querySelectorAll("[data-settings-subtab]").forEach(function (chip) {
+    const on = chip.getAttribute("data-settings-subtab") === target;
+    chip.classList.toggle("is-active", on);
+    chip.setAttribute("aria-selected", on ? "true" : "false");
+    chip.tabIndex = on ? 0 : -1; // 方向键在 tablist 内部走，Tab 只停在当前 chip 上
+  });
+  pane.querySelectorAll("[data-settings-group]").forEach(function (group) {
+    group.hidden = group.getAttribute("data-settings-group") !== target;
+  });
+  if (options.persist !== false) {
+    try {
+      localStorage.setItem(SETTINGS_SUBTAB_KEY, target);
+    } catch (error) {
+      /* 存不下就只影响本次会话 */
+    }
+  }
+}
+
+function mascotInitSettingsSubtabs() {
+  const pane = $("settings-pane-personal");
+  if (!pane) {
+    return;
+  }
+  const chips = Array.prototype.slice.call(pane.querySelectorAll("[data-settings-subtab]"));
+  if (!chips.length) {
+    return;
+  }
+  mascotApplySubtab(mascotReadSubtab(), { persist: false });
+  chips.forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      mascotApplySubtab(chip.getAttribute("data-settings-subtab"));
+    });
+    chip.addEventListener("keydown", function (event) {
+      const key = event.key;
+      let step = 0;
+      if (key === "ArrowRight" || key === "ArrowDown") {
+        step = 1;
+      } else if (key === "ArrowLeft" || key === "ArrowUp") {
+        step = -1;
+      } else if (key === "Home") {
+        step = -chips.length;
+      } else if (key === "End") {
+        step = chips.length;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      const current = chips.indexOf(chip);
+      const nextIndex = ((current + step) % chips.length + chips.length) % chips.length;
+      const next = chips[nextIndex];
+      if (!next) {
+        return;
+      }
+      mascotApplySubtab(next.getAttribute("data-settings-subtab"));
+      next.focus({ preventScroll: true });
+    });
+  });
+  // 一级 tab 由 auth-v012.js 的 bindSettingsTabs 管（不是我的文件）：它切换 pane 的 hidden。
+  // 这里只负责「切回 personal 时把二级状态恢复回来」——点一级 tab 后下一帧再套一次二级。
+  document.addEventListener(
+    "click",
+    function (event) {
+      const tab = event.target && event.target.closest ? event.target.closest("[data-settings-tab]") : null;
+      if (!tab) {
+        return;
+      }
+      window.setTimeout(function () {
+        if (mascotActiveSettingsTab() === "personal") {
+          mascotApplySubtab(mascotReadSubtab(), { persist: false });
+        }
+      }, 0);
+    },
+    true
+  );
+  const modal = $("settings-modal");
+  if (modal) {
+    modal.addEventListener("shown.bs.modal", function () {
+      if (mascotActiveSettingsTab() !== "personal") {
+        return;
+      }
+      mascotApplySubtab(mascotReadSubtab(), { persist: false });
+    });
+  }
+}
+
+/** 当前一级 tab（读 DOM 的 is-active，不猜） */
+function mascotActiveSettingsTab() {
+  const active = document.querySelector(".settings-tab.is-active[data-settings-tab]");
+  return active ? active.getAttribute("data-settings-tab") : "personal";
+}
+
 /** 导入完成是 auth-v012.js 的活儿，这里只盯 #import-status 的文案，不改别人的代码 */
 function mascotWatchImport() {
   const status = $("import-status");
@@ -18049,6 +19193,7 @@ function initMascot() {
   mascotInitGesture();
   mascotInitChat();
   mascotBindSettings();
+  mascotInitSettingsSubtabs(); // v0.16.9（P8）：个性化页二级切换
   mascotWatchImport();
   const chatAvatar = document.querySelector(".mascot-chat-avatar");
   if (chatAvatar && !chatAvatar.firstElementChild) {
