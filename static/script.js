@@ -7742,6 +7742,8 @@ function openFab() {
   window.clearTimeout(fabAutoTimer);
   // v0.16.6（C3 P0）：首次展开菜单时显示一次性手势提示条
   mascotShowGestureHint();
+  // v0.16.10：展开瞬间按当前可见球体尺寸排布四入口与聊天胶囊
+  mascotLayoutFabMenu();
 }
 
 function closeFab() {
@@ -16183,14 +16185,16 @@ const mascotState = {
 
 /**
  * 账小幽标准像（FAB / 气泡头像 / 聊天头像共用同一套轮廓：
- * 白身 + 矮鼓包耳 + 左右小椭圆手 + 波浪裙底 + 深色眼笑 + 小黑脚）。
+ * 矮鼓包耳 + 左右小椭圆手 + 波浪裙底 + 深色眼笑 + 小黑脚）。
  * 描边走 currentColor，亮暗主题由 CSS 换色；眼睛/嘴写死深色不跟主题。
- * v0.16.6：胸标双档 —— px < 120 只画青绿示意点（24~52px 下 Z+4 复合标只有 2~6px，
- * 糊成一团，U3 实测不可辨）；px >= 120 的大图（空状态插画）才渲染完整 Z+4，
- * 且自带 defs，不再跨 SVG 引用 FAB 里的 symbol（FAB 隐藏时不至于丢图）。
+ * v0.16.10（F4）：严格按 design/zhangxiaoyou/mascot.svg 补齐 bodyFill /
+ * hemWash / 耳内淡薄荷 / 脚下柔光 / 品牌 Z+4；所有渐变、滤镜、symbol 的 id
+ * 都带本次调用的唯一后缀，保证同页多份 SVG 不互相覆盖。
  * @param {number} size 渲染宽度 px（高度按 viewBox 比例 396:410 自动算）
  * @param {{strokeWidth?:number}} options
  */
+let mascotSvgUid = 0;
+
 function mascotSvgHtml(size, options) {
   options = options || {};
   const px = Number(size) || 26;
@@ -16208,45 +16212,89 @@ function mascotSvgHtml(size, options) {
     "C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282 " +
     "C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234 " +
     "C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z";
-  // 胸标：小尺寸给青绿示意点（与 FAB 完全一致的位置与半径），大尺寸给完整 Z+4。
-  // defs 必须在 body 之前（否则 body 的白底会把标盖住），实体标必须在 body 之后。
-  const markDefs =
-    px >= 120
-      ? '<defs><linearGradient id="mascotZ4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">' +
-        '<stop offset="0" stop-color="#041E5B"/><stop offset="0.1" stop-color="#0B3A6B"/>' +
-        '<stop offset="0.47" stop-color="#0D6E8C"/><stop offset="1" stop-color="#00E08A"/></linearGradient>' +
-        '<symbol id="mascotZ4Mark" viewBox="0 0 615 660"><g fill="url(#mascotZ4Grad)">' +
-        '<path d="M 0 0 H 433 L 364 79 H 0 Z"/>' +
-        '<path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 ' +
-        'L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/></g>' +
-        '<path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>' +
-        '<path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/></symbol></defs>'
-      : "";
-  const markBody =
-    px >= 120
-      ? '<use href="#mascotZ4Mark" x="162" y="216" width="37" height="37"/>'
-      : '<circle class="mascot-mark-dot" cx="180" cy="270" r="20" fill="#00E08A"/>';
+  // 每份 SVG 自带一套 defs；uid 只用于避免 URL 片段冲突，不影响视觉真值。
+  const uid = "m" + (++mascotSvgUid).toString(36);
+  const id = {
+    body: "mascotBodyFill" + uid,
+    hem: "mascotHemWash" + uid,
+    z: "mascotZGrad" + uid,
+    z4: "mascotZ4Grad" + uid,
+    mark: "mascotZ4Mark" + uid,
+    glow: "mascotGlowBlur" + uid,
+    clip: "mascotBodyClip" + uid,
+  };
+  const compact = px < 72;
   return (
-    '<svg class="mascot-svg" viewBox="-18 0 396 410" width="' + px + '" height="' + height +
+    '<svg class="mascot-svg' + (compact ? " mascot-chest-compact" : "") +
+    '" viewBox="-18 0 396 410" width="' + px + '" height="' + height +
     '" focusable="false" aria-hidden="true">' +
-    markDefs +
-    '<path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="' + stroke +
-    '" stroke-linecap="round" stroke-linejoin="round" d="' + bodyPath + '"/>' +
+    "<defs>" +
+    '<linearGradient id="' + id.body + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>' +
+    '<stop offset="0.7" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>' +
+    '<stop offset="1" style="stop-color:var(--mascot-body-bottom,#F7FAFC)"/>' +
+    "</linearGradient>" +
+    '<linearGradient id="' + id.hem + '" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>' +
+    '<stop offset="0.42" stop-color="#0D6E8C" stop-opacity="0.06"/>' +
+    '<stop offset="0.68" stop-color="#0A9E93" stop-opacity="0.16"/>' +
+    '<stop offset="0.86" stop-color="#00D98A" stop-opacity="0.34"/>' +
+    '<stop offset="1" stop-color="#00E08A" stop-opacity="0.62"/>' +
+    "</linearGradient>" +
+    '<linearGradient id="' + id.z + '" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#0B3A6B"/>' +
+    '<stop offset="0.48" stop-color="#0D6E8C"/>' +
+    '<stop offset="1" stop-color="#00E08A"/>' +
+    "</linearGradient>" +
+    '<linearGradient id="' + id.z4 + '" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">' +
+    '<stop offset="0" stop-color="#041E5B"/><stop offset="0.1" stop-color="#0B3A6B"/>' +
+    '<stop offset="0.47" stop-color="#0D6E8C"/><stop offset="1" stop-color="#00E08A"/>' +
+    "</linearGradient>" +
+    '<symbol id="' + id.mark + '" viewBox="0 0 615 660">' +
+    '<g fill="url(#' + id.z4 + ')">' +
+    '<path d="M 0 0 H 433 L 364 79 H 0 Z"/>' +
+    '<path d="M 470 0 H 615 V 660 H 530 V 366 H 323 L 380 291 H 530 V 58 L 529 58 L 106 582 H 347 ' +
+    'L 369 595 V 502 H 213 L 268 430 H 448 V 660 H 0 V 570 Z"/>' +
+    "</g>" +
+    '<path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>' +
+    '<path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/>' +
+    "</symbol>" +
+    '<filter id="' + id.glow + '" x="-70%" y="-350%" width="240%" height="800%">' +
+    '<feGaussianBlur stdDeviation="11"/></filter>' +
+    '<clipPath id="' + id.clip + '"><path d="' + bodyPath + '"/></clipPath>' +
+    "</defs>" +
+    '<ellipse class="mascot-glow" cx="180" cy="386" rx="116" ry="15" ' +
+    'fill="#35F0B0" opacity="0.25" filter="url(#' + id.glow + ')"/>' +
     '<g fill="#0A1420" class="mascot-feet">' +
     '<rect class="mascot-foot" x="110" y="346" width="31" height="40" rx="15.5"/>' +
     '<rect class="mascot-foot" x="219" y="346" width="31" height="40" rx="15.5"/>' +
     "</g>" +
-    markBody +
+    '<path class="mascot-body" fill="url(#' + id.body + ')" d="' + bodyPath + '"/>' +
+    '<g clip-path="url(#' + id.clip + ')">' +
+    '<path d="M47 202 C38 240 38 282 45 316 C51 336 60 346 72 350 C58 322 53 292 53 254 C53 226 58 208 64 192 Z" ' +
+    'fill="#EEF2F6" opacity="0.9"/>' +
+    '<rect x="0" y="280" width="360" height="110" fill="url(#' + id.hem + ')"/>' +
+    "</g>" +
+    '<g class="mascot-ear" fill="#00E08A" opacity="0.15">' +
+    '<ellipse cx="133" cy="79" rx="11" ry="7"/>' +
+    '<ellipse cx="227" cy="79" rx="11" ry="7"/>' +
+    "</g>" +
+    '<path class="mascot-outline" fill="none" stroke="currentColor" stroke-width="' + stroke +
+    '" stroke-linecap="round" stroke-linejoin="round" d="' + bodyPath + '"/>' +
     '<g class="mascot-face face-default" fill="#0A1420">' +
     '<g class="mascot-eyes"><circle cx="152.5" cy="168" r="15.5"/><circle cx="207.5" cy="168" r="15.5"/></g>' +
-    // v0.16.9（B3 P5）：嘴拆成 .mascot-mouth（微笑线）+ .mascot-jaw（下巴开口）两层，
-    // 类名与 templates/index.html 的 face-talk 逐字一致，C 的 CSS 只认这几个名字。
     '<g class="mascot-mouth">' +
     '<path class="mascot-mouth-line" d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
     '" stroke-linecap="round"/>' +
     '<g class="mascot-jaw"><ellipse cx="180" cy="200" rx="15" ry="9" fill="#0A1420" opacity="0"/></g>' +
     "</g>" +
-    "</g></svg>"
+    "</g>" +
+    '<g class="mascot-chest-mark" aria-hidden="true">' +
+    '<use class="mascot-chest-use" href="#' + id.mark + '" x="162" y="216" width="37" height="37"/>' +
+    '<path class="mascot-chest-z" d="M154 217 H206 L154 251 H206" fill="none" stroke="url(#' + id.z +
+    ')" stroke-width="10" stroke-linecap="square" stroke-linejoin="miter"/>' +
+    "</g>" +
+    "</svg>"
   );
 }
 
@@ -16379,11 +16427,23 @@ function mascotSyncSizeUi() {
  * 为什么必须重新夹：幽灵的可见球体比 #fab 容器大（球 = --mascot-w + 8px 居中溢出），
  * 100% 时球比容器宽 120px，光改 --mascot-w 会让它从右下角漏出屏幕。
  */
+/** FAB 胸标：大尺寸用设计稿完整 Z+4，小尺寸（<72px）换加粗 Z，避免糊成一点 */
+function mascotUpdateChestCompact() {
+  const fab = $("fab");
+  const svg = fab ? fab.querySelector(".fab-mascot") : null;
+  if (svg) {
+    svg.classList.toggle("mascot-chest-compact", mascotSizePx() < 72);
+  }
+}
+
 function mascotApplySize() {
   const fab = $("fab");
   if (fab) {
     fab.style.setProperty("--mascot-w", mascotSizePx() + "px");
+    mascotUpdateChestCompact();
     mascotRepositionForSize();
+    mascotLayoutFabMenu(); // v0.16.10：尺寸变了，四入口半径与聊天胶囊同步重算
+    mascotSync3D(); // v0.16.10：3D 画布尺寸同步（G 的 Mascot3D）
   }
   mascotSyncSizeUi();
 }
@@ -16428,6 +16488,94 @@ function mascotApplySettings() {
     openChat.disabled = !mascotShowEnabled();
     openChat.title = mascotShowEnabled() ? "" : "已关闭小幽灵";
   }
+  mascotSync3D();
+}
+
+/* ---------- v0.16.10：G 的 3D 待机渲染集成（不可用时完全回退 SVG） ---------- */
+
+const mascot3dState = { mounted: false, failed: false, visible: false };
+
+function mascot3dApi() {
+  const api = window.Mascot3D;
+  if (!api || mascot3dState.failed) {
+    return null;
+  }
+  const needed = ["isSupported", "mount", "setSize", "setPeriod", "setVisible"];
+  const ok = needed.every(function (name) {
+    return typeof api[name] === "function";
+  });
+  return ok ? api : null;
+}
+
+function mascot3dHost() {
+  const fab = $("fab");
+  return fab ? fab.querySelector(".fab-mascot-wrap") : null;
+}
+
+function mascot3dReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
+
+function mascot3dShouldShow() {
+  const fab = $("fab");
+  if (!fab || !mascotShowEnabled() || document.body.classList.contains("mascot-off")) {
+    return false;
+  }
+  if (mascotActivityLevel() <= 0 || mascot3dReducedMotion()) {
+    return false;
+  }
+  if (
+    fab.classList.contains("is-talking") ||
+    fab.classList.contains("is-dragging") ||
+    fab.classList.contains("is-petting") ||
+    fab.querySelector(".fab-mascot.is-spin")
+  ) {
+    return false; // 说话 / 拖拽 / 抚摸 / 点击旋转时让位给 SVG 表情
+  }
+  return true;
+}
+
+/** mount 一次，之后只 setSize / setPeriod / setVisible；任何异常都退回 SVG，不白屏 */
+function mascotSync3D() {
+  const fab = $("fab");
+  const host = mascot3dHost();
+  const api = mascot3dApi();
+  if (!fab || !host || !api) {
+    fab && fab.classList.remove("fab-3d-on");
+    mascot3dState.visible = false;
+    return;
+  }
+  let supported = false;
+  try {
+    supported = Boolean(api.isSupported());
+  } catch (error) {
+    supported = false;
+  }
+  if (!supported) {
+    mascot3dState.failed = true;
+    fab.classList.remove("fab-3d-on");
+    mascot3dState.visible = false;
+    return;
+  }
+  const should = mascot3dShouldShow();
+  const size = mascotSizePx() + 8;
+  const period = Number(mascotActivity().spinMs) || 20000;
+  try {
+    if (!mascot3dState.mounted) {
+      api.mount(host, { size: size, periodMs: period });
+      mascot3dState.mounted = true;
+    }
+    api.setSize(size);
+    api.setPeriod(period);
+    api.setVisible(should);
+  } catch (error) {
+    mascot3dState.failed = true;
+    fab.classList.remove("fab-3d-on");
+    mascot3dState.visible = false;
+    return;
+  }
+  mascot3dState.visible = should;
+  fab.classList.toggle("fab-3d-on", should);
 }
 
 /* ---------- 场景化气泡 ---------- */
@@ -17162,50 +17310,315 @@ function mascotGestureUp(event) {
   }, MASCOT_DBLCLICK_MS);
 }
 
-/* 拖到屏幕左 / 上边缘时，扇形菜单照常往左上展开会被裁掉——
-   这里按剩余空间把四个入口的位移镜像到右下，CSS 里的基准值保持不变 */
-const MASCOT_FAN_OFFSETS = {
-  wide: { record: [-118, 0], ai: [-59, -102], shot: [0, -118], help: [-102, -59] },
-  mid: { record: [-104, 0], ai: [-52, -90], shot: [0, -104], help: [-90, -52] },
-  narrow: { record: [-92, 0], ai: [-46, -80], shot: [0, -92], help: [-80, -46] },
+/* v0.16.10（F4b）：四入口按球心圆弧等距分布，不再用轴对齐网格。
+   旧网格把 shot 放到 [1,2]，比其它三枚多推一个 button+6，实测固定偏远 41–59px。
+   现在四枚按钮都落在「到球边最近距离 = gap」的等值线上；角度间隔从 30° 起自适应
+   放大到 78°，并用若干旋转候选避开视口边缘。side 仍决定优先朝向。 */
+const MASCOT_FAN_POS = {
+  record: 0, // 圆弧第 1 枚
+  help: 1,
+  ai: 2,
+  shot: 3, // 圆弧第 4 枚（不再额外外推一行）
 };
+const MASCOT_FAN_STEP_MIN_DEG = 30;
+const MASCOT_FAN_STEP_MAX_DEG = 78;
 
+function mascotFanClamp(value, min, max) {
+  return Math.min(Math.max(min, value), Math.max(min, max));
+}
+
+function mascotFanRect(cx, cy, size) {
+  return { left: cx - size / 2, top: cy - size / 2, right: cx + size / 2, bottom: cy + size / 2 };
+}
+
+function mascotFanTouches(a, b, tolerance) {
+  const t = tolerance || 0;
+  return !(a.right + t <= b.left || b.right + t <= a.left || a.bottom + t <= b.top || b.bottom + t <= a.top);
+}
+
+/** 按钮矩形到球体矩形的最近欧氏距离（与验收量测口径一致） */
+function mascotFanGapToBall(cx, cy, size, ball) {
+  const r = mascotFanRect(cx, cy, size);
+  const dx = Math.max(ball.left - r.right, r.left - ball.right, 0);
+  const dy = Math.max(ball.top - r.bottom, r.top - ball.bottom, 0);
+  return Math.hypot(dx, dy);
+}
+
+/** 沿给定射线求中心距：二分到「按钮到球边最近距离 = gap」，让四枚按钮严格等距 */
+function mascotFanDistanceForGap(cx, cy, angle, ball, size, gap) {
+  const ux = Math.cos(angle);
+  const uy = Math.sin(angle);
+  let lo = 0;
+  let hi = Math.max(ball.width, ball.height) + size * 2 + gap + 120;
+  for (let i = 0; i < 26; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (mascotFanGapToBall(cx + ux * mid, cy + uy * mid, size, ball) < gap) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+/** 按球心到视口四边的余量选优先朝向（左上/右上/左下/右下），保留原 side 避让语义 */
+function mascotFanPickSide(cx, cy, radius, gap, button, vw, vh, pad) {
+  const reach = radius + gap + button * 1.6;
+  const options = [
+    { x: -1, y: -1, score: Math.min(cx - pad - reach, cy - pad - reach) },
+    { x: 1, y: -1, score: Math.min(vw - cx - pad - reach, cy - pad - reach) },
+    { x: -1, y: 1, score: Math.min(cx - pad - reach, vh - cy - pad - reach) },
+    { x: 1, y: 1, score: Math.min(vw - cx - pad - reach, vh - cy - pad - reach) },
+  ];
+  let best = options[0];
+  options.forEach(function (option) {
+    if (option.score > best.score) best = option;
+  });
+  return best;
+}
+
+function mascotFanOverlapCount(placements) {
+  let count = 0;
+  for (let i = 0; i < placements.length; i += 1) {
+    for (let j = i + 1; j < placements.length; j += 1) {
+      if (mascotFanTouches(placements[i].rect, placements[j].rect, 2)) {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+function mascotFanCompute(fabRect, ball, button, gap, side, vw, vh, pad) {
+  const cx = ball.left + ball.width / 2;
+  const cy = ball.top + ball.height / 2;
+  const preferred = Math.atan2(side.y, side.x);
+  // .fab-action 的 CSS 基准是 left/top:6px，宽高由这里统一写入
+  const baseX = fabRect.left + 6 + button / 2;
+  const baseY = fabRect.top + 6 + button / 2;
+  const minC = pad + button / 2;
+  const maxCx = vw - pad - button / 2;
+  const maxCy = vh - pad - button / 2;
+  let best = null;
+
+  // 完整圆环：四枚按钮相隔 90°，几何中心严格等于球心；只旋转整环来贴合视口余量。
+  // 旧版把四枚塞在同一个象限的弧上，几何中心会偏向该象限（手机端实测偏移 -36/-17px）。
+  const step = Math.PI / 2;
+  [-0.5, 0, 0.5].forEach(function (rotMul) {
+      const centerAngle = preferred + rotMul * step;
+      const placements = [];
+      let minMargin = Infinity;
+      let maxGapErr = 0;
+      Object.keys(MASCOT_FAN_POS).forEach(function (name) {
+        const angle = centerAngle + (MASCOT_FAN_POS[name] - 1.5) * step;
+        const dist = mascotFanDistanceForGap(cx, cy, angle, ball, button, gap);
+        const px = mascotFanClamp(cx + Math.cos(angle) * dist, minC, maxCx);
+        const py = mascotFanClamp(cy + Math.sin(angle) * dist, minC, maxCy);
+        minMargin = Math.min(minMargin, px - minC, maxCx - px, py - minC, maxCy - py);
+        maxGapErr = Math.max(maxGapErr, Math.abs(mascotFanGapToBall(px, py, button, ball) - gap));
+        const ox = px - cx;
+        const oy = py - cy;
+        const labelDir = Math.abs(ox) >= Math.abs(oy)
+          ? ox < 0 ? "left" : "right"
+          : oy < 0 ? "up" : "down";
+        placements.push({
+          name: name,
+          dx: Math.round(px - baseX),
+          dy: Math.round(py - baseY),
+          cx: px,
+          cy: py,
+          rect: mascotFanRect(px, py, button),
+          labelDir: labelDir,
+        });
+      });
+      const overlaps = mascotFanOverlapCount(placements);
+      const ok = overlaps === 0 && minMargin >= -0.5 && maxGapErr <= 1.5;
+      const score = (ok ? 10000 : 0) - overlaps * 1000 - maxGapErr * 10 + minMargin - Math.abs(rotMul) * 5;
+      if (!best || score > best.score) best = { score: score, placements: placements, ok: ok };
+  });
+  return best ? best.placements : [];
+}
+
+function mascotFanPlaceChat(fabRect, ball, placements, button, gap, side, vw, vh, pad) {
+  const entry = $("fab-chat-entry");
+  if (!entry) return;
+  // 窄屏展开态 CSS 会把胶囊收成 36×28（span 隐藏）；offsetWidth 在 class 切换当帧
+  // 可能仍返回展开前的 102px，导致按旧宽度定位、CSS 收缩后压到圆钮。这里按断点取定值。
+  const narrow = window.matchMedia && window.matchMedia("(max-width: 575.98px)").matches;
+  // 定位必须用「展开态最终尺寸」定值；offsetWidth 在 class 切换当帧可能仍是旧值，
+  // 且 MutationObserver 会二次排版，读到不同宽度会让结果在两次调用间漂移。
+  const chatW = narrow ? 36 : 102;
+  const chatH = narrow ? 28 : 30;
+  const ballRect = {
+    left: ball.left, top: ball.top, right: ball.left + ball.width, bottom: ball.top + ball.height,
+  };
+  const chatGap = Math.max(8, Math.round(gap * 0.8));
+  const cx = ball.left + ball.width / 2;
+  const cy = ball.top + ball.height / 2;
+  const radius = Math.min(ball.width, ball.height) / 2;
+  const preferred = Math.atan2(side.y, side.x);
+  // 胶囊必须落在四按钮弧之外：统一半径 = 球半径 + gap + 按钮边长 + 胶囊半宽 + 12。
+  // 八方候选 + 视口评分，既保留优先朝向又能在贴边时换到有空间的一侧。
+  const ring = radius + gap + button + Math.max(chatW, chatH) / 2 + 48;
+  const preferredAngle = Math.atan2(side.y, side.x);
+  const candidates = [];
+  for (let i = 0; i < 8; i += 1) {
+    const angle = preferredAngle + i * Math.PI / 4;
+    candidates.push({ x: cx + Math.cos(angle) * ring, y: cy + Math.sin(angle) * ring });
+  }
+  let best = null;
+  const evaluate = function (point) {
+    const wantedLeft = point.x - chatW / 2;
+    const wantedTop = point.y - chatH / 2;
+    const left = mascotFanClamp(wantedLeft, pad, vw - chatW - pad);
+    const top = mascotFanClamp(wantedTop, pad, vh - chatH - pad);
+    // 被视口夹回来说明候选点不可达，直接判失败，避免「贴边但压到球」。
+    let penalty = Math.abs(left - wantedLeft) > 2 || Math.abs(top - wantedTop) > 2 ? 50 : 0;
+    const rect = { left: left, top: top, right: left + chatW, bottom: top + chatH };
+    if (mascotFanTouches(rect, ballRect, 2)) penalty += 20;
+    placements.forEach(function (p) {
+      if (mascotFanTouches(rect, p.rect, 2)) penalty += 10;
+    });
+    // 无重叠时优先离球更近；有重叠时惩罚项支配。
+    const score = -penalty * 1000 - Math.hypot(point.x - cx, point.y - cy);
+    if (!best || score > best.score) best = { left: left, top: top, penalty: penalty, score: score };
+  };
+  candidates.forEach(evaluate);
+  // 小球 + 宽胶囊时，首轮候选可能全被球/按钮压住；沿各自射线继续外推直到无重叠。
+  for (let extra = 8; extra <= 240 && (!best || best.penalty > 0); extra += 8) {
+    candidates.forEach(function (point) {
+      const ox = point.x - cx;
+      const oy = point.y - cy;
+      const len = Math.hypot(ox, oy) || 1;
+      evaluate({ x: point.x + ox / len * extra, y: point.y + oy / len * extra });
+    });
+  }
+  if (best) {
+    // 最终兜底：按即将写入的绝对坐标再查一遍，仍压到球或圆钮就沿径向继续外推。
+    let finalLeft = best.left;
+    let finalTop = best.top;
+    for (let i = 0; i < 60; i += 1) {
+      const rect = { left: finalLeft, top: finalTop, right: finalLeft + chatW, bottom: finalTop + chatH };
+      const bad = mascotFanTouches(rect, ballRect, 2) || placements.some(function (p) {
+        return mascotFanTouches(rect, p.rect, 2);
+      });
+      if (!bad) break;
+      const ox = finalLeft + chatW / 2 - cx;
+      const oy = finalTop + chatH / 2 - cy;
+      const len = Math.hypot(ox, oy) || 1;
+      finalLeft = mascotFanClamp(finalLeft + ox / len * 6, pad, vw - chatW - pad);
+      finalTop = mascotFanClamp(finalTop + oy / len * 6, pad, vh - chatH - pad);
+    }
+    entry.style.right = "auto";
+    entry.style.bottom = "auto";
+    entry.style.left = Math.round(finalLeft - fabRect.left) + "px";
+    entry.style.top = Math.round(finalTop - fabRect.top) + "px";
+    entry.style.transform = "none";
+    entry.dataset.fanChat = "1";
+  }
+}
+
+/** 展开态重排：按钮尺寸与间距都随可见球体走；收起态清掉内联几何回交 CSS */
 function mascotLayoutFabMenu() {
   const fab = $("fab");
-  if (!fab) {
+  if (!fab) return;
+  let fabRect = fab.getBoundingClientRect();
+  const actions = Array.prototype.slice.call(fab.querySelectorAll(".fab-action[data-fab-action]"));
+  const entry = $("fab-chat-entry");
+  delete fab.dataset.fanFlipX;
+  delete fab.dataset.fanFlipY;
+  if (!fab.classList.contains("is-open")) {
+    actions.forEach(function (action) {
+      ["transform", "width", "height"].forEach(function (prop) { action.style.removeProperty(prop); });
+      delete action.dataset.fanLabel;
+    });
+    if (entry) {
+      ["left", "top", "right", "bottom", "transform"].forEach(function (prop) { entry.style.removeProperty(prop); });
+      delete entry.dataset.fanChat;
+    }
+    delete fab.dataset.fanSide;
     return;
   }
-  const isOpenNow = fab.classList.contains("is-open");
-  const actions = fab.querySelectorAll(".fab-action[data-fab-action]");
-  if (!isOpenNow) {
-    actions.forEach(function (action) {
-      if (action.style.transform) {
-        action.style.transform = "";
+  // 完整圆环要求球心四周都有空间。用户把幽灵停在右下角时，右侧余量不足以放按钮，
+  // 旧代码只能把四枚塞进左上弧，几何中心自然偏左上。展开时先把球夹进「够放一整圈」的区域。
+  const vw0 = window.innerWidth || 1;
+  const vh0 = window.innerHeight || 1;
+  const pad0 = 8;
+  const cssW = parseFloat(getComputedStyle(fab).getPropertyValue("--mascot-w")) || 58;
+  const side0 = cssW + 8;
+  const radius0 = side0 / 2;
+  const button0 = Math.round(Math.min(52, Math.max(36, side0 * 0.42)));
+  const gap0 = Math.round(Math.min(16, Math.max(6, radius0 * 0.18)));
+  const room = radius0 + gap0 + button0 + 14;
+  const preBall = mascotFabRect();
+  if (preBall && preBall.width) {
+    const preCx = preBall.left + preBall.width / 2;
+    const preCy = preBall.top + preBall.height / 2;
+    const safeCx = mascotFanClamp(preCx, pad0 + room, vw0 - pad0 - room);
+    const safeCy = mascotFanClamp(preCy, pad0 + room, vh0 - pad0 - room);
+    if (Math.abs(safeCx - preCx) > 0.5 || Math.abs(safeCy - preCy) > 0.5) {
+      mascotApplyFabPos(preBall.left + (safeCx - preCx), preBall.top + (safeCy - preCy));
+      fabRect = fab.getBoundingClientRect();
+    }
+  }
+  // .fab-menu.is-open .fab-ball 会 scale(1.05)，过渡中的 rect 是中间态；
+  // 若按中间态算弧线，过渡结束后的球会压到按钮/聊天胶囊。这里临时冻结过渡取最终 rect。
+  const ballEl = fab.querySelector(".fab-ball");
+  const prevBallTransition = ballEl ? ballEl.style.transition : "";
+  if (ballEl) {
+    ballEl.style.transition = "none";
+    void ballEl.offsetWidth; // 强制回流，让 scale 立刻到终态
+  }
+  const ball = mascotFabRect();
+  if (!ball || !ball.width) {
+    if (ballEl) ballEl.style.transition = prevBallTransition;
+    return;
+  }
+  const vw = window.innerWidth || 1;
+  const vh = window.innerHeight || 1;
+  const pad = 8;
+  const cx = ball.left + ball.width / 2;
+  const cy = ball.top + ball.height / 2;
+  const sideSize = Math.min(ball.width, ball.height);
+  const radius = sideSize / 2;
+  const baseButton = Math.round(Math.min(52, Math.max(36, sideSize * 0.42)));
+  const baseGap = Math.round(Math.min(16, Math.max(6, radius * 0.18)));
+
+  let best = null;
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const button = Math.max(32, baseButton - attempt * 2);
+    const gap = Math.max(4, baseGap - Math.floor(attempt / 2));
+    const side = mascotFanPickSide(cx, cy, radius, gap, button, vw, vh, pad);
+    const placements = mascotFanCompute(fabRect, ball, button, gap, side, vw, vh, pad);
+    const score = -mascotFanOverlapCount(placements) * 1000 + side.score - attempt * 0.1;
+    if (!best || score > best.score) {
+      best = { score: score, button: button, gap: gap, side: side, placements: placements };
+    }
+  }
+  if (!best) return;
+
+  actions.forEach(function (action) {
+    const place = best.placements.find(function (item) {
+      return item.name === action.getAttribute("data-fab-action");
+    });
+    if (!place) return;
+    action.style.width = best.button + "px";
+    action.style.height = best.button + "px";
+    action.style.transform = "translate(" + place.dx + "px, " + place.dy + "px) scale(1)";
+    action.dataset.fanLabel = place.labelDir;
+  });
+  const sideKey = best.side.x + "," + best.side.y;
+  fab.dataset.fanSide = sideKey;
+  mascotFanPlaceChat(fabRect, ball, best.placements, best.button, best.gap, best.side, vw, vh, pad);
+  // class 切换首帧的 chat 胶囊尺寸/球变换仍可能未落定；下一帧用同一组按钮几何再摆一次，
+  // 避免首帧按旧宽度定位、CSS 收缩后压到圆钮。只动胶囊，不重排按钮，不会出现闪烁。
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(function () {
+      if (!fab.classList.contains("is-open") || fab.dataset.fanSide !== sideKey) return;
+      const freshBall = mascotFabRect();
+      if (freshBall && freshBall.width) {
+        mascotFanPlaceChat(fab.getBoundingClientRect(), freshBall, best.placements, best.button, best.gap, best.side, vw, vh, pad);
       }
     });
-    return;
   }
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const bp = vw <= 575.98 ? "narrow" : vw <= 1023.98 ? "mid" : "wide";
-  const fan = MASCOT_FAN_OFFSETS[bp];
-  const reach = bp === "wide" ? 118 : bp === "mid" ? 104 : 92;
-  const rect = fab.getBoundingClientRect();
-  // 入口自身 46px：左/上方向要能完整放下「位移 + 入口宽度」
-  const flipX = rect.left - reach < 8;
-  const flipY = rect.top - reach - 46 < 8;
-  // v0.16.6：把镜像状态写到 DOM，窄屏短标签据此翻向外侧（CSS 幂等）
-  fab.dataset.fanFlipX = flipX ? "1" : "0";
-  fab.dataset.fanFlipY = flipY ? "1" : "0";
-  actions.forEach(function (action) {
-    const offset = fan[action.getAttribute("data-fab-action")];
-    if (!offset) {
-      return;
-    }
-    const dx = flipX ? -offset[0] : offset[0];
-    const dy = flipY ? -offset[1] : offset[1];
-    action.style.transform = "translate(" + dx + "px, " + dy + "px) scale(1)";
-  });
+  if (ballEl) ballEl.style.transition = prevBallTransition;
 }
 
 /**
@@ -17301,11 +17714,20 @@ function mascotInitGesture() {
   // 交给本模块仲裁后，旧的 click → toggleFab 通道要关掉（见 bindEvents 里的守卫）
   window.__zhzMascotGesture = true;
 
-  // 展开瞬间按剩余空间重排扇形入口（小幽灵被拖到屏幕左/上边缘时镜像到右/下）
+  // 展开/收起、状态类、活跃指数变化统一在此重排入口并同步 3D 可见性。
+  // subtree 同时盯住 svg.fab-mascot.is-spin（点击旋转时 3D 要让位）。
   if (typeof MutationObserver === "function") {
     new MutationObserver(function () {
       mascotLayoutFabMenu();
-    }).observe(fab, { attributes: true, attributeFilter: ["class"] });
+      mascotSync3D();
+    }).observe(fab, {
+      attributes: true,
+      attributeFilter: ["class", "data-mascot-activity"],
+      subtree: true,
+    });
+    new MutationObserver(function () {
+      mascotSync3D();
+    }).observe(document.body, { attributes: true, attributeFilter: ["class"] });
   }
 
   window.addEventListener(
@@ -19195,6 +19617,14 @@ function initMascot() {
   mascotBindSettings();
   mascotInitSettingsSubtabs(); // v0.16.9（P8）：个性化页二级切换
   mascotWatchImport();
+  // v0.16.10：reduced-motion 运行中切换时也要即时切 3D / SVG
+  if (window.matchMedia) {
+    const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (motionQuery.addEventListener) {
+      motionQuery.addEventListener("change", mascotSync3D);
+    }
+  }
+  mascotSync3D();
   const chatAvatar = document.querySelector(".mascot-chat-avatar");
   if (chatAvatar && !chatAvatar.firstElementChild) {
     chatAvatar.innerHTML = mascotSvgHtml(24);
@@ -19210,6 +19640,8 @@ function initMascot() {
     showEnabled: mascotShowEnabled,
     activity: mascotActivityLevel,
     size: mascotSizePx,
+    sync3D: mascotSync3D,
+    layoutMenu: mascotLayoutFabMenu,
     state: function () {
       return {
         show: mascotShowEnabled(),
@@ -19219,6 +19651,9 @@ function initMascot() {
         position: mascotReadPos(),
         chatOpen: mascotIsChatOpen(),
         activeBubbles: activeBubbles.size,
+        threeD: mascot3dState.visible,
+        threeDMounted: mascot3dState.mounted,
+        threeDFailed: mascot3dState.failed,
       };
     },
   };

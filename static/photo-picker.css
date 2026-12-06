@@ -1,0 +1,307 @@
+/* 智汇账 · 应用内图片导入面板
+ * 只作用于 .pp-overlay，颜色全部取现有语义变量；无外部依赖。
+ */
+.pp-overlay {
+  --pp-radius: 14px;
+  --pp-shadow: 0 26px 72px rgba(15, 23, 42, 0.26), 0 6px 20px rgba(15, 23, 42, 0.12);
+  position: fixed;
+  inset: 0;
+  z-index: 9000; /* 高于普通弹窗，低于 toast(200000) */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  font-family: inherit;
+  color: var(--text-main, #1f2937);
+  animation: pp-fade-in 160ms ease-out both;
+}
+
+.pp-overlay [hidden] { display: none !important; }
+
+:where([data-theme="dark"], [data-mode="dark"]) .pp-overlay {
+  --pp-shadow: 0 28px 80px rgba(0, 0, 0, 0.55), 0 6px 22px rgba(0, 0, 0, 0.38);
+  background: rgba(3, 8, 18, 0.72);
+}
+
+body.pp-open { overflow: hidden; }
+
+.pp-dialog {
+  position: relative;
+  width: min(560px, 100%);
+  max-width: 100%;
+  max-height: calc(100vh - 36px);
+  max-height: calc(100dvh - 36px);
+  overflow: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: var(--pp-radius);
+  background: var(--surface, #ffffff);
+  box-shadow: var(--pp-shadow);
+  animation: pp-pop-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  outline: none;
+}
+
+.pp-dialog::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 18px;
+  right: 18px;
+  height: 3px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(90deg, var(--brand-blue, #2563eb), transparent 88%);
+  opacity: 0.9;
+}
+
+.pp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 22px 24px 14px;
+}
+
+.pp-heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.pp-heading-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  color: var(--brand-blue, #2563eb);
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+}
+
+.pp-heading h2 {
+  margin: 0;
+  font-size: 19px;
+  line-height: 1.3;
+  font-weight: 700;
+  color: var(--text-main, #1f2937);
+}
+
+.pp-heading p {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-muted, #64748b);
+}
+
+.pp-close {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.pp-close:hover { background: var(--surface-2, #f8fafc); color: var(--text-main, #1f2937); transform: translateY(-1px); }
+
+.pp-body { padding: 0 24px 8px; }
+
+.pp-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 188px;
+  box-sizing: border-box;
+  padding: 22px 18px;
+  border: 2px dashed var(--line, #e6ebf2);
+  border-radius: var(--pp-radius);
+  background: var(--surface-2, #f8fafc);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.pp-dropzone:hover,
+.pp-dropzone.is-dragover {
+  border-color: var(--brand-blue, #2563eb);
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+  box-shadow: 0 12px 28px rgba(37, 99, 235, 0.12);
+  transform: translateY(-2px);
+}
+
+.pp-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 2px;
+  border-radius: 50%;
+  color: var(--text-on-brand, #ffffff);
+  background: var(--brand-blue, #2563eb);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.25);
+}
+
+.pp-dropzone strong { font-size: 15px; font-weight: 650; color: var(--text-main, #1f2937); }
+.pp-drop-hint { font-size: 12.5px; line-height: 1.5; color: var(--text-muted, #64748b); }
+
+.pp-preview { margin-top: 16px; }
+
+.pp-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: var(--text-muted, #64748b);
+}
+
+.pp-preview-head b { color: var(--brand-blue, #2563eb); font-size: 15px; }
+
+.pp-text-button {
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted, #64748b);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.pp-text-button:hover { color: var(--brand-blue, #2563eb); background: var(--surface-2, #f8fafc); }
+
+.pp-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.pp-tile {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: 11px;
+  background: var(--surface-2, #f8fafc);
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.pp-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(15, 23, 42, 0.12); }
+
+.pp-tile img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  background: var(--surface-2, #f8fafc);
+}
+
+/* createObjectURL 失败时的占位缩略图：保持网格尺寸一致 */
+.pp-tile img.is-placeholder { object-fit: contain; opacity: 0.9; }
+
+.pp-tile-remove {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.68);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.pp-tile-remove:hover { background: #dc2626; }
+
+.pp-tile-name {
+  display: block;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  font-size: 11px;
+  color: var(--text-muted, #64748b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pp-more { margin: 10px 0 0; font-size: 12px; color: var(--text-muted, #64748b); }
+.pp-status { margin: 12px 0 0; font-size: 12.5px; color: var(--text-muted, #64748b); }
+.pp-status.is-error { color: #dc2626; }
+
+.pp-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px 20px;
+  border-top: 1px solid var(--line, #e6ebf2);
+}
+
+.pp-secondary,
+.pp-primary {
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease, opacity 150ms ease;
+}
+
+.pp-secondary {
+  border: 1px solid var(--line, #e6ebf2);
+  background: var(--surface, #ffffff);
+  color: var(--text-main, #1f2937);
+}
+
+.pp-secondary:hover { transform: translateY(-1px); border-color: var(--brand-blue, #2563eb); color: var(--brand-blue, #2563eb); }
+
+.pp-primary {
+  border: 1px solid var(--brand-blue, #2563eb);
+  background: var(--brand-blue, #2563eb);
+  color: var(--text-on-brand, #ffffff);
+  box-shadow: 0 8px 18px rgba(37, 99, 235, 0.22);
+}
+
+.pp-primary:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 12px 24px rgba(37, 99, 235, 0.3); }
+.pp-primary:disabled { opacity: 0.5; cursor: not-allowed; box-shadow: none; }
+
+.pp-overlay button:focus-visible,
+.pp-dropzone:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb);
+  outline-offset: 2px;
+}
+
+@keyframes pp-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pp-pop-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 480px) {
+  .pp-overlay { padding: 12px; align-items: center; }
+  .pp-dialog { width: 100%; max-height: calc(100dvh - 24px); }
+  .pp-header { padding: 18px 16px 12px; }
+  .pp-heading h2 { font-size: 17px; }
+  .pp-heading p { font-size: 11.5px; }
+  .pp-close { width: 30px; height: 30px; }
+  .pp-body { padding: 0 16px 6px; }
+  .pp-dropzone { min-height: 166px; padding: 18px 12px; }
+  .pp-dropzone strong { font-size: 14px; }
+  .pp-drop-hint { font-size: 11.5px; }
+  .pp-grid { gap: 7px; }
+  .pp-footer { padding: 12px 16px 16px; gap: 8px; }
+  .pp-secondary, .pp-primary { flex: 1 1 0; min-width: 0; padding: 0 8px; font-size: 12.5px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pp-overlay, .pp-dialog { animation: none; }
+  .pp-dropzone, .pp-tile, .pp-close, .pp-secondary, .pp-primary { transition: none; }
+}

@@ -7,34 +7,34 @@
   <meta name="description" content="智汇账 · 您的 AI 资产管家：一分钟记清每一笔，预算、日历、图表与资产一屏掌握。">
   <meta name="theme-color" content="#2563eb">
   <!-- PWA：可从浏览器「安装」到桌面，离线也能打开基本界面 -->
-  <link rel="manifest" href="/manifest.json?v=0.16.9">
-  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.9">
+  <link rel="manifest" href="/manifest.json?v=0.16.10">
+  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.10">
   <!-- v0.13.7：苹果设备添加桌面固定用主 Logo（1024 源图，iOS 自行缩放）；v0.14.0 图标路径加版本号刷新缓存 -->
-  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.9">
+  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.10">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="智汇账">
   <!-- Bootstrap 5 已下载到 static/vendor，本地引用，断网也能用 -->
   <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
   <!-- 自己的样式放在 Bootstrap 之后，才能覆盖它 -->
-  <link rel="stylesheet" href="/static/style.css?v=0.16.9">
-  <link rel="stylesheet" href="/static/v0142.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/style.css?v=0.16.10">
+  <link rel="stylesheet" href="/static/v0142.css?v=0.16.10">
   <!-- v0.15：顶部临时通知跑马灯（首页 / 登录页 / 注册页共用，叠在 auth-gate 之上） -->
-  <link rel="stylesheet" href="/static/v0143.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/v0143.css?v=0.16.10">
   <!-- v0.15：手机号绑定 / 修改弹窗（磨砂玻璃） -->
-  <link rel="stylesheet" href="/static/v01432.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/v01432.css?v=0.16.10">
   <!-- v0.15：移动端 UI 优化末尾覆盖层（暖色强调 / 头像入口 / 筛选折叠） -->
-  <link rel="stylesheet" href="/static/v01435.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/v01435.css?v=0.16.10">
   <!-- v0.15.1：六套主题配色令牌 + 可访问性覆盖层（不 bump 版本串） -->
-  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.10">
   <!-- v0.15.3 · Agent A：设置弹窗定尺（920×680）+ 侧边栏图标尺寸，只覆盖不重写 -->
-  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.10">
   <!-- BIZ-V0151 业务专项覆盖层（月度结账 / 周期模板 / 报销进阶） -->
-  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.10">
   <!-- v0.15.2：账户与分类实体图标 logo 呈现层（放在最后覆盖 object-fit） -->
-  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.10">
   <!-- v0.15.2 · Agent A：移动端页面栈（账户 → 全屏二级页），桌面端一条规则都不生效 -->
-  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.9">
+  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.10">
   <!-- v0.15.5：图表页新增「收支对比 / 累计结余」两张卡片的局部样式。
        只作用于这两个 id，不改 style.css 里的既有规则；颜色一律取主题变量。 -->
   <style>
@@ -3258,7 +3258,25 @@
       </svg>
       <svg class="fab-mascot" viewBox="-18 0 396 410" aria-hidden="true" focusable="false">
         <defs>
-          <!-- Z+4 品牌标：与主设计稿一致，复合字形填品牌渐变，缩到 37×37 仍可辨 -->
+          <!-- v0.16.10：严格照 design/zhangxiaoyou/mascot.svg 补视觉层。
+               id 一律带 fab 前缀，避免与聊天/头像里动态生成的同名 defs 互相覆盖。 -->
+          <linearGradient id="fabBodyFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>
+            <stop offset="0.7" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>
+            <stop offset="1" style="stop-color:var(--mascot-body-bottom,#F7FAFC)"/>
+          </linearGradient>
+          <linearGradient id="fabHemWash" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>
+            <stop offset="0.42" stop-color="#0D6E8C" stop-opacity="0.06"/>
+            <stop offset="0.68" stop-color="#0A9E93" stop-opacity="0.16"/>
+            <stop offset="0.86" stop-color="#00D98A" stop-opacity="0.34"/>
+            <stop offset="1" stop-color="#00E08A" stop-opacity="0.62"/>
+          </linearGradient>
+          <linearGradient id="fabZGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#0B3A6B"/>
+            <stop offset="0.48" stop-color="#0D6E8C"/>
+            <stop offset="1" stop-color="#00E08A"/>
+          </linearGradient>
           <linearGradient id="fabZ4Grad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="615" y2="0">
             <stop offset="0" stop-color="#041E5B"/>
             <stop offset="0.1" stop-color="#0B3A6B"/>
@@ -3273,10 +3291,38 @@
             <path d="M 347 582 L 369 595 L 448 660 H 400 Z" fill="#8DF3CE" opacity="0.35"/>
             <path d="M 347 582 L 369 595 L 366 599 L 344 586 Z" fill="#D9F2E9" opacity="0.85"/>
           </symbol>
+          <filter id="fabGlowBlur" x="-70%" y="-350%" width="240%" height="800%">
+            <feGaussianBlur stdDeviation="11"/>
+          </filter>
+          <clipPath id="fabBodyClip"><path d="M 90.7 104 C 100.7 101.6 112 62 136 54 C 148 54 152 88 160 88 C 168 92 192 92 200 88 C 208 88 212 54 224 54 C 248 62 259.3 101.6 269.3 104 C 279.3 106.4 300 130 314 170 C 319 192 326 212 329 234 C 330 243 343 243 349 249 C 354 256 354 262 349 270 C 343 275 330 273 330 282 C 330 302 327 325 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282 C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234 C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z"/></clipPath>
         </defs>
-        <!-- 定稿身体路径：矮鼓包耳 + 左右小椭圆鼓包手（外鼓 23 / 高 48，三处 G1 平滑）
-             一体成形，描边按 396 宽 viewBox 折到 9.5；耳廓已融入此路径，不再单独画，避免描边叠加。 -->
-        <path class="mascot-body" fill="#FFFFFF" stroke="currentColor" stroke-width="5.5"
+        <!-- 脚下柔光：纯装饰，pointer-events:none，不参与点击热区 -->
+        <ellipse class="mascot-glow" cx="180" cy="386" rx="116" ry="15"
+                 fill="#35F0B0" opacity="0.25" filter="url(#fabGlowBlur)"/>
+        <g fill="#0A1420" class="mascot-feet">
+          <rect class="mascot-foot" x="110" y="346" width="31" height="40" rx="15.5"/>
+          <rect class="mascot-foot" x="219" y="346" width="31" height="40" rx="15.5"/>
+        </g>
+        <!-- 身体 path 与定稿逐字一致，不改动几何；填充/裙摆/耳内均按设计稿叠层 -->
+        <path class="mascot-body" fill="url(#fabBodyFill)"
+              d="M 90.7 104 C 100.7 101.6 112 62 136 54 C 148 54 152 88 160 88
+                 C 168 92 192 92 200 88 C 208 88 212 54 224 54 C 248 62 259.3 101.6 269.3 104
+                 C 279.3 106.4 300 130 314 170 C 319 192 326 212 329 234
+                 C 330 243 343 243 349 249 C 354 256 354 262 349 270 C 343 275 330 273 330 282
+                 C 330 302 327 325 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338
+                 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282
+                 C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234
+                 C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z"/>
+        <g clip-path="url(#fabBodyClip)">
+          <path d="M47 202 C38 240 38 282 45 316 C51 336 60 346 72 350 C58 322 53 292 53 254 C53 226 58 208 64 192 Z"
+                fill="#EEF2F6" opacity="0.9"/>
+          <rect x="0" y="280" width="360" height="110" fill="url(#fabHemWash)"/>
+        </g>
+        <g class="mascot-ear" fill="#00E08A" opacity="0.15">
+          <ellipse cx="133" cy="79" rx="11" ry="7"/>
+          <ellipse cx="227" cy="79" rx="11" ry="7"/>
+        </g>
+        <path class="mascot-outline" fill="none" stroke="currentColor" stroke-width="5.5"
               stroke-linecap="round" stroke-linejoin="round"
               d="M 90.7 104 C 100.7 101.6 112 62 136 54 C 148 54 152 88 160 88
                  C 168 92 192 92 200 88 C 208 88 212 54 224 54 C 248 62 259.3 101.6 269.3 104
@@ -3286,23 +3332,7 @@
                  C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282
                  C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234
                  C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z"/>
-        <g fill="#0A1420" class="mascot-feet">
-          <rect class="mascot-foot" x="110" y="346" width="31" height="40" rx="15.5"/>
-          <rect class="mascot-foot" x="219" y="346" width="31" height="40" rx="15.5"/>
-        </g>
-        <!-- v0.16.6：胸标改成「品牌示意点」。U3 实测原来的 Z+4 复合标在 52/64/76px 三档下
-             只有 4.53 / 5.57 / 6.62 像素大，四个笔画糊成一团，等于不可辨。
-             这里换成 r=20 的青绿圆点（#00E08A，品牌渐变收尾色）：
-             64px 档实测直径 6.5px、52px 档 5.3px、76px 档 7.7px，肉眼可辨为「有个品牌点」。
-             位置从胸前 (162,216) 下移到 (180,270)：原位置会被说话/抚摸的嘴（y 194~238）压住。
-             完整 Z+4 只在大图（≥120px，空状态插画）里渲染，见 mascotSvgHtml()。 -->
-        <circle class="mascot-mark-dot" cx="180" cy="270" r="20" fill="#00E08A"/>
-        <!-- 四套表情，靠 #fab 状态类切换；坐标按新 viewBox -18 0 396 410 重算，
-             眼睛沿用定稿 cx=152.5/207.5 cy=168 r=15.5，语义保持：默认笑 / 拖拽 >_< /
-             抚摸 ^^ / 说话 ○。
-             v0.16.6 表情收细（用户反馈「表情太粗，两个大黑块」）：以描边 5.5 为基准，
-             线宽压到它的 1.3~1.6 倍 —— 微笑 5.5 / 拖拽 8.5 + 嘴 7 / 抚摸 8.5 / 说话 5.5。
-             原来分别是 9 / 22 / 18 / 20 / 9，最粗是描边的 4 倍，把脸占满了。 -->
+        <!-- 四套表情，靠 #fab 状态类切换；坐标与 v0.16.6 收细后的线宽保持原样 -->
         <g class="mascot-face face-default" fill="#0A1420">
           <g class="mascot-eyes">
             <circle cx="152.5" cy="168" r="15.5"/>
@@ -3311,18 +3341,12 @@
           <path d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="5.5"
                 stroke-linecap="round"/>
         </g>
-        <!-- 拖拽：>_<（两条细斜线 + 短横嘴）。
-             每条约 25.6 单位长（dx20 dy16），横向只跨 20 单位（原 38，几乎横跨半张脸）；
-             顶点对齐双眼中心 152.5 / 207.5，脸不大、情绪仍然明确。 -->
         <g class="mascot-face face-drag" fill="none" stroke="#0A1420" stroke-linecap="round"
            stroke-linejoin="round">
           <path d="M142 152 L162 168 L142 184" stroke-width="8.5"/>
           <path d="M218 152 L198 168 L218 184" stroke-width="8.5"/>
           <path d="M170 212 H190" stroke-width="7"/>
         </g>
-        <!-- 抚摸：^ ^ 眯眼 + 张口小弧。
-             两弧端点 168 / 200，间距 32 单位 ≥ 线宽 8.5 的近 4 倍，线变细后也不会连成「一字眉」；
-             两弧中心 148 / 220 仍大致落在双眼 (152.5 / 207.5) 下方。 -->
         <g class="mascot-face face-pet">
           <g fill="none" stroke="#0A1420" stroke-width="8.5" stroke-linecap="round">
             <path d="M128 178 Q148 148 168 178"/>
@@ -3330,14 +3354,18 @@
           </g>
           <path d="M162 200 Q180 224 198 200 Z" fill="#0A1420"/>
         </g>
-        <!-- 说话：圆点眼 + 可动的下巴（v0.16.9 P5）。原来是静态 r=15 圆嘴，
-             再没有任何动画，所以用户说「嘴巴完全不会动」。
-             现在嘴拆成 .mascot-jaw 组，由 C 的 CSS（mascotJawTalk 关键帧 + scaleY）
-             驱动张合；类名是 B/C 唯一接口，逐字一致，不许改名。 -->
         <g class="mascot-face face-talk">
           <circle cx="152.5" cy="168" r="15.5" fill="#0A1420"/>
           <circle cx="207.5" cy="168" r="15.5" fill="#0A1420"/>
           <g class="mascot-jaw"><ellipse cx="180" cy="212" rx="14" ry="9" fill="#0A1420"/></g>
+        </g>
+        <!-- 胸口品牌 Z+4：与大稿同一 symbol；小于 72px 时换成加粗 Z 保证可辨，
+             不再是盾牌/绿点。类名 mascot-chest-compact 由 mascotApplySize() 按实时尺寸切换。 -->
+        <g class="mascot-chest-mark" aria-hidden="true">
+          <use class="mascot-chest-use" href="#fabZ4mark" x="162" y="216" width="37" height="37"/>
+          <path class="mascot-chest-z" d="M154 217 H206 L154 251 H206"
+                fill="none" stroke="url(#fabZGrad)" stroke-width="10"
+                stroke-linecap="square" stroke-linejoin="miter"/>
         </g>
       </svg>
     </span>
@@ -3551,28 +3579,34 @@
 <script src="/static/vendor/echarts.min.js"></script>
 <!-- Sortable：分类 / 账户拖拽排序，本地引入 -->
 <script src="/static/vendor/sortable.min.js"></script>
-<script src="/static/auth-v012.js?v=0.16.9"></script>
-<script src="/static/access-guard.js?v=0.16.9"></script>
+<script src="/static/auth-v012.js?v=0.16.10"></script>
+<script src="/static/access-guard.js?v=0.16.10"></script>
+<!-- v0.16.10（G）：小幽灵 3D 待机渲染。文件缺失时浏览器静默跳过，script.js 自动回退 SVG。 -->
+<script src="/static/three.min.js?v=0.16.10"></script>
+<script src="/static/mascot3d.js?v=0.16.10"></script>
+<!-- v0.16.10（H）：应用内图片选择器，必须在 script.js 之前加载，拦截原生 input[type=file][accept*=image] -->
+<link rel="stylesheet" href="/static/photo-picker.css?v=0.16.10">
+<script src="/static/photo-picker.js?v=0.16.10"></script>
 <!-- 业务逻辑：切页、三栏看板、账单表格、记账弹窗、资产页、分类管理、日历、通知、主题 -->
-<script src="/static/script.js?v=0.16.9"></script>
+<script src="/static/script.js?v=0.16.10"></script>
 <!-- v0.15.2 · Agent A：包装 script.js 的 selectAccount，实现移动端页面栈（不改 script.js 本体） -->
-<script src="/static/mobile-stack-v0152.js?v=0.16.9" defer></script>
+<script src="/static/mobile-stack-v0152.js?v=0.16.10" defer></script>
   <!-- BIZ-V0151 业务专项：独立 JS，避免与 F 并行期的 script.js 冲突 -->
-  <script src="/static/biz-v0151.js?v=0.16.9"></script>
+  <script src="/static/biz-v0151.js?v=0.16.10"></script>
 <!-- v0.15：全局跑马灯。放在 script.js 之后，才能拿到 window.__zhRefresh -->
-<script src="/static/marquee-v0143.js?v=0.16.9" defer></script>
-<script src="/static/charts-v013.js?v=0.16.9"></script>
+<script src="/static/marquee-v0143.js?v=0.16.10" defer></script>
+<script src="/static/charts-v013.js?v=0.16.10"></script>
 <!-- v0.13.3：投资账户双视图看板（持仓 / 流水），依赖 script.js 的公共设施，必须放在它之后 -->
-<script src="/static/invest-v0133.js?v=0.16.9"></script>
+<script src="/static/invest-v0133.js?v=0.16.10"></script>
 <!-- v0.14.2：我的反馈对话流（依赖 script.js 的工单列表，必须放在它之后）；v0.15.3 起权限管理面板已从用户端移除 -->
-<script src="/static/user-feedback-v0142.js?v=0.16.9"></script>
+<script src="/static/user-feedback-v0142.js?v=0.16.10"></script>
 <!-- v0.15.4：设置页「最近登录设备」面板（按需加载，独立于 script.js） -->
-<script src="/static/login-devices-v0154.js?v=0.16.9"></script>
+<script src="/static/login-devices-v0154.js?v=0.16.10"></script>
 <!-- v0.15.4：移动端资产页 —— 顶栏搜索收成图标 + 点开浮层（只在 ≤575.98px 生效） -->
-<script src="/static/mobile-assets-v0154.js?v=0.16.9"></script>
+<script src="/static/mobile-assets-v0154.js?v=0.16.10"></script>
 <!-- v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义（独立文件，只在既有骨架上做增量） -->
-<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.9">
-<script src="/static/mutong-v0156.js?v=0.16.9" defer></script>
+<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.10">
+<script src="/static/mutong-v0156.js?v=0.16.10" defer></script>
 
 </body>
 </html>
