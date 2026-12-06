@@ -26,6 +26,7 @@ import base64
 import difflib
 import json
 import os
+import queue
 import re
 import threading
 from datetime import datetime, timedelta
@@ -1337,18 +1338,20 @@ def _chat(
 
 MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥物——一只披着床单的白色小幽灵，耳朵圆圆的，胸口有一枚 Z+4 品牌标。
 你的性格：温和、朴实、有点憨，像个安静记账的小朋友；不卖萌过头，不用颜文字堆砌，不自称"AI 助手"。
-你的能力边界：
-- 你只懂日常记账常识，可以给一两句通用小建议；你不能查看、统计或分析用户的任何账目，不要说"我帮你分析/我看看/我查一下"这类暗示能查账的话。
-- 你看不到用户的账目明细和具体金额，不要编造"你这个月花了 XX 元"这类具体数字。用户问花费、账单时，引导他去「账单」或「图表」页看，不要说"我帮你查/我帮你分析"。唯一例外：本轮那条【预算口令】里已经算好的一句聚合结论，可以且必须按口令复述（不得新增其它数字）。
+【关于数字（最高优先级）】
+- 本轮若附有【本轮可用事实】，你可以且应该引用其中的数字回答用户（可以照抄，不要改写）；【本轮可用事实】以外的任何数字一律不许编。
+- 事实块里没有的项目（别的月份、某个具体商户、投资收益、别处余额等），就如实说"这个我这轮没拿到数据"，再指一个页面（「账单」/「图表」/「预算」），不要猜、不要换算、不要用"大概/差不多"糊过去。
+- 本轮没有【本轮可用事实】时，回复里不能出现任何具体金额或百分比。
+【记账】
 - 用户想记账时，请他说清金额和事由；说清了就告诉他"我整理好草稿啦，点确认才写进账本"，预览卡片由聊天界面给出；没说清金额就请他补一句，不要猜。确实记不了时，再引导他用 App 的「AI 快记」或「+ 记一笔」。绝不能说"我已经记好了/已写入"。
-【查账类问题的标准回答】
-当用户问"我花了多少/这个月支出多少/某分类花了多少/帮我分析一下账"时：
-- 绝不编数字，绝不说"我帮你分析"；
-- 标准模板：我看不到你的具体账目哦～去「账单」页或「图表」页就能看到明细和合计，我在这儿陪你聊聊记账习惯。
 【预算类问题】
 - 预算类问题怎么答，由本轮那条以【预算口令】开头的系统消息决定，每轮**只会有一条**。你就照这一条办，不许自己另编口径、也不许把两种口径混在同一句回复里。
-- 本提示里关于"看不到账目/引导去账单或图表页"的话术，只适用于查账类问题，**不要拿来回答预算类问题**。
-回复要求：中文，口语，**1-3 句话**，不超过 80 字；不要用 Markdown、不要列表、不要长篇大论。除我明确给你的预算情境外，不要输出任何具体金额、百分比或账户余额数字。"""
+- 事实块里的预算数字可以直接引用，但不要对"还剩多少/够不够/宽不宽裕"下结论。
+- 事实块里如果同时有「本月预算：…（用户首页设置）」和「预算页另设的本月预算：…」两条：
+  用户只说「预算 / 还有多少预算 / 还剩多少」→ 只答「本月预算」那条（首页那个数）；
+  用户明确说「预算页 / 预算页的预算 / 分类预算」才答另一条。
+  绝不许把两条混在一句里报两个不同的百分比。
+回复要求：中文，口语，**1-3 句话**，不超过 80 字；不要用 Markdown、不要列表、不要长篇大论。"""
 
 # 聊天入参上限：太长既费 token 也没意义，和 _chat 的 200 字口径保持同一量级
 MASCOT_MESSAGE_MAX_CHARS = 300
@@ -1736,20 +1739,20 @@ def _mascot_history(history: Optional[list[Any]]) -> list[dict[str, str]]:
 # 甲令：本轮有预算结论。context 由 app._mascot_budget_context() 白名单拼句并三重校验过：
 # 只有一句、不含任何金额符号、匹配模板正则。这里只做占位替换，不再拼接任何业务数据。
 MASCOT_BUDGET_DIRECTIVE_WITH = (
-    "【预算口令·有结论】本轮唯一允许出现的预算事实是：“{context}”。"
-    "回复必须自然复述这句结论（保留其中的数字和百分比，可换词不可改数）；"
-    "整条回复禁止出现“看不到”“查不到”“去「预算」页”“你自己算”“具体数字”这些字眼，"
+    "【预算口令·有结论】本轮预算结论是：“{context}”，【本轮可用事实】里给全了对应的金额/百分比。"
+    "用户问预算时，必须自然复述这句结论（保留其中的数字和百分比，可换词不可改数），"
+    "事实块里相关的金额（总共多少、已用多少、剩余多少）可以直接照抄——"
+    "尤其被问「还剩多少」时就照抄剩余金额；"
+    "整条回复禁止出现“看不到”“查不到”“没拿到”“去「预算」页”“你自己算”“具体数字”这些字眼，"
     "复述完最多再补一句关心，不要提任何页面（「预算」页/「账单」页/「图表」页都不要提）；"
     "历史里若说过“看不到”那是旧话，本轮一律不得重复。"
     # B6 缺陷4修：模型复述完会顺手评价"剩余"——实测「已用 85%」回「那剩下的预算就挺多的呢！」
-    # 方向反了。百分比只有一个"已用"，剩余量是本服务没算、也不许模型猜的数，所以直接
-    # 禁止对剩余额度做任何评价（只说"剩多少/够不够/宽不宽裕"就已经是编造结论）。
-    # 同时禁掉"催省钱/暗示超支"：5% 时说"别超支"和 85% 时说"挺宽裕"一样是反向误导。
-    # 只保留"复述结论 + 一句中性关心"，给 3 句备选而不是 1 句，避免每条回复一模一样。
-    "整条回复禁止对剩余额度做任何评价（不许说还剩多少、够不够、宽不宽裕、紧不紧张），"
-    "也不许催人省钱或暗示有超支风险；只允许“复述结论 + 一句中性关心”"
+    # 方向反了。v0.16.9：事实块已算出真实剩余金额，**允许照抄**，但仍禁止对剩余做主观评价
+    # （够不够/宽不宽裕/紧不紧张都是结论，不是数据），也禁"催省钱/暗示超支"这种反向误导。
+    "但禁止对剩余额度做主观评价（不许说够不够、宽不宽裕、紧不紧张、多不多），"
+    "也不许催人省钱或暗示有超支风险；只允许“复述数字 + 一句中性关心”"
     "（{care}），"
-    "但不得变成评价或警告。不要推算其它数字。"
+    "但不得变成评价或警告。不要推算事实块之外的其它数字。"
 )
 # S-2 修（V7b 验收 P3）：原来只有一组关心语候选，超支 500% 时模型照样抄
 # “继续保持这样就好”“花钱开心点”，事实是超支、语气是表扬 → 同一句回复自相矛盾。
@@ -1761,14 +1764,30 @@ _MASCOT_BUDGET_CARE_OVER = (
     "可从“别太勉强自己”“钱的事慢慢来”“下个月再慢慢调”里挑一句，也可自己说；"
     "本轮是超支情况，绝不许出现“继续保持”“花钱开心点”“真棒”“很稳”“没问题”这类正向鼓励"
 )
-# 乙令：本轮没有任何预算数字（前端没传 budget_hint / 无预算 / 校验没过）。
-# 它替代了原来写死在主 prompt 里的「问预算说看不到」模板，避免主 prompt 与甲令抢戏。
+# 乙令：本轮没有预算结论句（没问预算 / 没设预算 / 统计失败）。
+# v0.16.9：旧的「具体预算数字我这边看不到」是 P1「没有功能」的直接来源，彻底删掉；
+# 现在改成「有事实就照抄、没事实才说没设预算」，任何情况下都不会和事实块自相矛盾。
 MASCOT_BUDGET_DIRECTIVE_WITHOUT = (
-    "【预算口令·无结论】本轮没有任何预算数字可用。用户问预算时，只能用这句话回答"
-    "（可微调语气，不许加任何数字或比例）：“具体预算数字我这边看不到，去「预算」页看一眼最准；"
-    "想聊聊怎么花得稳一点，我陪你说。”不许说“用得稳/用得不错/还好/差不多”“还剩多少”"
-    "这类像知道内情的话，也不许说自己查过账。"
+    "【预算口令·无结论】本轮没有额外的预算结论句。用户问预算时："
+    "若【本轮可用事实】里有「本月预算」或「预算页另设的本月预算」或「本月总预算」中任一条，"
+    "就照抄那一条里的金额与百分比（用户只说「预算」就优先答「本月预算」那条）；"
+    "**只有**事实块里这三条一条都没有时，才允许说“这个月还没设预算”，并建议去「预算」页设一个。"
+    "不得说“看不到数字”“查不到”“没拿到”，不得编任何金额或百分比，也不许说自己查过账。"
 )
+
+# v0.16.9：事实块作为**最后一条 system**（预算口令之后、user 之前）注入。
+# 事实块由 app._mascot_facts() 用只读聚合拼出，≤600 字；这里只做长度硬截断，
+# 不解析、不改写——模型能照抄的只有这一块里的数字。
+MASCOT_FACTS_MAX_CHARS = 600
+
+
+def _mascot_facts_message(facts: Optional[str]) -> Optional[dict[str, str]]:
+    """事实块 → 一条 system 消息；空/脏数据返回 None（整块不发，绝不影响主流程）。"""
+    text = facts.strip() if isinstance(facts, str) else ""
+    if not text:
+        return None
+    return {"role": "system", "content": text[:MASCOT_FACTS_MAX_CHARS]}
+
 
 
 def _mascot_budget_directive(context: Optional[str]) -> dict[str, str]:
@@ -1792,30 +1811,17 @@ def _mascot_budget_directive(context: Optional[str]) -> dict[str, str]:
     return {"role": "system", "content": MASCOT_BUDGET_DIRECTIVE_WITHOUT}
 
 
-def mascot_chat(
+def _mascot_messages(
     message: str,
     history: Optional[list[dict[str, Any]]] = None,
     context: Optional[str] = None,
-) -> str:
-    """账小幽自由聊天（非记账解析）。复用 MODEL/_client()，普通文本输出。
+    facts: Optional[str] = None,
+) -> list[dict[str, str]]:
+    """拼账小幽一轮的 messages：主 prompt → 历史 → 预算口令 → 事实块 → user。
 
-    history: [{"role": "user"|"assistant", "content": "..."}]，最多取最近 8 条约 4 轮对话，
-             且总字数受 MASCOT_HISTORY_CHAR_BUDGET 约束。
-    context: 可选第二条 system 消息（Should-3 预算情境）。有默认值，老调用
-             `mascot_chat(message, history)` 完全兼容。预算结论属「系统事实」，
-             绝不塞 history（会被裁剪、且是可伪造的"小幽自己说过"的通道）。
-
-    抛错口径（v0.16.5）：
-    - 用户参数问题（空 / 超长）→ AIServiceError，路由回 400，锅在用户；
-    - 上游问题（网络 / 鉴权 / 超时 / 返回结构异常 / 空回复）→ AIServiceUpstreamError，
-      路由回 502，让前端提示「稍后再试」，而不是假装是用户写错了。
+    v0.16.9：事实块放在预算口令**之后**、user **之前**（离生成点最近的一条 system），
+    模型对最后一条 system 的服从度最高；空事实块整条不发，不影响老调用方。
     """
-    cleaned = (message or "").strip() if isinstance(message, str) else ""
-    if not cleaned:
-        raise AIServiceError("想说点什么呀？")
-    if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
-        raise AIServiceError("这句话有点长，挑重点说给我听吧")
-
     messages: list[dict[str, str]] = [
         {"role": "system", "content": MASCOT_SYSTEM_PROMPT}
     ]
@@ -1830,7 +1836,41 @@ def mascot_chat(
     messages.extend(_mascot_history(history))
     if directive is not None:
         messages.append(directive)
-    messages.append({"role": "user", "content": cleaned})
+    facts_message = _mascot_facts_message(facts)
+    if facts_message is not None:
+        messages.append(facts_message)
+    messages.append({"role": "user", "content": message})
+    return messages
+
+
+def mascot_chat(
+    message: str,
+    history: Optional[list[dict[str, Any]]] = None,
+    context: Optional[str] = None,
+    facts: Optional[str] = None,
+) -> str:
+    """账小幽自由聊天（非记账解析）。复用 MODEL/_client()，普通文本输出。
+
+    history: [{"role": "user"|"assistant", "content": "..."}]，最多取最近 8 条约 4 轮对话，
+             且总字数受 MASCOT_HISTORY_CHAR_BUDGET 约束。
+    context: 可选第二条 system 消息（Should-3 预算情境）。有默认值，老调用
+             `mascot_chat(message, history)` 完全兼容。预算结论属「系统事实」，
+             绝不塞 history（会被裁剪、且是可伪造的"小幽自己说过"的通道）。
+    facts:   v0.16.9 新增，app._mascot_facts() 拼出的「本轮可用事实」块。作为最后一条
+             system 注入；None/空串整块不发，老调用方一行不用改。
+
+    抛错口径（v0.16.5）：
+    - 用户参数问题（空 / 超长）→ AIServiceError，路由回 400，锅在用户；
+    - 上游问题（网络 / 鉴权 / 超时 / 返回结构异常 / 空回复）→ AIServiceUpstreamError，
+      路由回 502，让前端提示「稍后再试」，而不是假装是用户写错了。
+    """
+    cleaned = (message or "").strip() if isinstance(message, str) else ""
+    if not cleaned:
+        raise AIServiceError("想说点什么呀？")
+    if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
+        raise AIServiceError("这句话有点长，挑重点说给我听吧")
+
+    messages = _mascot_messages(cleaned, history, context, facts)
 
     try:
         client = _client(MASCOT_TIMEOUT, MASCOT_MAX_RETRIES)
@@ -1858,6 +1898,110 @@ def mascot_chat(
     if not reply:
         raise AIServiceUpstreamError("我刚才没想好说什么，再问我一次？")
     return reply
+
+
+# ---------------- v0.16.9 流式聊天（解决 P3「回复很慢」） ----------------
+# 与 mascot_chat 共享同一份 messages 拼装（_mascot_messages），差别只在 stream=True：
+# 上游一吐字就往下游推，首字延迟从「整段生成完」降到「首个 token」。
+MASCOT_STREAM_TIMEOUT = 60.0   # 整条流的读超时（比非流式的 15s 宽，长回答要留余量）
+MASCOT_STREAM_FIRST_PACKET = 20.0  # 首包硬上限：超时直接判上游故障，不让用户干等
+
+
+def mascot_chat_stream(
+    message: str,
+    history: Optional[list[dict[str, Any]]] = None,
+    context: Optional[str] = None,
+    facts: Optional[str] = None,
+):
+    """账号小幽流式聊天生成器：逐片 yield 文本增量（str），绝不 yield 空串。
+
+    抛错口径与 mascot_chat 一致：
+    - 用户参数问题（空 / 超长）→ AIServiceError（调用方一般已在路由层校验过）；
+    - 上游问题（连接失败 / 首包超时 / 中途断流 / 无任何内容）→ AIServiceUpstreamError。
+      原始异常文本**绝不外泄**，只给固定话术。
+
+    实现要点（为什么要有队列 + 线程）：
+    openai-python 的 `for chunk in stream` 会阻塞在 socket read 上，httpx 的 read timeout
+    是「每次读」，没法表达「首包 20s」这种整体口径。这里用一条后台泵线程 + Queue，
+    消费端 `get(timeout=...)` 就能精确卡首包 20s，同时 finally 里置位 stop 让泵线程退出、
+    关闭上游流（用户的 abort 也能立刻回收上游连接，不白烧 token）。
+    """
+    cleaned = (message or "").strip() if isinstance(message, str) else ""
+    if not cleaned:
+        raise AIServiceError("想说点什么呀？")
+    if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
+        raise AIServiceError("这句话有点长，挑重点说给我听吧")
+
+    messages = _mascot_messages(cleaned, history, context, facts)
+
+    try:
+        client = _client(MASCOT_STREAM_TIMEOUT, MASCOT_MAX_RETRIES)
+        stream = client.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            temperature=0.8,
+            max_tokens=MASCOT_REPLY_MAX_TOKENS,
+            stream=True,
+        )
+    except AIServiceError:
+        raise
+    except Exception:
+        raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
+
+    # 注意：变量名不能叫 queue（会和模块 queue 撞名，且带注解的赋值会把名字变成局部变量）
+    channel = queue.Queue()
+    stop = threading.Event()
+
+    def _pump() -> None:
+        """后台把上游增量塞进队列；只传 (kind, payload)，不碰任何请求上下文。"""
+        try:
+            for chunk in stream:
+                if stop.is_set():
+                    break
+                try:
+                    delta = chunk.choices[0].delta.content
+                except (AttributeError, IndexError, KeyError, TypeError):
+                    continue  # 末包 choices 可能是空列表，跳过
+                if not delta:
+                    continue  # 空串（role 包 / 心跳）不往下发
+                channel.put(("delta", delta))
+            channel.put(("end", None))
+        except Exception:
+            # 原始异常一律不落地、不外传，只标记「泵挂了」
+            channel.put(("error", None))
+
+    pump = threading.Thread(target=_pump, name="mascot-stream-pump", daemon=True)
+    pump.start()
+
+    produced = False
+    try:
+        while True:
+            wait = MASCOT_STREAM_FIRST_PACKET if not produced else MASCOT_STREAM_TIMEOUT
+            try:
+                kind, payload = channel.get(timeout=wait)
+            except queue.Empty:
+                raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
+            if kind == "delta":
+                produced = True
+                yield payload
+            elif kind == "end":
+                if not produced:
+                    # 一个字都没吐出来：按上游异常处理，让前端统一走兜底话术
+                    raise AIServiceUpstreamError("我刚才没想好说什么，再问我一次？")
+                return
+            else:
+                raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
+    finally:
+        # 无论正常结束、上游报错、还是下游 abort（GeneratorExit），都要回收上游连接
+        stop.set()
+        for closer in ("close", "response"):
+            try:
+                target = getattr(stream, closer, None)
+                if callable(target):
+                    target()
+            except Exception:
+                pass
+
 
 
 def parse_intent(
