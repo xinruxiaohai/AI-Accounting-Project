@@ -5973,7 +5973,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.5"
+APP_VERSION_FALLBACK = "v0.16.6"
 
 
 def detect_version():
