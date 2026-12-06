@@ -3006,6 +3006,73 @@ def _mascot_rate_ok(uid):
     return True
 
 
+# ---------------- Should-3：预算情境白名单拼句（只传聚合结论，不传明细） ----------------
+# F7 从 /api/budgets/status 本地算出一句聚合结论后，拆成这 5 个结构化字段传来。
+# 后端只认白名单字段，绝不接收自由文本；total.used/remaining/amount、categories[].*金额、
+# unbudgeted_used 这些明细分毫不会进 context，更不会进模型。
+_MASCOT_BUDGET_KEYS = frozenset(
+    {"period", "has_budget", "top_category", "top_pct", "over"}
+)
+_MASCOT_BUDGET_CATEGORY_RE = re.compile(r"[\u4e00-\u9fa5A-Za-z0-9/]{1,20}")
+_MASCOT_BUDGET_USED_RE = re.compile(r"^本月[\u4e00-\u9fa5A-Za-z0-9/]{1,20}预算已用 \d{1,3}%$")
+# 超支句带百分比（F8 实测：只给"已超支"不给数字，模型会因为"没有可复述的数字"
+# 退回「看不到」模板，所以超支也必须带 pct）
+_MASCOT_BUDGET_OVER_RE = re.compile(
+    r"^本月[\u4e00-\u9fa5A-Za-z0-9/]{1,20}预算已超支，已用 \d{1,5}%$"
+)
+_MASCOT_MONEY_CHARS = ("¥", "￥", "元", "万", "千", "块")
+
+
+def _mascot_budget_context(hint):
+    """budget_hint(dict|None) → 单句聚合情境 str；任一校验失败 → None 静默降级。
+
+    三道校验：≤80 字、不含金额符号、匹配白名单模板正则。
+    """
+    if not isinstance(hint, dict):
+        return None
+    if hint.get("has_budget") is not True:
+        return None
+
+    category = hint.get("top_category")
+    pct = hint.get("top_pct")
+    over = hint.get("over")
+
+    if not isinstance(category, str):
+        return None
+    category = category.strip()
+    if not (1 <= len(category) <= 20) or not _MASCOT_BUDGET_CATEGORY_RE.fullmatch(category):
+        return None
+    if isinstance(pct, bool) or not isinstance(pct, (int, float)):
+        return None
+    if not (0 <= float(pct) <= 10000):  # 同时挡住 NaN/Inf
+        return None
+    if not isinstance(over, bool):
+        return None
+
+    pct_int = int(round(float(pct)))
+    # 缺陷2修：前端 total 分支会把 top_category 传成"总预算"/"预算"，直接套
+    # "本月%s预算已用" 就拼出"本月总预算预算已用 5%"病句。这里先剥掉分类名尾部
+    # 的"预算"，再看剥完是不是"总/空"——是就走总预算话术，否则才补"预算"后缀。
+    base = category[:-2] if category.endswith("预算") else category
+    head = "本月总预算" if base in ("", "总") else "本月%s预算" % base
+    # 缺陷3修：超支只看 pct，不依赖前端/接口的 over 布尔（budgets 接口 pct=500%
+    # 时 over 仍可能为 false）。over=True 仍然算超支，作为辅助判据保留。
+    is_over = (over is True) or pct_int >= 100
+    sentence = head + (
+        "已超支，已用 %d%%" % pct_int if is_over else "已用 %d%%" % pct_int
+    )
+
+    if len(sentence) > 80:
+        return None
+    if "预算预算" in sentence:  # 兜底：任何情况下都不允许出现重复"预算"
+        return None
+    if any(ch in sentence for ch in _MASCOT_MONEY_CHARS):
+        return None
+    if not (_MASCOT_BUDGET_OVER_RE.fullmatch(sentence) or _MASCOT_BUDGET_USED_RE.fullmatch(sentence)):
+        return None
+    return sentence
+
+
 @app.route("/api/mascot/chat", methods=["POST"])
 def mascot_chat_api():
     """账小幽聊天。body: {"message": "...", "history": [{"role","content"}]}
@@ -3036,14 +3103,14 @@ def mascot_chat_api():
     uid = str(uid) if uid is not None else "anon"
 
     if not _mascot_rate_ok(uid):
-        response = jsonify(error="说得有点快，歇一小会儿再聊？")
+        response = jsonify(error="说得有点快，歇一小会儿再聊？", code="rate_limited")
         response.status_code = 429
         response.headers["Retry-After"] = "30"
         return response
 
     # 并发闸：拿不到槽位就立刻回，绝不让请求在队列里干等到 nginx 300s 超时
     if not _MASCOT_SEM.acquire(blocking=False):
-        response = jsonify(error="我这边有点忙，稍等一下下")
+        response = jsonify(error="我这边有点忙，稍等一下下", code="busy")
         response.status_code = 429
         response.headers["Retry-After"] = "5"
         return response
@@ -3053,10 +3120,14 @@ def mascot_chat_api():
         # 历史格式不对就当没有，不影响这次对话，更不能报 500
         history = None
 
+    # Should-3：预算情境由白名单拼句。前端传来的金额明细字段（used/amount 等）
+    # 在这里就被丢弃，拼出的 context 只有一句不含金额的聚合结论。
+    context = _mascot_budget_context(data.get("budget_hint"))
+
     started = time.perf_counter()
     ok = False
     try:
-        reply = ai_service.mascot_chat(message, history)
+        reply = ai_service.mascot_chat(message, history, context)
         ok = True
         return jsonify(reply=reply)
     except ai_service.AIServiceUpstreamError as exc:
@@ -3071,11 +3142,87 @@ def mascot_chat_api():
         elapsed_ms = int((time.perf_counter() - started) * 1000)
         # 只记元数据：uid / 入参字符数 / 耗时 / 成败。
         # 绝不记 message、history、reply 正文——聊天内容属于用户隐私，不进日志。
-        app.logger.warning(
+        # 与 [mascot-parse] 同款（team-lead 批准补）：成功 info、失败 warning，
+        # 否则每次正常聊天都打一条 WARNING，真告警被淹没。
+        (app.logger.info if ok else app.logger.warning)(
             "[mascot][upstream] uid=%s chars=%s ms=%s ok=%s",
             uid,
             len(message),
             elapsed_ms,
+            ok,
+        )
+
+
+@app.route("/api/mascot/parse-record", methods=["POST"])
+def mascot_parse_record_api():
+    """对话式记一笔「解析→预览」：body {"message": str, "history": [...]}
+
+    红线：本接口**绝不写库**，只返回结构化解析结果；用户点确认后由前端
+    自行调用现有 POST /api/records 落库。身份沿用全局 before_request JWT 守卫，
+    限流(_mascot_rate_ok) 与并发闸(_MASCOT_SEM) 与 /api/mascot/chat 共用同一套额度，
+    避免新接口成为绕过限流的新入口。日志只记元数据，绝不记正文。
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+
+    message = data.get("message")
+    if not isinstance(message, str) or not message.strip():
+        return jsonify(error="说点什么再发给我吧"), 400
+
+    # 没配密钥 = 功能不可用（503），不是用户写错（400）
+    if not ai_service.is_configured():
+        return (
+            jsonify(error="聊天功能还没配置好（缺少 ZHIPU_API_KEY）"),
+            503,
+        )
+
+    # 参数合法后才计次：无效请求不消耗用户额度
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+
+    if not _mascot_rate_ok(uid):
+        response = jsonify(error="说得有点快，歇一小会儿再聊？", code="rate_limited")
+        response.status_code = 429
+        response.headers["Retry-After"] = "30"
+        return response
+
+    if not _MASCOT_SEM.acquire(blocking=False):
+        response = jsonify(error="我这边有点忙，稍等一下下", code="busy")
+        response.status_code = 429
+        response.headers["Retry-After"] = "5"
+        return response
+
+    history = data.get("history")
+    if not isinstance(history, list):
+        history = None
+
+    started = time.perf_counter()
+    ok = False
+    intent = "-"
+    try:
+        result = ai_service.mascot_parse_record(message, history)
+        intent = result.get("intent", "-")
+        ok = True
+        return jsonify(result)
+    except ai_service.AIServiceUpstreamError as exc:
+        return jsonify(error=str(exc)), 502
+    except ai_service.AIServiceError as exc:
+        return jsonify(error=str(exc)), 400
+    finally:
+        _MASCOT_SEM.release()
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        # 只记元数据：uid / 入参字符数 / 耗时 / 意图 / 成败。
+        # 绝不记 message、history 正文——记账内容属于用户隐私，不进日志。
+        # S-4 修（V7b 验收 P3）：成功是常态，用 info；只有失败（参数错/上游走神）才 warning，
+        # 否则每次正常解析都打一条 WARNING，把真正的告警淹掉。
+        (app.logger.info if ok else app.logger.warning)(
+            "[mascot-parse] uid=%s chars=%s ms=%s intent=%s ok=%s",
+            uid,
+            len(message),
+            elapsed_ms,
+            intent,
             ok,
         )
 

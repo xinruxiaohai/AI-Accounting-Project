@@ -5966,12 +5966,22 @@ function openRecordModal(options) {
   renderRecentCategories();
 
   const record = options && options.record ? options.record : null;
+  // v0.16.6：对话式记账「新建预填」——只填表单、不设 editingId（绝不进编辑态），
+  // 也不在此写库；用户点保存才走 POST /api/records。
+  const prefill = options && options.prefill ? options.prefill : null;
   if (record) {
     state.editingId = record.id;
     $("record-modal-title").textContent = "编辑记录 #" + record.id;
     $("save-btn").textContent = "保存修改";
     setType(record.type);
     fillRecordForm(record);
+    applyTypeUi();
+  } else if (prefill) {
+    state.editingId = null; // 明确新建态，避免误进"编辑 #id"
+    $("record-modal-title").textContent = "记一笔（对话草稿）";
+    $("save-btn").textContent = "保存";
+    setType(prefill.type || "expense");
+    fillRecordForm(prefill);
     applyTypeUi();
   } else {
     const presetAccount = options && options.account ? options.account : "";
@@ -7730,6 +7740,8 @@ function openFab() {
   }
   // v0.11：点开不再设时限，只有鼠标移出悬浮球区域才由 mouseleave 启动倒计时
   window.clearTimeout(fabAutoTimer);
+  // v0.16.6（C3 P0）：首次展开菜单时显示一次性手势提示条
+  mascotShowGestureHint();
 }
 
 function closeFab() {
@@ -7743,6 +7755,8 @@ function closeFab() {
   if (ball) {
     ball.setAttribute("aria-expanded", "false");
   }
+  // v0.16.6：收起菜单时隐藏提示条（不写 done，下次展开仍可提示）
+  mascotDismissGestureHint(false);
 }
 
 /** 鼠标离开悬浮球（含所有子图标）后才开始 3 秒倒计时；移回由 mouseenter 取消 */
@@ -8246,6 +8260,12 @@ function onGlobalKeydown(event) {
     if (key === "h") {
       event.preventDefault();
       openSettingsHelpTab();
+      return;
+    }
+    // v0.16.6（C4）：Alt + R 小幽回默认位（与 Alt+A/Alt+H 同族，无占用）
+    if (key === "r") {
+      event.preventDefault();
+      mascotResetPos();
       return;
     }
   }
@@ -16044,6 +16064,10 @@ const MASCOT_LS = {
   show: "zhz_mascot_show",
   size: "zhz_mascot_size",
   activity: "zhz_mascot_activity",
+  // v0.16.6（C3 P0 / C4 Should-5）：首次手势引导 + 聊天本地持久化
+  gestureHint: "zhz_mascot_gesture_hint_v1",
+  chat: "zhz_mascot_chat_v1",
+  careDate: "zhz_mascot_care_date_v1",
 };
 
 const MASCOT_SCENE_GAP_MS = 60 * 1000; // 同类场景 60 秒不重复
@@ -16053,11 +16077,14 @@ const MASCOT_LONG_PRESS_MS = 500; // 长按 500ms 开聊天
 const MASCOT_DBLCLICK_MS = 300; // 两次单击间隔小于 300ms 判双击
 
 // 活跃指数四档：眨眼周期 / 耳摆幅度与周期 / 漂浮幅度 / 切页问候冷却 / 每小时主动上限
+// v0.16.7：新增 spinMs = 待机「横向立体旋转」（绕 Y 轴）一圈的毫秒数。
+// 0 = 该档不转（安静档由 CSS 的 data-mascot-activity="0" 规则直接停掉）；
+// 其余档写进 --mascot-spin-period，CSS 只读变量不写死周期 —— 周期只有这一个真源。
 const MASCOT_ACTIVITY = {
-  0: { text: "安静", blinkMs: 0, earTilt: 0, earMs: 0, floatPx: 1.2, pageGapMs: 0, hourly: 0 },
-  1: { text: "正常", blinkMs: 7000, earTilt: 3, earMs: 3500, floatPx: 2.5, pageGapMs: 10 * 60 * 1000, hourly: 4 },
-  2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, pageGapMs: 5 * 60 * 1000, hourly: 8 },
-  3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, pageGapMs: 2 * 60 * 1000, hourly: 15 },
+  0: { text: "安静", blinkMs: 0, earTilt: 0, earMs: 0, floatPx: 1.2, spinMs: 0, pageGapMs: 0, hourly: 0 },
+  1: { text: "正常", blinkMs: 7000, earTilt: 3, earMs: 3500, floatPx: 2.5, spinMs: 7000, pageGapMs: 10 * 60 * 1000, hourly: 4 },
+  2: { text: "活泼", blinkMs: 5000, earTilt: 4, earMs: 2800, floatPx: 3.5, spinMs: 5500, pageGapMs: 5 * 60 * 1000, hourly: 8 },
+  3: { text: "话痨", blinkMs: 3000, earTilt: 5, earMs: 2200, floatPx: 4.5, spinMs: 4500, pageGapMs: 2 * 60 * 1000, hourly: 15 },
 };
 // 尺寸不再写死绝对像素：三档是「基准」的比例系数。基准随视口实时缩放，
 // 同代码在不同窗口给出不同尺寸（大屏更大、小屏更小），拖动窗口不刷新也实时变化。
@@ -16083,6 +16110,8 @@ const MASCOT_LINES = {
   bill_restore: ["捡回来了", "这条又回到账本里了", "恢复好啦"],
   io_ok: ["导入完成，检查一下有没有重复的", "导出好了，记得存好", "文件处理完了，核对一眼更放心"],
   pet: ["嘿嘿", "有点痒", "谢谢你呀", "再摸一下下", "被你摸得暖暖的"],
+  // v0.16.6（C4 Should-3）：节点关怀——当日未记账的轻提醒，只走主动问候通道
+  care_no_record: ["今天还没记账哦，想起来就记一笔～", "今天本子还空着呢，有消费跟我说一声"],
 };
 
 const MASCOT_CHAT_FALLBACK = "我现在有点走神，稍后再试试？";
@@ -16106,6 +16135,13 @@ const mascotState = {
   chatDimTimer: 0, // 面板移出后自动降透明的定时器
   chatHideTimer: 0, // 面板延迟隐藏句柄：关/开都先 clear，防止旧 timer 追杀新面板
   lastTouchAt: 0, // 最近一次触摸时间：抑制触摸后浏览器合成的 mouseenter 预开菜单
+  // v0.16.6 新增状态
+  gestureHintTimer: 0, // 手势提示条 8s 软隐藏定时器
+  lastAnnounce: null, // 读屏播报节流：{key, at}
+  announceAt: 0, // 不同手势连续播报的全局节流
+  chatReturnFocus: null, // 打开聊天前的焦点，关闭时归还
+  chatHistoryRendered: false, // 持久化历史是否已在本次会话渲染过
+  draft: null, // 对话式记账：待确认草稿（不写库）
 };
 
 /* ---------- 头像与通用工具 ---------- */
@@ -16263,6 +16299,11 @@ function mascotApplySettings() {
   document.body.classList.toggle("mascot-off", !mascotShowEnabled());
   fab.dataset.mascotActivity = String(mascotActivityLevel());
   mascotApplySize();
+  // v0.16.7：待机 Y 轴立体旋转的周期随活跃指数走。CSS 只读 --mascot-spin-period，
+  // 不另写一份秒数，避免「JS 一档、CSS 一档」两处硬编码不同步。
+  // 安静档 spinMs=0：给个 20s 兜底值防 0s 时长（CSS 那边其实已 animation:none）。
+  const spinMs = Number(mascotActivity().spinMs) || 0;
+  fab.style.setProperty("--mascot-spin-period", (spinMs > 0 ? spinMs : 20000) / 1000 + "s");
   const openChat = $("mascot-open-chat");
   if (openChat) {
     openChat.disabled = !mascotShowEnabled();
@@ -16375,6 +16416,50 @@ function mascotOnPageEnter(page) {
   });
 }
 
+/**
+ * v0.16.6（C4 Should-3）节点关怀：当日还没有任何记账时，给一次轻提醒。
+ * 约束：① 安静档（活跃指数 0）不说；② 每天最多一次（localStorage 记日期）；
+ *       ③ 走 mascotSay 的 greet 通道，复用每小时上限与同类 60s 冷却；④ 不打断核心记账流程。
+ * 数据源用内存里的 state.allRecords（已加载），零额外请求；拿不到记录就不打扰。
+ */
+function mascotCareCheck() {
+  if (!mascotTipsEnabled()) {
+    return; // 安静档 / 关闭小幽：不主动说
+  }
+  const records = Array.isArray(state.allRecords) ? state.allRecords : [];
+  if (!records.length) {
+    return; // 没加载出记录就不猜，避免误报
+  }
+  const now = new Date();
+  const today = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+  ].join("-");
+  const lastCare = mascotReadRaw(MASCOT_LS.careDate, "");
+  if (lastCare === today) {
+    return; // 今天已提醒过
+  }
+  const pad = function (n) {
+    return String(n).padStart(2, "0");
+  };
+  const hasToday = records.some(function (r) {
+    const d = r && r.date ? String(r.date) : "";
+    return d.indexOf(today) === 0 && !r.deleted_at;
+  });
+  if (hasToday) {
+    return; // 今天已记账，不打扰
+  }
+  const said = mascotSay("care_no_record", { type: "greet", delay: 900 });
+  if (said) {
+    try {
+      localStorage.setItem(MASCOT_LS.careDate, today);
+    } catch (error) {
+      /* 存不下就本次会话仍生效（mascotSay 的 sceneAt 已去重） */
+    }
+  }
+}
+
 /* ---------- 抚摸 ---------- */
 
 function mascotHeartsSprite(kind) {
@@ -16407,6 +16492,131 @@ function mascotSpawnHearts() {
   }
 }
 
+/* ---------- v0.16.6：读屏播报 / 手势引导 / 让位判定 ---------- */
+
+/**
+ * 独立 aria-live 状态区：只播情绪与状态，不播聊天正文（正文已有 role=log）。
+ * 同一 key 2s 内不重复；不同手势连续触发最多每 500ms 一条，防刷屏。
+ */
+function mascotAnnounce(text, key) {
+  const now = Date.now();
+  const st = mascotState;
+  if (key && st.lastAnnounce && st.lastAnnounce.key === key && now - st.lastAnnounce.at < 2000) {
+    return;
+  }
+  if (now - st.announceAt < 500) {
+    return;
+  }
+  st.lastAnnounce = { key: key || "", at: now };
+  st.announceAt = now;
+  const box = $("mascot-a11y-status");
+  if (!box) {
+    return;
+  }
+  box.textContent = "";
+  window.setTimeout(function () {
+    box.textContent = text;
+  }, 50); // 清空再写，保证同文案也能重播
+}
+
+/** 手势引导状态：{done:boolean, firstShownAt:number}；7 天从首次展示起算 */
+function mascotGestureHintState() {
+  const raw = mascotReadJson(MASCOT_LS.gestureHint, null);
+  if (!raw || typeof raw !== "object") {
+    return { done: false, firstShownAt: 0 };
+  }
+  return { done: raw.done === true, firstShownAt: Number(raw.firstShownAt) || 0 };
+}
+
+/** 首次展开菜单时显示一次性单行提示条（点任意处 / 首次手势即消失，7 天过期） */
+function mascotShowGestureHint() {
+  const hint = $("mascot-gesture-hint");
+  const ball = $("fab-ball");
+  if (!hint || !ball) {
+    return;
+  }
+  const st = mascotGestureHintState();
+  const expired = st.firstShownAt && Date.now() - st.firstShownAt > 7 * 86400000;
+  if (st.done || (st.firstShownAt && !expired)) {
+    return; // 已做过手势永久消失；7 天内已展示过不再重复
+  }
+  // 空间不足（小幽被拖到左边缘）则不显示
+  const fab = $("fab");
+  if (fab && fab.getBoundingClientRect().left < 8) {
+    return;
+  }
+  // 首次展示：写入 firstShownAt（过期则重置，7 天重新起算）
+  mascotWriteJson(MASCOT_LS.gestureHint, { done: false, firstShownAt: Date.now() });
+  hint.hidden = false;
+  void hint.offsetWidth;
+  hint.classList.add("is-visible");
+  ball.setAttribute("aria-describedby", "mascot-gesture-hint");
+  window.clearTimeout(mascotState.gestureHintTimer);
+  mascotState.gestureHintTimer = window.setTimeout(function () {
+    mascotDismissGestureHint(false); // 8s 软隐藏：本次隐藏，done 不变，下次展开仍可提示
+  }, 8000);
+}
+
+/**
+ * 关闭手势提示条。
+ * @param {boolean} done true=首次触发了手势，写 done 永久消失；false=点任意处/软隐藏，仅本次
+ */
+function mascotDismissGestureHint(done) {
+  const hint = $("mascot-gesture-hint");
+  const ball = $("fab-ball");
+  window.clearTimeout(mascotState.gestureHintTimer);
+  mascotState.gestureHintTimer = 0;
+  if (hint) {
+    hint.classList.remove("is-visible");
+    hint.hidden = true;
+  }
+  if (ball) {
+    ball.removeAttribute("aria-describedby");
+  }
+  if (done) {
+    const st = mascotGestureHintState();
+    mascotWriteJson(MASCOT_LS.gestureHint, {
+      done: true,
+      firstShownAt: st.firstShownAt || Date.now(),
+    });
+  }
+}
+
+/** 覆盖金额 / 输入框时给 FAB 降透明度让位（只降 opacity，不改命中） */
+function mascotUpdateYield() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const HIT =
+    'input,textarea,select,[contenteditable="true"],' +
+    ".account-balance-value,.bill-amount,.record-amount,.amount-shortcuts,[data-amount]";
+  const r = fab.getBoundingClientRect();
+  const pts = [
+    [0.5, 0.5],
+    [0.2, 0.2],
+    [0.8, 0.2],
+    [0.2, 0.8],
+    [0.8, 0.8],
+  ];
+  let hit = false;
+  for (let i = 0; i < pts.length; i += 1) {
+    const p = pts[i];
+    const stack = document.elementsFromPoint(r.left + r.width * p[0], r.top + r.height * p[1]);
+    for (let j = 0; j < stack.length; j += 1) {
+      const el = stack[j];
+      if (!fab.contains(el) && el.matches && el.matches(HIT)) {
+        hit = true;
+        break;
+      }
+    }
+    if (hit) {
+      break;
+    }
+  }
+  fab.classList.toggle("is-auto-yield", hit);
+}
+
 function mascotPet() {
   const fab = $("fab");
   if (!fab || !mascotShowEnabled()) {
@@ -16421,6 +16631,8 @@ function mascotPet() {
     fab.classList.remove("is-petting");
   }, 640);
   mascotSpawnHearts();
+  mascotAnnounce("小幽被摸得眯眼笑了", "pet"); // C4 读屏播报
+  mascotDismissGestureHint(true); // 首次触发抚摸手势：提示条永久消失
   try {
     if (navigator.vibrate) {
       navigator.vibrate(15);
@@ -16604,7 +16816,9 @@ function mascotResetPos() {
     /* 清不掉也只是位置不重置 */
   }
   mascotClearFabPos();
+  mascotUpdateYield(); // 回默认位后重算让位
   toast("位置已重置", "success", { exclusive: true });
+  mascotAnnounce("小幽回老位置了", "reset");
 }
 
 /* ---------- 手势仲裁（单击 / 双击 / 长按 / 拖拽） ---------- */
@@ -16632,6 +16846,11 @@ function mascotGestureDown(event) {
   }
   // 左键按下即恢复右键调低的透明度，并正常响应（半透明时点得到）
   mascotRestoreFab();
+  // v0.16.6：按下时移除让位半透明，保证半透明状态下仍可点
+  const fabForYield = $("fab");
+  if (fabForYield) {
+    fabForYield.classList.remove("is-auto-yield");
+  }
   const fab = $("fab");
   if (!fab) {
     return;
@@ -16659,6 +16878,7 @@ function mascotGestureDown(event) {
     mascotGesture.longFired = true;
     mascotState.dragSuppressUntil = Date.now() + 500;
     mascotGesture.lastClickAt = 0;
+    mascotDismissGestureHint(true); // 首次触发长按手势：提示条永久消失
     mascotOpenChat();
   }, MASCOT_LONG_PRESS_MS);
 }
@@ -16679,6 +16899,8 @@ function mascotGestureMove(event) {
     mascotGesture.dragging = true;
     window.clearTimeout(mascotGesture.longTimer);
     mascotGesture.longTimer = 0;
+    mascotAnnounce("小幽跟你走啦", "drag"); // C4 读屏播报（每次拖拽一次）
+    mascotDismissGestureHint(true); // 首次触发拖拽手势：提示条永久消失
     const fab = $("fab");
     if (fab) {
       // 拖拽前先把 right/bottom 的定位换成 left/top，位置才不会跳
@@ -16715,9 +16937,37 @@ function mascotGestureUp(event) {
     if (fab) {
       fab.classList.remove("is-dragging");
       const rect = fab.getBoundingClientRect();
-      const safe = mascotClamp(rect.left, rect.top);
+      let safe = mascotClamp(rect.left, rect.top);
+      // v0.16.6（C4 Should-4）：贴边吸附只在 pointerup 一次性做，绝不进 resize 分支，
+      // 保证 F6 的 {cx,cy} 中心点比例锚定与 resize 幂等不被破坏。
+      const sz = mascotFabSize();
+      const ins = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
+      const EDGE = 24;
+      const GAP = 8;
+      let snapped = false;
+      if (safe.left - (GAP + ins.left) < EDGE) {
+        safe.left = GAP + ins.left;
+        snapped = true;
+      }
+      if (window.innerWidth - (safe.left + sz.w) - (GAP + ins.right) < EDGE) {
+        safe.left = window.innerWidth - sz.w - GAP - ins.right;
+        snapped = true;
+      }
+      if (safe.top - (GAP + ins.top) < EDGE) {
+        safe.top = GAP + ins.top;
+        snapped = true;
+      }
+      if (window.innerHeight - (safe.top + sz.h) - (GAP + ins.bottom) < EDGE) {
+        safe.top = window.innerHeight - sz.h - GAP - ins.bottom;
+        snapped = true;
+      }
+      safe = mascotClamp(safe.left, safe.top);
       mascotApplyFabPos(safe.left, safe.top);
       mascotCapturePos(); // 拖拽结束：把「松手位置」一次性归一化成中心点比例存起来
+      mascotUpdateYield(); // 让位判定：松手后重算
+      if (snapped) {
+        mascotAnnounce("小幽靠边站好", "snap");
+      }
     }
     // 拖完不能当成点击：连浏览器随后补发的 click 也一起吞掉
     mascotState.dragSuppressUntil = Date.now() + 420;
@@ -16786,6 +17036,9 @@ function mascotLayoutFabMenu() {
   // 入口自身 46px：左/上方向要能完整放下「位移 + 入口宽度」
   const flipX = rect.left - reach < 8;
   const flipY = rect.top - reach - 46 < 8;
+  // v0.16.6：把镜像状态写到 DOM，窄屏短标签据此翻向外侧（CSS 幂等）
+  fab.dataset.fanFlipX = flipX ? "1" : "0";
+  fab.dataset.fanFlipY = flipY ? "1" : "0";
   actions.forEach(function (action) {
     const offset = fan[action.getAttribute("data-fab-action")];
     if (!offset) {
@@ -16797,6 +17050,50 @@ function mascotLayoutFabMenu() {
   });
 }
 
+/**
+ * C4 无障碍键盘操作：聚焦 FAB 后 Enter/Space 开聊、方向键移动 24px（Shift 64px）。
+ * 键盘不经过 pointerup 仲裁，不会双击误判；移动只写 {cx,cy}，与拖拽共用同一套持久化。
+ */
+function mascotBallKeydown(event) {
+  if (!mascotShowEnabled()) {
+    return;
+  }
+  const key = event.key;
+  if (key === "Enter" || key === " " || key === "Spacebar") {
+    event.preventDefault();
+    mascotDismissGestureHint(true);
+    mascotOpenChat();
+    return;
+  }
+  const step = event.shiftKey ? 64 : 24;
+  let dx = 0;
+  let dy = 0;
+  if (key === "ArrowLeft") {
+    dx = -step;
+  } else if (key === "ArrowRight") {
+    dx = step;
+  } else if (key === "ArrowUp") {
+    dy = -step;
+  } else if (key === "ArrowDown") {
+    dy = step;
+  } else {
+    return;
+  }
+  event.preventDefault();
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const rect = fab.getBoundingClientRect();
+  const safe = mascotClamp(rect.left + dx, rect.top + dy);
+  mascotApplyFabPos(safe.left, safe.top);
+  mascotCapturePos();
+  mascotUpdateYield();
+  if (mascotIsChatOpen()) {
+    mascotPlaceChat();
+  }
+}
+
 function mascotInitGesture() {
   const fab = $("fab");
   const ball = $("fab-ball");
@@ -16806,9 +17103,25 @@ function mascotInitGesture() {
   ball.dataset.mascotGesture = "1";
   ball.style.touchAction = "none"; // 手机双击不再触发缩放，拖拽也不带着页面滚
   ball.addEventListener("pointerdown", mascotGestureDown);
+  // v0.16.6（C4 无障碍）：键盘替代——Enter/Space 开聊、方向键移动（Shift 加速）
+  ball.addEventListener("keydown", mascotBallKeydown);
   window.addEventListener("pointermove", mascotGestureMove);
   window.addEventListener("pointerup", mascotGestureUp);
   window.addEventListener("pointercancel", mascotGestureUp);
+  // v0.16.6（C3 P0）：点 #fab 外任意处 → 提示条只本次隐藏（done 不变）
+  document.addEventListener(
+    "pointerdown",
+    function (event) {
+      const hint = $("mascot-gesture-hint");
+      if (hint && !hint.hidden) {
+        const host = $("fab");
+        if (!host || !host.contains(event.target)) {
+          mascotDismissGestureHint(false);
+        }
+      }
+    },
+    true
+  );
   // 右键降透明只在精细指针（桌面鼠标）上绑；手机长按已用于开聊天，避免冲突
   const fineP = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
   if (fineP) {
@@ -16851,11 +17164,25 @@ function mascotInitGesture() {
           const safe = mascotPosFromRatio(savedPos);
           mascotApplyFabPos(safe.left, safe.top);
         }
+        mascotUpdateYield(); // 视口变化后重算让位（不写 {cx,cy}，不影响幂等）
         if (!mascotIsChatOpen()) {
           return;
         }
         mascotPlaceChat();
       }, 160);
+    },
+    { passive: true }
+  );
+
+  // v0.16.6：页面滚动时重算让位（passive + 120ms 节流）
+  let yieldTimer = 0;
+  window.addEventListener(
+    "scroll",
+    function () {
+      window.clearTimeout(yieldTimer);
+      yieldTimer = window.setTimeout(function () {
+        mascotUpdateYield();
+      }, 120);
     },
     { passive: true }
   );
@@ -16962,6 +17289,52 @@ function mascotScrollChat() {
   }
 }
 
+/* ---------- v0.16.6：聊天本地持久化（只存 role/content，不存账目草稿） ---------- */
+
+/** 从 localStorage 读最近 16 条消息（刷新续聊；人设仍不长期记账） */
+function mascotLoadChatHistory() {
+  const raw = mascotReadJson(MASCOT_LS.chat, []);
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .filter(function (m) {
+      return (
+        m &&
+        (m.role === "user" || m.role === "assistant") &&
+        typeof m.content === "string"
+      );
+    })
+    .slice(-16)
+    .map(function (m) {
+      return { role: m.role, content: String(m.content).slice(0, 500) };
+    });
+}
+
+/** 把内存历史写回 localStorage（只写 role/content，草稿/预览卡片不落盘） */
+function mascotSaveChatHistory() {
+  mascotWriteJson(MASCOT_LS.chat, mascotState.chatHistory.slice(-16));
+}
+
+/** 打开聊天时把持久化的历史渲染出来（刷新后仍在） */
+function mascotRenderHistory() {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return;
+  }
+  const history = mascotState.chatHistory;
+  if (!history.length) {
+    return;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  history.forEach(function (m) {
+    mascotAppendMessage(m.role, m.content);
+  });
+}
+
 function mascotAppendMessage(role, text) {
   const body = $("mascot-chat-body");
   if (!body) {
@@ -17019,10 +17392,283 @@ function mascotSetChatBusy(busy) {
   }
 }
 
+/* ---------- v0.16.6：预算情绪（只取聚合百分比，绝不把金额明细交给模型） ---------- */
+
+/**
+ * 组装 budget_hint 白名单字段：{period, has_budget, top_category, top_pct, over}。
+ * 只从 /api/budgets/status 取 total.has_budget / total.pct / categories[].name/.pct/.over，
+ * used / remaining / amount / unbudgeted_used 一律不读、不传。失败返回 null（静默降级）。
+ */
+async function mascotBuildBudgetHint() {
+  try {
+    const data = await api("/api/budgets/status", { method: "GET" }, 6000);
+    const status = data && data.status ? data.status : data;
+    const total = status && status.total ? status.total : {};
+    if (total.has_budget !== true) {
+      return null;
+    }
+    // 后端返回 {period, status:{...}}：period 在顶层，不在 status 里
+    const period = data && data.period ? String(data.period) : status && status.period ? String(status.period) : "";
+    const cats = Array.isArray(status && status.categories) ? status.categories : [];
+    let chosenName = "总预算";
+    let chosenPct = Number(total.pct) || 0;
+    let over = false;
+    // 优先超支的分类；否则取 pct≥80 的最大者；都没有用总预算
+    let best = null;
+    cats.forEach(function (c) {
+      const pct = Number(c && c.pct) || 0;
+      const isOver = c && c.over === true;
+      if (!best || (isOver && !best.over) || (isOver === best.over && pct > best.pct)) {
+        best = { name: String((c && c.name) || "").trim(), pct: pct, over: isOver };
+      }
+    });
+    if (best && (best.over || best.pct >= 80)) {
+      chosenName = best.name || "总预算";
+      chosenPct = best.pct;
+      over = best.over;
+    } else if (Number(total.pct) > 0) {
+      chosenPct = Number(total.pct);
+    }
+    return {
+      period: period,
+      has_budget: true,
+      top_category: chosenName,
+      top_pct: Math.round(chosenPct),
+      over: over,
+    };
+  } catch (error) {
+    return null; // 预算接口失败不影响聊天
+  }
+}
+
+/* ---------- v0.16.6：对话式记账 UI（解析只出草稿，确认才预填表单，绝不自动写库） ---------- */
+
+/** 分类名称 → 真实 category_id（遍历正式分类树；找不到返回 null，让用户自己选） */
+function mascotCategoryIdByName(name, type) {
+  if (!name) {
+    return null;
+  }
+  const source = state.categories || [];
+  const target = String(name).trim();
+  for (let i = 0; i < source.length; i += 1) {
+    const top = source[i];
+    if (String(top.name || "").trim() === target) {
+      return top.id;
+    }
+    const kids = top.children || [];
+    for (let j = 0; j < kids.length; j += 1) {
+      if (String(kids[j].name || "").trim() === target) {
+        return kids[j].id;
+      }
+    }
+  }
+  return null;
+}
+
+/** 生成分类 <option>，默认选中解析出的分类名（模型给的名字不在树里就不预选） */
+function mascotCategoryOptions(selectedName, type) {
+  let html = '<option value="">请选择分类</option>';
+  const source = state.categories || [];
+  const wanted = String(selectedName || "").trim();
+  let matched = false;
+  source.forEach(function (top) {
+    const kids = top.children || [];
+    // 父级本身也作为一个可选项：解析器常给出「餐饮」这类父级名，
+    // 若只放 <optgroup> 子项，「餐饮」就无法被选中（验收 #6 会落回空分类）。
+    const topName = String(top.name || "").trim();
+    const topSel = topName === wanted && !matched;
+    if (topSel) {
+      matched = true;
+    }
+    if (kids.length) {
+      html += '<option value="' + escapeHtml(top.id) + '"' + (topSel ? " selected" : "") + ">" + escapeHtml(top.name) + "</option>";
+      html += '<optgroup label="' + escapeHtml(top.name) + '">';
+      kids.forEach(function (kid) {
+        const kidSel = String(kid.name || "").trim() === wanted && !matched;
+        if (kidSel) {
+          matched = true;
+        }
+        html += '<option value="' + escapeHtml(kid.id) + '"' + (kidSel ? " selected" : "") + ">" + escapeHtml(kid.name) + "</option>";
+      });
+      html += "</optgroup>";
+    } else {
+      html += '<option value="' + escapeHtml(top.id) + '"' + (topSel ? " selected" : "") + ">" + escapeHtml(top.name) + "</option>";
+    }
+  });
+  return html;
+}
+
+/** 账户 <option>：模型不猜账户，默认第一个仅作占位，用户可在卡片或弹窗里改 */
+function mascotAccountOptions() {
+  let html = "";
+  (state.accounts || []).forEach(function (acc, index) {
+    const sel = index === 0 ? " selected" : "";
+    html += '<option value="' + escapeHtml(acc.name) + '"' + sel + ">" + escapeHtml(acc.name) + "</option>";
+  });
+  return html || '<option value="">（暂无账户）</option>';
+}
+
+/** 渲染可确认的记账预览卡片（金额/分类/日期/事由可见可改；confidence<70 强制高亮金额与分类） */
+function mascotRenderPreviewCard(draft) {
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return null;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const lowconf = Number(draft.confidence || 0) < 70;
+  const typeExpense = draft.type === "income" ? false : true;
+  const row = document.createElement("div");
+  row.className = "mascot-msg is-bot";
+  const card = document.createElement("div");
+  card.className = "mascot-preview" + (lowconf ? " is-lowconf" : "");
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", "记账草稿预览，确认后才会写入账本");
+  const badgeText = lowconf ? "请核对" : "草稿 " + (draft.confidence || 0) + "%";
+  card.innerHTML =
+    '<div class="mascot-preview-head"><span>我整理好草稿啦，点确认才写进账本</span>' +
+    '<span class="mascot-preview-badge">' + escapeHtml(badgeText) + "</span></div>" +
+    '<div class="mascot-preview-row"><label for="mp-amount">金额</label>' +
+    '<input class="mascot-preview-key" id="mp-amount" type="number" step="0.01" min="0" value="' +
+    escapeHtml(draft.amount) + '" aria-label="金额"></div>' +
+    '<div class="mascot-preview-row"><label for="mp-type">收支</label>' +
+    '<select id="mp-type" aria-label="收支类型">' +
+    '<option value="expense"' + (typeExpense ? " selected" : "") + ">支出</option>" +
+    '<option value="income"' + (!typeExpense ? " selected" : "") + ">收入</option></select></div>" +
+    '<div class="mascot-preview-row"><label for="mp-category">分类</label>' +
+    '<select class="mascot-preview-key" id="mp-category" aria-label="分类">' +
+    mascotCategoryOptions(draft.category, draft.type) + "</select></div>" +
+    '<div class="mascot-preview-row"><label for="mp-date">日期</label>' +
+    '<input id="mp-date" type="text" value="' + escapeHtml(draft.date || "") + '" aria-label="日期，格式 年-月-日 时:分"></div>' +
+    '<div class="mascot-preview-row"><label for="mp-note">事由</label>' +
+    '<input id="mp-note" type="text" maxlength="20" value="' + escapeHtml(draft.note || "") + '" aria-label="事由"></div>' +
+    '<div class="mascot-preview-row"><label for="mp-account">账户</label>' +
+    '<select id="mp-account" aria-label="账户">' + mascotAccountOptions() + "</select></div>" +
+    '<div class="mascot-preview-actions">' +
+    '<button type="button" class="mascot-preview-confirm" id="mp-confirm">确认记账</button>' +
+    '<button type="button" id="mp-cancel">取消</button></div>';
+  row.appendChild(card);
+  body.appendChild(row);
+  mascotScrollChat();
+
+  const confirmBtn = card.querySelector("#mp-confirm");
+  const cancelBtn = card.querySelector("#mp-cancel");
+  if (confirmBtn) {
+    confirmBtn.addEventListener("click", function () {
+      mascotConfirmDraft(card);
+    });
+  }
+  if (cancelBtn) {
+    cancelBtn.addEventListener("click", function () {
+      mascotDismissDraft(card);
+    });
+  }
+  return card;
+}
+
+/** 取消：移除草稿卡片 + 清内存草稿，绝不写库 */
+function mascotDismissDraft(card) {
+  if (card && card.parentNode) {
+    card.parentNode.remove();
+  }
+  mascotState.draft = null;
+}
+
+/**
+ * 确认：读取卡片里用户改过的值 → 一次性 POST /api/records 写库（点确认即 +1，验收 #6）。
+ * 关键约束：
+ *  - 不碰 state.editingId（绝不进编辑态），直接走新建写库；
+ *  - 取消 / 校验失败 / 写库失败都不写库，也不说"已记好"；
+ *  - 只有 201 返回后才移除卡片、播报成功、刷新账本。
+ */
+async function mascotConfirmDraft(card) {
+  if (!card) {
+    return;
+  }
+  const q = function (id) {
+    return card.querySelector(id);
+  };
+  const amountEl = q("#mp-amount");
+  const typeEl = q("#mp-type");
+  const catEl = q("#mp-category");
+  const dateEl = q("#mp-date");
+  const noteEl = q("#mp-note");
+  const accEl = q("#mp-account");
+  const confirmBtn = q("#mp-confirm");
+  const amount = cents(parseFloat(amountEl && amountEl.value));
+  if (!isFinite(amount) || amount <= 0) {
+    toast("金额填得不对，再看一下？", "info", { exclusive: true });
+    if (amountEl) {
+      amountEl.focus();
+    }
+    return;
+  }
+  if (!lockAction("mascot-record-confirm")) {
+    return;
+  }
+  const type = typeEl && typeEl.value === "income" ? "income" : "expense";
+  const categoryName = catEl && catEl.selectedOptions[0] ? catEl.selectedOptions[0].textContent.trim() : "";
+  const categoryId = catEl && catEl.value ? Number(catEl.value) : null;
+  const payload = {
+    amount: amount,
+    type: type,
+    note: noteEl ? String(noteEl.value || "").trim() : "",
+    date: dateEl && String(dateEl.value || "").trim() ? String(dateEl.value).trim() : nowInputValue(),
+    account: accEl && accEl.value ? accEl.value : "现金",
+    formula: "",
+  };
+  // 后端二选一：有效 category_id 优先；拿不到就退分类文本（不会因空分类 400）
+  if (categoryId && isFinite(categoryId)) {
+    payload.category_id = categoryId;
+  } else {
+    payload.category = categoryName && categoryName !== "请选择分类" ? categoryName : "其他";
+  }
+  if (confirmBtn) {
+    setButtonBusy(confirmBtn, true, "写入中…");
+  }
+  try {
+    await api("/api/records", jsonOptions("POST", payload));
+    // 到这里才真的写进账本，才可以说"记好了"
+    mascotDismissDraft(card);
+    toast("记账成功，已写进账本", "success");
+    mascotAppendMessage("assistant", "记好啦，这笔已经写进账本～");
+    mascotScrollChat();
+    if (typeof resetPaging === "function") {
+      resetPaging();
+    }
+    if (typeof refresh === "function") {
+      await refresh();
+    }
+    mascotAnnounce("已记下一笔", "record-ok");
+  } catch (error) {
+    // 写库失败：保留卡片让用户重试，绝不声称已记好
+    const status = error && error.status;
+    if (status === 401) {
+      toast("好像登录过期了，刷新一下再试", "error", { exclusive: true });
+    } else {
+      toast((error && error.message) || "没写进去，稍后再试", "error", { exclusive: true });
+    }
+    if (confirmBtn) {
+      setButtonBusy(confirmBtn, false);
+    }
+  } finally {
+    unlockAction("mascot-record-confirm");
+  }
+}
+
 function mascotOpenChat() {
   const panel = $("mascot-chat");
   if (!panel || !mascotShowEnabled()) {
     return;
+  }
+  // C4 焦点管理：记录打开前的焦点，关闭时归还
+  mascotState.chatReturnFocus = document.activeElement;
+  // v0.16.6：首次打开时把持久化的历史渲染一次（后续开关不再重复追加）
+  if (!mascotState.chatHistoryRendered) {
+    mascotState.chatHistoryRendered = true;
+    mascotRenderHistory();
   }
   closeFab();
   // 清掉可能残留的隐藏定时器：防止旧 timer 把刚打开的新面板在 200ms 后隐藏掉
@@ -17052,6 +17698,7 @@ function mascotOpenChat() {
     }, 60);
   }
   mascotScrollChat();
+  mascotAnnounce("聊天开了，可以直接说话", "chat-open");
 }
 
 function mascotCloseChat() {
@@ -17071,6 +17718,19 @@ function mascotCloseChat() {
   panel.classList.remove("is-open", "is-auto-dim");
   panel.style.opacity = "";
   panel.hidden = true;
+  // C4 焦点管理：焦点还在面板内时归还给打开前的元素（默认 FAB）
+  if (panel.contains(document.activeElement)) {
+    let back = mascotState.chatReturnFocus;
+    if (!back || !back.isConnected || back === document.body) {
+      back = $("fab-ball");
+    }
+    try {
+      back.focus({ preventScroll: true });
+    } catch (error) {
+      back.focus();
+    }
+  }
+  mascotAnnounce("聊天关了", "chat-close");
 }
 
 async function mascotSendChat() {
@@ -17090,42 +17750,81 @@ async function mascotSendChat() {
   });
   mascotAppendMessage("user", text);
   mascotState.chatHistory.push({ role: "user", content: text });
+  mascotSaveChatHistory(); // 用户消息立即持久化
   input.value = "";
   input.style.height = "auto";
   mascotSetChatBusy(true);
   const typing = mascotAppendTyping();
   let replyText = "";
+  let renderPreview = false;
+  let draft = null;
+  // 第一步：先走 parse-record，只解析不写库（A1 块 0 编排）
+  let parsed = null;
+  let parseOk = false;
   try {
-    const data = await api(
-      "/api/mascot/chat",
+    parsed = await api(
+      "/api/mascot/parse-record",
       jsonOptions("POST", { message: text, history: history }),
-      25000
+      20000
     );
-    replyText = (data && typeof data.reply === "string" ? data.reply : "").trim();
-    if (!replyText) {
-      replyText = MASCOT_CHAT_FALLBACK;
-    }
+    parseOk = parsed && typeof parsed === "object";
   } catch (error) {
-    // 503 = 后端没配模型密钥；没有 status 的通常是网络/超时——这两种都别把技术细节甩给用户
-    const status = error && error.status;
-    if (status === 401) {
-      replyText = "好像登录过期了，刷新一下页面我再来陪你聊。";
-    } else if (!status || status === 503) {
-      replyText = MASCOT_CHAT_FALLBACK;
-    } else {
-      replyText = (error && error.message) || MASCOT_CHAT_FALLBACK;
+    parseOk = false; // 503/429/网络失败 → 降级为普通聊天，绝不落库
+  }
+  const intent = parseOk && parsed.intent === "record" ? "record" : "chitchat";
+  if (intent === "record" && parsed.amount > 0 && parsed.note) {
+    // 记账意图 → 渲染可确认草稿（此处绝不写库）
+    draft = {
+      amount: cents(parsed.amount),
+      category: parsed.category || "",
+      note: String(parsed.note || "").slice(0, 20),
+      date: parsed.date || "",
+      type: parsed.type === "income" ? "income" : "expense",
+      confidence: Number(parsed.confidence) || 0,
+    };
+    renderPreview = true;
+    replyText = "我整理好草稿啦，你看一眼，点确认才写进账本～";
+    mascotState.draft = draft;
+  } else {
+    // chitchat 或 parse 降级 → 走原聊天接口拿自由文本，并带预算情境（白名单）
+    const budgetHint = await mascotBuildBudgetHint();
+    try {
+      const body = { message: text, history: history };
+      if (budgetHint) {
+        body.budget_hint = budgetHint;
+      }
+      const data = await api("/api/mascot/chat", jsonOptions("POST", body), 25000);
+      replyText = (data && typeof data.reply === "string" ? data.reply : "").trim();
+      if (!replyText) {
+        replyText = MASCOT_CHAT_FALLBACK;
+      }
+    } catch (error) {
+      // 503 = 后端没配模型密钥；没有 status 的通常是网络/超时——这两种都别把技术细节甩给用户
+      const status = error && error.status;
+      if (status === 401) {
+        replyText = "好像登录过期了，刷新一下页面我再来陪你聊。";
+      } else if (status === 429) {
+        replyText = "说得有点快，歇一小会儿再找我，或用「AI 快记」先记着～";
+      } else if (!status || status === 503) {
+        replyText = MASCOT_CHAT_FALLBACK;
+      } else {
+        replyText = (error && error.message) || MASCOT_CHAT_FALLBACK;
+      }
     }
-  } finally {
-    if (typing && typing.parentNode) {
-      typing.remove();
-    }
-    mascotSetChatBusy(false);
+  }
+  if (typing && typing.parentNode) {
+    typing.remove();
+  }
+  mascotSetChatBusy(false);
+  if (renderPreview && draft) {
+    mascotRenderPreviewCard(draft); // 卡片走独立 DOM，不进 chatHistory 正文
   }
   mascotAppendMessage("assistant", replyText);
   mascotState.chatHistory.push({ role: "assistant", content: replyText });
   if (mascotState.chatHistory.length > 16) {
     mascotState.chatHistory = mascotState.chatHistory.slice(-16);
   }
+  mascotSaveChatHistory();
 }
 
 function mascotInitChat() {
@@ -17214,8 +17913,21 @@ function mascotInitChat() {
     }
   });
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && mascotIsChatOpen()) {
-      mascotCloseChat();
+    if (event.key === "Escape") {
+      // v0.16.6：先关聊，再关菜单；聊天输入里的 Esc 只关聊，不连带影响其它弹窗
+      if (mascotIsChatOpen()) {
+        mascotCloseChat();
+        return;
+      }
+      const host = $("fab");
+      if (host && host.classList.contains("is-open")) {
+        closeFab();
+        const ball = $("fab-ball");
+        if (ball) {
+          ball.focus({ preventScroll: true });
+        }
+        event.stopPropagation();
+      }
     }
   });
 }
@@ -17328,6 +18040,12 @@ function initMascot() {
   mascotState.safeInsets = mascotReadSafeInsets();
   mascotApplySettings();
   mascotRestorePos();
+  // v0.16.6（C4 Should-3）：节点关怀——延迟到记录加载后再判断，不抢首屏
+  window.setTimeout(function () {
+    mascotCareCheck();
+  }, 1600);
+
+  mascotState.chatHistory = mascotLoadChatHistory(); // C4 Should-5：刷新续聊
   mascotInitGesture();
   mascotInitChat();
   mascotBindSettings();
