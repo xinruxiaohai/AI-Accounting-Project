@@ -211,7 +211,7 @@
           </svg>
         </button>
         <button class="icon-btn icon-btn-ghost" type="button" id="settings-btn"
-                data-bs-toggle="tooltip" data-bs-placement="right" title="设置（后续版本）" aria-label="设置">
+                data-bs-toggle="tooltip" data-bs-placement="right" title="设置" aria-label="设置">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3.2"></circle>
             <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06-2.83 2.83-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21h-4v-.08A1.7 1.7 0 0 0 9 19.36a1.7 1.7 0 0 0-1.87.34l-.06.06-2.83-2.83.06-.06A1.7 1.7 0 0 0 4.64 15a1.7 1.7 0 0 0-1.56-1.03H3v-4h.08A1.7 1.7 0 0 0 4.64 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06 2.83-2.83.06.06A1.7 1.7 0 0 0 9 4.64 1.7 1.7 0 0 0 10.03 3.08V3h4v.08A1.7 1.7 0 0 0 15 4.64a1.7 1.7 0 0 0 1.87-.34l.06-.06 2.83 2.83-.06.06A1.7 1.7 0 0 0 19.36 9c.16.63.72 1.03 1.56 1.03H21v4h-.08A1.7 1.7 0 0 0 19.4 15z"></path>
@@ -1112,6 +1112,7 @@
                 <li><kbd>Ctrl</kbd> + <kbd>K</kbd> 聚焦全局搜索</li>
                 <li><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 在 AI 快记 / 气泡输入里发送</li>
                 <li><kbd>Esc</kbd> 关闭当前弹窗</li>
+                <li><kbd>Alt</kbd> + <kbd>R</kbd> 小幽回默认位</li>
               </ul>
               <h6 class="help-section-title">功能速览</h6>
               <ul class="help-list">
@@ -1973,6 +1974,37 @@
         </div>
 
         <section id="settings-pane-personal" class="settings-pane">
+          <!-- v0.16.6（C3 P1）：账小幽设置分组整组前置到个性化首屏，打开设置即见，不做锚点滚动。
+               关掉「显示」会退回 F1 之前的钢笔小按钮（功能完全不变），而不是把入口藏掉。 -->
+          <div class="settings-group">
+            <span class="settings-label">账小幽</span>
+            <label class="mascot-switch" for="mascot-show">
+              <input type="checkbox" id="mascot-show" checked>
+              <span class="mascot-switch-track"><span class="mascot-switch-dot"></span></span>
+              <span class="mascot-switch-text">显示小幽灵（关闭后右下角恢复原来的小按钮）</span>
+            </label>
+            <div class="mascot-row">
+              <span class="mascot-row-label">大小</span>
+              <div class="mascot-size-choice" role="radiogroup" aria-label="小幽灵大小">
+                <button type="button" class="mascot-size-pill" data-mascot-size="sm" role="radio" aria-checked="false">小</button>
+                <button type="button" class="mascot-size-pill is-active" data-mascot-size="md" role="radio" aria-checked="true">中</button>
+                <button type="button" class="mascot-size-pill" data-mascot-size="lg" role="radio" aria-checked="false">大</button>
+              </div>
+            </div>
+            <div class="mascot-row">
+              <span class="mascot-row-label">活跃指数</span>
+              <input type="range" id="mascot-activity" min="0" max="3" step="1" value="1" list="mascot-activity-ticks" aria-label="活跃指数，共四档">
+              <datalist id="mascot-activity-ticks">
+                <option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option>
+              </datalist>
+              <span class="mascot-activity-text" id="mascot-activity-text">正常</span>
+            </div>
+            <div class="mascot-actions">
+              <button class="btn btn-sm btn-outline-secondary" type="button" id="mascot-reset-pos">重置位置</button>
+              <button class="btn btn-sm btn-outline-primary" type="button" id="mascot-open-chat">和小幽聊聊</button>
+            </div>
+            <p class="settings-hint">活跃指数越高，小幽灵眨眼、摆耳、主动说话的频率越高；调到「安静」就只剩极轻的漂浮，但记账反馈仍会保留。</p>
+          </div>
           <div class="settings-group">
             <span class="settings-label">外观模式</span>
             <!-- v0.15.3：模式（亮/暗）与主题色（5 套）是两个正交维度，切其一不动其二 -->
@@ -2317,37 +2349,6 @@
           <div class="settings-group">
             <span class="settings-label">首页卡片显示</span>
             <div class="card-visibility" id="card-visibility"></div>
-          </div>
-          <!-- v0.16：账小幽设置分组——显示开关 / 大小三档 / 活跃指数四档 / 位置与聊天入口。
-               关掉「显示」会退回 F1 之前的钢笔小按钮（功能完全不变），而不是把入口藏掉。 -->
-          <div class="settings-group">
-            <span class="settings-label">账小幽</span>
-            <label class="mascot-switch" for="mascot-show">
-              <input type="checkbox" id="mascot-show" checked>
-              <span class="mascot-switch-track"><span class="mascot-switch-dot"></span></span>
-              <span class="mascot-switch-text">显示小幽灵（关闭后右下角恢复原来的小按钮）</span>
-            </label>
-            <div class="mascot-row">
-              <span class="mascot-row-label">大小</span>
-              <div class="mascot-size-choice" role="radiogroup" aria-label="小幽灵大小">
-                <button type="button" class="mascot-size-pill" data-mascot-size="sm" role="radio" aria-checked="false">小</button>
-                <button type="button" class="mascot-size-pill is-active" data-mascot-size="md" role="radio" aria-checked="true">中</button>
-                <button type="button" class="mascot-size-pill" data-mascot-size="lg" role="radio" aria-checked="false">大</button>
-              </div>
-            </div>
-            <div class="mascot-row">
-              <span class="mascot-row-label">活跃指数</span>
-              <input type="range" id="mascot-activity" min="0" max="3" step="1" value="1" list="mascot-activity-ticks" aria-label="活跃指数，共四档">
-              <datalist id="mascot-activity-ticks">
-                <option value="0"></option><option value="1"></option><option value="2"></option><option value="3"></option>
-              </datalist>
-              <span class="mascot-activity-text" id="mascot-activity-text">正常</span>
-            </div>
-            <div class="mascot-actions">
-              <button class="btn btn-sm btn-outline-secondary" type="button" id="mascot-reset-pos">重置位置</button>
-              <button class="btn btn-sm btn-outline-primary" type="button" id="mascot-open-chat">和小幽聊聊</button>
-            </div>
-            <p class="settings-hint">活跃指数越高，小幽灵眨眼、摆耳、主动说话的频率越高；调到「安静」就只剩极轻的漂浮，但记账反馈仍会保留。</p>
           </div>
           <div class="settings-group icon-picker">
             <span class="settings-label">分类 / 账户图标</span>
@@ -3201,6 +3202,7 @@
            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M12 5v14M5 12h14"></path>
       </svg>
+      <span class="fab-action-label" aria-hidden="true">记账</span>
     </button>
     <button class="fab-action" type="button" data-fab-action="ai" data-tip="AI 文本快记" aria-label="AI 文本快记">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
@@ -3208,6 +3210,7 @@
         <path d="M12 3.5 13.8 9l5.5 1.8-5.5 1.8L12 18l-1.8-5.4L4.7 10.8 10.2 9z"></path>
         <path d="M18.5 16.5 19.3 19l2.5.8-2.5.8-.8 2.4"></path>
       </svg>
+      <span class="fab-action-label" aria-hidden="true">AI</span>
     </button>
     <button class="fab-action" type="button" data-fab-action="shot" data-tip="AI 截图识别" aria-label="AI 截图识别">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -3217,6 +3220,7 @@
         <path d="m5 17 4.4-4.2a2 2 0 0 1 2.7.1l2.4 2.3"></path>
         <path d="m14.5 14.5 1.6-1.5a2 2 0 0 1 2.7 0L21 15.5"></path>
       </svg>
+      <span class="fab-action-label" aria-hidden="true">截图</span>
     </button>
     <button class="fab-action" type="button" data-fab-action="help" data-tip="帮助与快捷键" aria-label="帮助与快捷键">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
@@ -3225,6 +3229,7 @@
         <path d="M9.4 9.2a2.7 2.7 0 1 1 3.6 2.5c-.7.3-1 .9-1 1.6v.4"></path>
         <path d="M12 17.2h.01"></path>
       </svg>
+      <span class="fab-action-label" aria-hidden="true">帮助</span>
     </button>
     <!-- v0.11.4：截图入口支持一次选多张，按队列逐张识别 -->
     <input type="file" id="fab-shot-file" accept="image/*" multiple class="visually-hidden">
@@ -3334,7 +3339,14 @@
     </svg>
     <span>和小幽聊聊</span>
   </button>
+  <!-- v0.16.6（C3 P0）：首次展开菜单的一次性手势提示条；读屏可读，非纯装饰 -->
+  <div class="mascot-gesture-hint" id="mascot-gesture-hint" role="status"
+       aria-live="polite" aria-atomic="true" hidden>长按聊天 · 双击摸摸 · 拖我走</div>
 </div>
+
+<!-- v0.16.6（C4 Could-7）：读屏状态播报区，只播情绪/状态，不重复播聊天正文 -->
+<div id="mascot-a11y-status" class="visually-hidden" role="status"
+     aria-live="polite" aria-atomic="true"></div>
 
 <!-- v0.16：账小幽聊天面板。位置由 script.js 按悬浮球实时位置计算，不持久化聊天记录 -->
 <div class="mascot-chat" id="mascot-chat" role="dialog" aria-modal="false"

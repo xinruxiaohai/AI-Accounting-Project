@@ -16919,6 +16919,11 @@ body.chart-fs-open .main {
   place-items: center;
   line-height: 0;
   animation: fabMascotFloat 2.4s ease-in-out infinite;
+  /* v0.16.7：给待机 Y 轴立体旋转提供透视（近大远小）。放在 wrap 上而不是 svg 上，
+     因为透视必须由「被旋转元素的父级」提供；wrap 自身还有 drop-shadow 滤镜，
+     滤镜会强制 transform-style: flat，所以这里不用 preserve-3d（用了也会被拍平）。 */
+  perspective: 320px;
+  perspective-origin: 50% 50%;
 }
 
 /* 注意：基础样式里 .fab-menu .fab-ball svg 是 24px，特异性更高，这里必须压住。
@@ -16931,7 +16936,12 @@ body.chart-fs-open .main {
   transform-origin: 50% 50%;
 }
 
-/* 点击旋转：script.js 在点击时加 .is-spin，animationend 后移除，所以每次点击都能重放 */
+/* 点击旋转：script.js 在点击时加 .is-spin，animationend 后移除，所以每次点击都能重放。
+   v0.16.7 与 Y 轴待机旋转的让位方式：这里直接把 animation 列表整体换成 fabMascotSpin
+   （Y 轴动画被移除 → rotate 归 0 → 幽灵立刻转正），而不是用 play-state 把它暂停。
+   原因（实测）：暂停会保留当前角度，若恰好停在 90°/270°（正侧面），此时幽灵宽度被测到
+   = 0px，0.55s 的平面旋转等于看不见，点击反馈像坏了。让位则每次点击都是完整的正面平面转，
+   且 0.55s 高速旋转本身把「瞬间转正」这一跳完全盖住，收尾也正好回到 0° 与待机相位衔接。 */
 .fab .fab-ball svg.fab-mascot.is-spin {
   animation: fabMascotSpin 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
@@ -17216,7 +17226,17 @@ body.mascot-off #fab .fab-chat-entry {
 .fab .fab-ball .fab-mascot {
   transform-box: view-box;
   transform-origin: 50% 92%;
-  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite;
+  /* v0.16.7：待机动作再加一条「横向立体旋转」（用户需求：绕垂直轴 Y 转一圈，要立体感）。
+     关键——这里用的是 CSS 独立变换属性 rotate（rotate: y <deg>），不是 transform: rotateY()。
+     渲染顺序是 translate → rotate → scale → transform，rotate 与下面 mascotGhostSway 用的
+     transform 是两个互不覆盖的属性，所以「左右微摆」和「Y 轴转」可以真正并存。
+     周期由 --mascot-spin-period 控制（script.js 按活跃指数四档写进来，唯一真源）。 */
+  /* v0.16.8：Y 轴待机旋转由 linear 改缓入缓出，压掉 90°/270° 正侧面「闪没了」的观感。
+     cubic-bezier(.45,.05,.55,.95) 在 0°/180° 附近减速（正面/背面多停留）、90°/270° 附近加速掠过。
+     实测（7s 一圈）：宽度<25% 的「近不可见」时长 16.05%→11.50%，最长连续暗段 8.03%→5.75%，
+     正面清晰（宽>95%）时长 20.19%→35.07%。区间仍是完整 360°，只调节奏不动实现。 */
+  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite,
+    mascotIdleRotateY var(--mascot-spin-period, 7s) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
 }
 
 @keyframes mascotGhostSway {
@@ -17229,8 +17249,24 @@ body.mascot-off #fab .fab-chat-entry {
   }
 }
 
-/* 安静档不摇摆；拖拽 / 抚摸 / 说话 / 点击旋转时让位给各自的动画 */
-#fab[data-mascot-activity="0"] .fab-mascot,
+/* v0.16.7：待机「横向立体旋转」——只动 CSS 独立 rotate 属性，所以不会覆盖
+   mascotGhostSway / fabMascotSpin / mascotPetShake 里的 transform。
+   全程 360°：转到 90°/270° 时图形自然变薄是对的（真正的立体翻转就该这样），
+   不要为了「一直看得见」把它改成来回摆——那就变回平面动画了。
+   v0.16.8：节奏不匀速，见上面 .fab-mascot 的 animation 那条（缓入缓出）。 */
+@keyframes mascotIdleRotateY {
+  from {
+    rotate: y 0deg;
+  }
+  to {
+    rotate: y 360deg;
+  }
+}
+
+/* 安静档不摇摆；拖拽 / 抚摸 / 说话 / 点击旋转时让位给各自的动画。
+   v0.16.7：活动档 0 的这条要排除 .is-spin —— 否则 ID 选择器会把点击旋转也一起掐掉
+   （老 bug：安静档点击小幽灵不转）。Y 轴旋转同属这条，安静档一并停。 */
+#fab[data-mascot-activity="0"] .fab-mascot:not(.is-spin),
 #fab.is-dragging .fab-mascot,
 #fab.is-petting .fab-mascot,
 #fab.is-talking .fab-mascot {
@@ -17280,7 +17316,9 @@ body.mascot-off #fab .fab-chat-entry {
   transform: scale(1.04);
 }
 
-/* 抚摸：抖动 ±6deg 三次（写死 1 次循环，靠 class 的停留时间收尾） */
+/* 抚摸：抖动 ±6deg 三次（写死 1 次循环，靠 class 的停留时间收尾）。
+   v0.16.7：同样让位（Y 轴归 0）——抚摸的反馈是 ^^ 表情和爱心，必须看得见正面；
+   且抚摸由双击触发，双击的第一下已经让位过，这里几乎不会再跳。 */
 #fab.is-petting .fab-ball svg.fab-mascot {
   animation: mascotPetShake 0.62s ease-in-out both;
 }
@@ -17952,6 +17990,9 @@ body.mascot-off #fab .fab-chat-entry {
 
 @media (prefers-reduced-motion: reduce) {
   .fab .fab-ball .fab-mascot-wrap,
+  /* v0.16.7：整只幽灵（含 mascotGhostSway + mascotIdleRotateY）一起停。
+     以前只停了 wrap / 眼睛，摇摆其实一直在跑，顺手补齐。 */
+  .fab .fab-ball .fab-mascot,
   .fab .fab-ball .fab-mascot .mascot-eyes,
   .fab .fab-ball .fab-mascot .mascot-ear,
   #fab.is-petting .fab-ball svg.fab-mascot,
@@ -17994,3 +18035,266 @@ body.mascot-off #fab .fab-chat-entry {
     transition: none !important;
   }
 }
+
+/* ==================================================================
+ * v0.16.6 F7 覆盖层：C3 引导/入口文字 + C4 无障碍/拖拽避让 + 对话式记账
+ * 全部走主题令牌，集中放末尾以层叠覆盖旧规则，便于真机微调。
+ * ================================================================== */
+
+/* --- C3 P0：首次展开的一次性手势提示条（菜单左侧外置，不挡四入口） --- */
+.mascot-gesture-hint {
+  position: absolute;
+  right: calc(100% + 128px);
+  bottom: 6px;
+  max-width: 220px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 4;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.18);
+}
+.mascot-gesture-hint.is-visible { opacity: 1; transform: translateY(0); }
+.mascot-gesture-hint[hidden] { display: none; }
+@media (max-width: 575.98px) {
+  .mascot-gesture-hint {
+    right: calc(100% + 100px);
+    bottom: 2px;
+    max-width: 192px;
+    font-size: 10.5px;
+    padding: 6px 8px;
+  }
+}
+
+/* --- C3 P1：四入口径向外置短标签（仅窄屏显示，沿半径向外不压圆钮） ---
+   v0.16.8 F10 修：方向表与扇形几何对齐（script.js MASCOT_FAN_OFFSETS.narrow）：
+     record [-92,0] 正左 / help [-80,-46] 左偏下  → 标签统一「向左」
+     ai [-46,-80] 左上 / shot [0,-92] 正上        → 标签统一「向上」
+   360° 实测 390px：上方两标签中心 x 差 46px、宽 21~32px，互不重叠；
+   左侧两标签 y 差 46px，也互不重叠。间距统一 8px（原 6px）。 */
+.fab-action-label { display: none; }
+@media (max-width: 575.98px) {
+  .fab-action-label {
+    display: block;
+    position: absolute;
+    z-index: 2;
+    padding: 2px 5px;
+    /* v0.16.6：标签改用「深底浅字」反向配色，和页面上的白底圆角按钮（如「预算设置」）
+       彻底区分开 —— 否则同款胶囊糊在一起，用户分不清哪个是菜单标签。
+       用 --text-main / --surface 而不是写死色：亮色下深底浅字、暗色下自动反转，
+       10 种主题组合都不用单独写；对比度即正文级别（≥4.5:1）。 */
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: var(--text-main);
+    color: var(--surface);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    line-height: 1.2;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.24);
+  }
+  /* 水平方向标签：record / help → 按钮左侧外 8px，垂直居中 */
+  .fab-action[data-fab-action="record"] .fab-action-label,
+  .fab-action[data-fab-action="help"] .fab-action-label {
+    right: calc(100% + 8px);
+    left: auto;
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+  /* 垂直方向标签：ai / shot → 按钮上方外 8px，水平居中 */
+  .fab-action[data-fab-action="ai"] .fab-action-label,
+  .fab-action[data-fab-action="shot"] .fab-action-label {
+    bottom: calc(100% + 8px);
+    top: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+  }
+  /* 贴边镜像：X 翻转 → 水平标签改到右侧；Y 翻转 → 垂直标签改到下方；始终翻向视口内侧 */
+  #fab[data-fan-flip-x="1"] .fab-action[data-fab-action="record"] .fab-action-label,
+  #fab[data-fan-flip-x="1"] .fab-action[data-fab-action="help"] .fab-action-label {
+    left: calc(100% + 8px);
+    right: auto;
+    transform: translateY(-50%);
+  }
+  #fab[data-fan-flip-y="1"] .fab-action[data-fab-action="ai"] .fab-action-label,
+  #fab[data-fan-flip-y="1"] .fab-action[data-fab-action="shot"] .fab-action-label {
+    top: calc(100% + 8px);
+    bottom: auto;
+    transform: translateX(-50%);
+  }
+}
+
+/* --- C3 P1：聊天入口从右上角 18px 徽标改为球体正上方的可见文字胶囊 --- */
+.fab-chat-entry {
+  position: absolute;
+  top: auto;
+  right: auto;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--brand-blue);
+  color: var(--text-on-brand);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 1;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
+  max-width: calc(100vw - 24px); /* F10：任何视口都不许横向溢出（桌面右缘恒留 4px） */
+  transform: translateX(-50%);
+  transition: filter 0.18s ease, transform 0.18s ease;
+}
+.fab-chat-entry svg { width: 14px; height: 14px; flex: none; }
+.fab-chat-entry > span {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+/* 热区撑到 ≥44px：视觉仍是文字/图标胶囊，伪元素只扩大点击范围 */
+.fab-chat-entry::before {
+  content: "";
+  position: absolute;
+  inset: -8px -12px;
+  border-radius: 999px;
+}
+.fab-chat-entry:hover,
+.fab-chat-entry:focus-visible {
+  filter: brightness(1.08);
+  opacity: 1;
+  transform: translateX(-50%) scale(1.03);
+}
+.fab-chat-entry:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+@media (max-width: 768px) {
+  .fab-chat-entry {
+    bottom: calc(100% + 8px);
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11px;
+    /* v0.16.8 F10：整体左移 9px，胶囊右缘 385.5 ≤386，不再顶到视口右边 */
+    transform: translateX(calc(-50% - 9px));
+  }
+  .fab-chat-entry:hover,
+  .fab-chat-entry:focus-visible { transform: translateX(calc(-50% - 9px)) scale(1.03); }
+}
+
+/* v0.16.8 F10：窄屏扇形展开后，球体上方被 ai(278~324,638~684) / shot(324~370,626~672)
+   两个圆钮和两个短标签完全占满，95px 文字胶囊无处可放。做法：展开时聊天入口收成
+   36×30 图标胶囊（文字仍保留在 aria-label 与关闭态），贴球体上方 8px、水平居中，
+   与四入口/短标签零重叠；热区 60×46 由 ::before 外扩。
+   贴边镜像（data-fan-flip-y=1）时扇形整体翻到球体下方，胶囊同步移到球体下方 8px。 */
+@media (max-width: 575.98px) {
+  .fab.fab-menu.is-open .fab-chat-entry {
+    top: auto;
+    bottom: calc(100% + 6px);
+    height: 28px;
+    padding: 0 10px;
+    transform: translateX(-50%);
+  }
+  .fab.fab-menu.is-open .fab-chat-entry::before { inset: -10px -12px; } /* 热区 60×48 */
+  .fab.fab-menu.is-open .fab-chat-entry > span { display: none; }
+  .fab.fab-menu.is-open .fab-chat-entry:hover,
+  .fab.fab-menu.is-open .fab-chat-entry:focus-visible,
+  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry:hover,
+  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry:focus-visible {
+    transform: translateX(-50%) scale(1.03);
+  }
+  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry {
+    top: calc(100% + 6px);
+    bottom: auto;
+    height: 28px;
+    transform: translateX(-50%);
+  }
+}
+
+/* --- C4 Should-4：覆盖金额/输入框时半透明让位（只降 opacity，不改命中） --- */
+.fab.fab-menu.is-auto-yield .fab-mascot-wrap,
+.fab.fab-menu.is-auto-yield .fab-pen { opacity: 0.35; }
+
+/* --- 对话式记账：可确认预览卡片 --- */
+.mascot-preview {
+  margin: 8px 0;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 12px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+.mascot-preview.is-lowconf { border-color: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.22); }
+.mascot-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.mascot-preview-head .mascot-preview-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-blue);
+  color: var(--text-on-brand);
+  font-size: 10px;
+  font-weight: 400;
+}
+.mascot-preview.is-lowconf .mascot-preview-badge { background: #f59e0b; color: #1f2937; }
+.mascot-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.mascot-preview-row label { flex: 0 0 42px; color: var(--text-muted, #6b7280); }
+.mascot-preview-row input,
+.mascot-preview-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 12px;
+}
+.mascot-preview.is-lowconf .mascot-preview-key { border-color: #f59e0b; background: rgba(245, 158, 11, 0.08); }
+.mascot-preview-actions { display: flex; gap: 8px; margin-top: 9px; }
+.mascot-preview-actions button {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
+}
+.mascot-preview-actions .mascot-preview-confirm {
+  border-color: var(--brand-blue);
+  background: var(--brand-blue);
+  color: var(--text-on-brand);
+}
+.mascot-preview-actions button:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+[data-theme="dark"] .mascot-preview,
+[data-theme="dark"] .mascot-gesture-hint { background: #131c2b; color: #e2e8f0; border-color: #24334a; }
