@@ -16230,9 +16230,10 @@ function mascotSvgHtml(size, options) {
     '" focusable="false" aria-hidden="true">' +
     "<defs>" +
     '<linearGradient id="' + id.body + '" x1="0" y1="0" x2="0" y2="1">' +
-    '<stop offset="0" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>' +
-    '<stop offset="0.7" style="stop-color:var(--mascot-body-top,#FFFFFF)"/>' +
-    '<stop offset="1" style="stop-color:var(--mascot-body-bottom,#F7FAFC)"/>' +
+    // F7：身体色严格照 design/zhangxiaoyou/mascot.svg 硬编码，任何主题都不得改白身。
+    '<stop offset="0" stop-color="#FFFFFF"/>' +
+    '<stop offset="0.7" stop-color="#FFFFFF"/>' +
+    '<stop offset="1" stop-color="#F7FAFC"/>' +
     "</linearGradient>" +
     '<linearGradient id="' + id.hem + '" x1="0" y1="0" x2="0" y2="1">' +
     '<stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>' +
@@ -16285,7 +16286,7 @@ function mascotSvgHtml(size, options) {
     '<g class="mascot-eyes"><circle cx="152.5" cy="168" r="15.5"/><circle cx="207.5" cy="168" r="15.5"/></g>' +
     '<g class="mascot-mouth">' +
     '<path class="mascot-mouth-line" d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
-    '" stroke-linecap="round"/>' +
+    '" stroke-linecap="round" opacity="0.78"/>' +
     '<g class="mascot-jaw"><ellipse cx="180" cy="200" rx="15" ry="9" fill="#0A1420" opacity="0"/></g>' +
     "</g>" +
     "</g>" +
@@ -16431,8 +16432,10 @@ function mascotSyncSizeUi() {
 function mascotUpdateChestCompact() {
   const fab = $("fab");
   const svg = fab ? fab.querySelector(".fab-mascot") : null;
+  // F7：用户要求「照设计稿一模一样」——任何尺寸都只显示设计稿的完整 Z+4 symbol，
+  // 不再退化成加粗 Z；CSS 里也不再给 compact 类任何视觉降级。
   if (svg) {
-    svg.classList.toggle("mascot-chest-compact", mascotSizePx() < 72);
+    svg.classList.remove("mascot-chest-compact");
   }
 }
 
@@ -16517,22 +16520,10 @@ function mascot3dReducedMotion() {
 }
 
 function mascot3dShouldShow() {
-  const fab = $("fab");
-  if (!fab || !mascotShowEnabled() || document.body.classList.contains("mascot-off")) {
-    return false;
-  }
-  if (mascotActivityLevel() <= 0 || mascot3dReducedMotion()) {
-    return false;
-  }
-  if (
-    fab.classList.contains("is-talking") ||
-    fab.classList.contains("is-dragging") ||
-    fab.classList.contains("is-petting") ||
-    fab.querySelector(".fab-mascot.is-spin")
-  ) {
-    return false; // 说话 / 拖拽 / 抚摸 / 点击旋转时让位给 SVG 表情
-  }
-  return true;
+  // F7：用户明确要求「照设计稿一模一样导入」。3D 画布用暖色主光把纯白身体渲成米灰、
+  // 把细描边糊成灰点，所以这里永久返回 false；SVG 是唯一可见的账小幽。
+  // 不再保留旧的活动档位 / reduced-motion 判断，避免任何路径重新点亮 3D。
+  return false;
 }
 
 /** mount 一次，之后只 setSize / setPeriod / setVisible；任何异常都退回 SVG，不白屏 */
@@ -16542,6 +16533,11 @@ function mascotSync3D() {
   const api = mascot3dApi();
   if (!fab || !host || !api) {
     fab && fab.classList.remove("fab-3d-on");
+    // F7：即使历史环境已经 mount 过画布，也强制藏起来，SVG 才是唯一可见造型。
+    const canvas = host && host.querySelector("canvas#fab-mascot-3d");
+    if (canvas) {
+      canvas.style.display = "none";
+    }
     mascot3dState.visible = false;
     return;
   }
