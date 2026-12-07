@@ -1,0 +1,153 @@
+/* 智汇账 · v0.16.17 语音输入按钮 + AI 气泡打字光标（独立样式层） */
+
+.ai-voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.ai-voice-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--line, var(--border, #cbd5e1));
+  border-radius: 10px;
+  background: var(--surface-2, var(--bg-soft, #f8fafc));
+  color: var(--brand-blue, var(--accent, #2563eb));
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ai-voice-btn svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.ai-voice-btn:hover {
+  border-color: var(--brand-blue, #2563eb);
+  background: rgba(37, 99, 235, 0.08);
+}
+
+.ai-voice-btn:active {
+  transform: scale(0.97);
+}
+
+.ai-voice-btn:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb);
+  outline-offset: 2px;
+}
+
+.ai-voice-btn[hidden] {
+  display: none !important;
+}
+
+.ai-voice-btn.is-working {
+  opacity: 0.72;
+  cursor: progress;
+}
+
+.ai-voice-btn.is-recording {
+  border-color: var(--color-expense, #ef4444);
+  background: var(--color-expense-soft, rgba(239, 68, 68, 0.1));
+  color: var(--color-expense, #ef4444);
+  animation: v017-mic-pulse 1.15s ease-in-out infinite;
+}
+
+.ai-voice-btn.is-recording svg {
+  animation: v017-mic-breathe 1.15s ease-in-out infinite;
+}
+
+@keyframes v017-mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.32); }
+  50% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+}
+
+@keyframes v017-mic-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+
+[data-theme="dark"] .ai-voice-btn {
+  background: var(--surface-2, #182234);
+  color: var(--brand-blue, #7aa2ff);
+}
+
+[data-theme="dark"] .ai-voice-btn.is-recording {
+  background: rgba(239, 68, 68, 0.16);
+  color: #ff8b8b;
+}
+
+/* 打字视觉：原逐字定时器在 script.js，这里只控制光标出现/消失的节奏 */
+.bubble.typewriter .bubble-typed.v017-caret::after {
+  content: "▍";
+  margin-left: 2px;
+  color: var(--brand-blue, #2563eb);
+  animation: v017-caret-blink 0.72s steps(1) infinite;
+}
+
+.bubble:not(.typewriter) .bubble-typed::after {
+  display: none;
+}
+
+@keyframes v017-caret-blink {
+  0%, 55% { opacity: 1; }
+  56%, 100% { opacity: 0; }
+}
+
+/* 自建轻量提示：仅在全局 toast 不可用时兜底 */
+.v017-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 96px;
+  z-index: 12000;
+  max-width: min(86vw, 380px);
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: rgba(17, 24, 39, 0.92);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.22);
+  opacity: 0;
+  transform: translate(-50%, 8px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  pointer-events: none;
+}
+
+.v017-toast.is-show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.v017-toast.is-ok {
+  background: rgba(22, 101, 52, 0.94);
+}
+
+@media (max-width: 768px) {
+  .ai-voice-row {
+    justify-content: flex-start;
+  }
+
+  .ai-voice-btn {
+    height: 38px;
+    padding: 0 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-voice-btn.is-recording,
+  .ai-voice-btn.is-recording svg,
+  .bubble.typewriter .bubble-typed.v017-caret::after {
+    animation: none;
+  }
+}
