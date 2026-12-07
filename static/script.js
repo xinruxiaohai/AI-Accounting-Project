@@ -17306,18 +17306,28 @@ function mascotGestureUp(event) {
   }, MASCOT_DBLCLICK_MS);
 }
 
-/* v0.16.10（F4b）：四入口按球心圆弧等距分布，不再用轴对齐网格。
-   旧网格把 shot 放到 [1,2]，比其它三枚多推一个 button+6，实测固定偏远 41–59px。
-   现在四枚按钮都落在「到球边最近距离 = gap」的等值线上；角度间隔从 30° 起自适应
-   放大到 78°，并用若干旋转候选避开视口边缘。side 仍决定优先朝向。 */
-const MASCOT_FAN_POS = {
-  record: 0, // 圆弧第 1 枚
-  help: 1,
-  ai: 2,
-  shot: 3, // 圆弧第 4 枚（不再额外外推一行）
+/* v0.16.12（F9）：恢复 v0.16.9 的「左 → 上 90° 扇形」。
+   固定表只定义方向/相对比例；真正位移按可见球体尺寸（mascotFabSize）线性缩放，
+   所以大号幽灵的半径会跟着放大，而不是退回三档死像素。 */
+const MASCOT_FAN_OFFSETS = {
+  wide: { record: [-118, 0], help: [-102, -59], ai: [-59, -102], shot: [0, -118] },
+  mid: { record: [-104, 0], help: [-90, -52], ai: [-52, -90], shot: [0, -104] },
+  narrow: { record: [-92, 0], help: [-80, -46], ai: [-46, -80], shot: [0, -92] },
 };
-const MASCOT_FAN_STEP_MIN_DEG = 30;
-const MASCOT_FAN_STEP_MAX_DEG = 78;
+const MASCOT_FAN_BASE_BALL = { wide: 58, mid: 58, narrow: 52 };
+const MASCOT_FAN_NAMES = ["record", "help", "ai", "shot"];
+const MASCOT_FAN_MIN_GAP = 4;
+
+function mascotFanBreakpoint(vw) {
+  if (vw <= 575.98) return "narrow";
+  if (vw <= 1023.98) return "mid";
+  return "wide";
+}
+
+function mascotFanButtonSize(ballSide) {
+  // 按钮随球径走；上下限只防极端值把手机塞爆 / 大屏小到看不清。
+  return Math.max(34, Math.min(64, Math.round(ballSide * 0.6)));
+}
 
 function mascotFanClamp(value, min, max) {
   return Math.min(Math.max(min, value), Math.max(min, max));
@@ -17382,185 +17392,113 @@ function mascotFanOverlapCount(placements) {
   return count;
 }
 
-function mascotFanCompute(fabRect, ball, button, gap, side, vw, vh, pad) {
+/**
+ * v0.16.12（F9）：按 v0.16.9 的固定偏移表排布，方向恒为「加号正左、问号左上、
+ * 星星上偏左、截图正上」。位移随球径缩放；贴左/上边缘时整体镜像到右下。
+ * 视口不足时按可用空间收敛半径，绝不越界，也不再挪动球体本身。
+ */
+function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const cx = ball.left + ball.width / 2;
   const cy = ball.top + ball.height / 2;
-  const preferred = Math.atan2(side.y, side.x);
-  // .fab-action 的 CSS 基准是 left/top:6px，宽高由这里统一写入
+  const ballSide = Math.min(ball.width, ball.height);
+  const bp = mascotFanBreakpoint(vw);
+  const fan = MASCOT_FAN_OFFSETS[bp];
+  const baseR = Math.max(Math.abs(fan.record[0]), Math.abs(fan.shot[1]));
+  const rawScale = ballSide / MASCOT_FAN_BASE_BALL[bp];
+  let button = mascotFanButtonSize(ballSide);
+
+  const leftRoom = ball.left - pad;
+  const rightRoom = vw - (ball.left + ball.width) - pad;
+  const upRoom = ball.top - pad;
+  const downRoom = vh - (ball.top + ball.height) - pad;
+  const wantedReach = baseR * rawScale + button / 2 + MASCOT_FAN_MIN_GAP;
+  const flipX = leftRoom < wantedReach && rightRoom > leftRoom;
+  const flipY = upRoom < wantedReach && downRoom > upRoom;
+  const xRoom = flipX ? rightRoom : leftRoom;
+  const yRoom = flipY ? downRoom : upRoom;
+
+  // 半径先跟球体放大，再被视口余量夹住；下限保证按钮不压到球。
+  // v0.16.12（F9a）：按钮尺寸必须同时受「相邻 30° 弦长」约束——手机大档球 100px 时
+  // 名义按钮 60px 会让问号/星星圆心距不足 60px 直接叠在一起（实测重叠 0px）。
+  let scale = 0;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const maxScaleX = Math.max(0.1, (xRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
+    const maxScaleY = Math.max(0.1, (yRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
+    const minScale = (ballSide / 2 + button / 2 + MASCOT_FAN_MIN_GAP) / baseR;
+    scale = Math.max(minScale, Math.min(rawScale, maxScaleX, maxScaleY));
+    const chord = 2 * baseR * scale * Math.sin(Math.PI / 12);
+    button = Math.max(32, Math.min(mascotFanButtonSize(ballSide), Math.round(chord - 6)));
+  }
+
+  // .fab-action 的 CSS 基准是 left/top:6px；这里用实际边长算未位移时的中心。
   const baseX = fabRect.left + 6 + button / 2;
   const baseY = fabRect.top + 6 + button / 2;
-  const minC = pad + button / 2;
+  const minCx = pad + button / 2;
   const maxCx = vw - pad - button / 2;
+  const minCy = pad + button / 2;
   const maxCy = vh - pad - button / 2;
-  let best = null;
+  const placements = [];
 
-  // 完整圆环：四枚按钮相隔 90°，几何中心严格等于球心；只旋转整环来贴合视口余量。
-  // 旧版把四枚塞在同一个象限的弧上，几何中心会偏向该象限（手机端实测偏移 -36/-17px）。
-  const step = Math.PI / 2;
-  [-0.5, 0, 0.5].forEach(function (rotMul) {
-      const centerAngle = preferred + rotMul * step;
-      const placements = [];
-      let minMargin = Infinity;
-      let maxGapErr = 0;
-      Object.keys(MASCOT_FAN_POS).forEach(function (name) {
-        const angle = centerAngle + (MASCOT_FAN_POS[name] - 1.5) * step;
-        const dist = mascotFanDistanceForGap(cx, cy, angle, ball, button, gap);
-        const px = mascotFanClamp(cx + Math.cos(angle) * dist, minC, maxCx);
-        const py = mascotFanClamp(cy + Math.sin(angle) * dist, minC, maxCy);
-        minMargin = Math.min(minMargin, px - minC, maxCx - px, py - minC, maxCy - py);
-        maxGapErr = Math.max(maxGapErr, Math.abs(mascotFanGapToBall(px, py, button, ball) - gap));
-        const ox = px - cx;
-        const oy = py - cy;
-        const labelDir = Math.abs(ox) >= Math.abs(oy)
-          ? ox < 0 ? "left" : "right"
-          : oy < 0 ? "up" : "down";
-        placements.push({
-          name: name,
-          dx: Math.round(px - baseX),
-          dy: Math.round(py - baseY),
-          cx: px,
-          cy: py,
-          rect: mascotFanRect(px, py, button),
-          labelDir: labelDir,
-        });
-      });
-      const overlaps = mascotFanOverlapCount(placements);
-      const ok = overlaps === 0 && minMargin >= -0.5 && maxGapErr <= 1.5;
-      const score = (ok ? 10000 : 0) - overlaps * 1000 - maxGapErr * 10 + minMargin - Math.abs(rotMul) * 5;
-      if (!best || score > best.score) best = { score: score, placements: placements, ok: ok };
-  });
-  return best ? best.placements : [];
-}
-
-function mascotFanPlaceChat(fabRect, ball, placements, button, gap, side, vw, vh, pad) {
-  const entry = $("fab-chat-entry");
-  if (!entry) return;
-  // 窄屏展开态 CSS 会把胶囊收成 36×28（span 隐藏）；offsetWidth 在 class 切换当帧
-  // 可能仍返回展开前的 102px，导致按旧宽度定位、CSS 收缩后压到圆钮。这里按断点取定值。
-  const narrow = window.matchMedia && window.matchMedia("(max-width: 575.98px)").matches;
-  // 定位必须用「展开态最终尺寸」定值；offsetWidth 在 class 切换当帧可能仍是旧值，
-  // 且 MutationObserver 会二次排版，读到不同宽度会让结果在两次调用间漂移。
-  const chatW = narrow ? 36 : 102;
-  const chatH = narrow ? 28 : 30;
-  const ballRect = {
-    left: ball.left, top: ball.top, right: ball.left + ball.width, bottom: ball.top + ball.height,
-  };
-  const chatGap = Math.max(8, Math.round(gap * 0.8));
-  const cx = ball.left + ball.width / 2;
-  const cy = ball.top + ball.height / 2;
-  const radius = Math.min(ball.width, ball.height) / 2;
-  const preferred = Math.atan2(side.y, side.x);
-  // 胶囊必须落在四按钮弧之外：统一半径 = 球半径 + gap + 按钮边长 + 胶囊半宽 + 12。
-  // 八方候选 + 视口评分，既保留优先朝向又能在贴边时换到有空间的一侧。
-  const ring = radius + gap + button + Math.max(chatW, chatH) / 2 + 48;
-  const preferredAngle = Math.atan2(side.y, side.x);
-  const candidates = [];
-  for (let i = 0; i < 8; i += 1) {
-    const angle = preferredAngle + i * Math.PI / 4;
-    candidates.push({ x: cx + Math.cos(angle) * ring, y: cy + Math.sin(angle) * ring });
-  }
-  let best = null;
-  const evaluate = function (point) {
-    const wantedLeft = point.x - chatW / 2;
-    const wantedTop = point.y - chatH / 2;
-    const left = mascotFanClamp(wantedLeft, pad, vw - chatW - pad);
-    const top = mascotFanClamp(wantedTop, pad, vh - chatH - pad);
-    // 被视口夹回来说明候选点不可达，直接判失败，避免「贴边但压到球」。
-    let penalty = Math.abs(left - wantedLeft) > 2 || Math.abs(top - wantedTop) > 2 ? 50 : 0;
-    const rect = { left: left, top: top, right: left + chatW, bottom: top + chatH };
-    if (mascotFanTouches(rect, ballRect, 2)) penalty += 20;
-    placements.forEach(function (p) {
-      if (mascotFanTouches(rect, p.rect, 2)) penalty += 10;
-    });
-    // 无重叠时优先离球更近；有重叠时惩罚项支配。
-    const score = -penalty * 1000 - Math.hypot(point.x - cx, point.y - cy);
-    if (!best || score > best.score) best = { left: left, top: top, penalty: penalty, score: score };
-  };
-  candidates.forEach(evaluate);
-  // 小球 + 宽胶囊时，首轮候选可能全被球/按钮压住；沿各自射线继续外推直到无重叠。
-  for (let extra = 8; extra <= 240 && (!best || best.penalty > 0); extra += 8) {
-    candidates.forEach(function (point) {
-      const ox = point.x - cx;
-      const oy = point.y - cy;
-      const len = Math.hypot(ox, oy) || 1;
-      evaluate({ x: point.x + ox / len * extra, y: point.y + oy / len * extra });
-    });
-  }
-  if (best) {
-    // 最终兜底：按即将写入的绝对坐标再查一遍，仍压到球或圆钮就沿径向继续外推。
-    let finalLeft = best.left;
-    let finalTop = best.top;
-    for (let i = 0; i < 60; i += 1) {
-      const rect = { left: finalLeft, top: finalTop, right: finalLeft + chatW, bottom: finalTop + chatH };
-      const bad = mascotFanTouches(rect, ballRect, 2) || placements.some(function (p) {
-        return mascotFanTouches(rect, p.rect, 2);
-      });
-      if (!bad) break;
-      const ox = finalLeft + chatW / 2 - cx;
-      const oy = finalTop + chatH / 2 - cy;
-      const len = Math.hypot(ox, oy) || 1;
-      finalLeft = mascotFanClamp(finalLeft + ox / len * 6, pad, vw - chatW - pad);
-      finalTop = mascotFanClamp(finalTop + oy / len * 6, pad, vh - chatH - pad);
+  MASCOT_FAN_NAMES.forEach(function (name) {
+    const offset = fan[name];
+    const ox = (flipX ? -offset[0] : offset[0]) * scale;
+    const oy = (flipY ? -offset[1] : offset[1]) * scale;
+    let px = cx + ox;
+    let py = cy + oy;
+    // v0.16.12（F9a）：球是圆的，最小间隔必须按「圆心距 ≥ 球半径 + 按钮半径 + gap」算。
+    // 旧写法按球的外接矩形逐轴夹，大按钮会被同时推到 x/y 边界，问号与星星挤成一坨。
+    const minR = ballSide / 2 + button / 2 + MASCOT_FAN_MIN_GAP;
+    const dist = Math.hypot(px - cx, py - cy);
+    if (dist > 0.01 && dist < minR) {
+      px = cx + (px - cx) / dist * minR;
+      py = cy + (py - cy) / dist * minR;
     }
-    entry.style.right = "auto";
-    entry.style.bottom = "auto";
-    entry.style.left = Math.round(finalLeft - fabRect.left) + "px";
-    entry.style.top = Math.round(finalTop - fabRect.top) + "px";
-    entry.style.transform = "none";
-    entry.dataset.fanChat = "1";
-  }
+    px = mascotFanClamp(px, minCx, maxCx);
+    py = mascotFanClamp(py, minCy, maxCy);
+    const labelDir = Math.abs(ox) >= Math.abs(oy)
+      ? (ox < 0 ? "left" : "right")
+      : (oy < 0 ? "up" : "down");
+    placements.push({
+      name: name,
+      dx: Math.round(px - baseX),
+      dy: Math.round(py - baseY),
+      cx: px,
+      cy: py,
+      rect: mascotFanRect(px, py, button),
+      labelDir: labelDir,
+    });
+  });
+  return { placements: placements, button: button, flipX: flipX, flipY: flipY, scale: scale };
 }
 
-/** 展开态重排：按钮尺寸与间距都随可见球体走；收起态清掉内联几何回交 CSS */
+/** 展开态重排：按钮随球体缩放；聊天徽标由 CSS 固定贴在球右上，JS 不再动它。 */
 function mascotLayoutFabMenu() {
   const fab = $("fab");
   if (!fab) return;
-  let fabRect = fab.getBoundingClientRect();
   const actions = Array.prototype.slice.call(fab.querySelectorAll(".fab-action[data-fab-action]"));
   const entry = $("fab-chat-entry");
   delete fab.dataset.fanFlipX;
   delete fab.dataset.fanFlipY;
+  delete fab.dataset.fanSide;
+  if (entry) {
+    // 清掉 F4b 遗留的动态定位；徽标位置以后完全由 CSS 决定。
+    ["left", "top", "right", "bottom", "transform"].forEach(function (prop) { entry.style.removeProperty(prop); });
+    delete entry.dataset.fanChat;
+  }
   if (!fab.classList.contains("is-open")) {
     actions.forEach(function (action) {
       ["transform", "width", "height"].forEach(function (prop) { action.style.removeProperty(prop); });
       delete action.dataset.fanLabel;
     });
-    if (entry) {
-      ["left", "top", "right", "bottom", "transform"].forEach(function (prop) { entry.style.removeProperty(prop); });
-      delete entry.dataset.fanChat;
-    }
-    delete fab.dataset.fanSide;
     return;
   }
-  // 完整圆环要求球心四周都有空间。用户把幽灵停在右下角时，右侧余量不足以放按钮，
-  // 旧代码只能把四枚塞进左上弧，几何中心自然偏左上。展开时先把球夹进「够放一整圈」的区域。
-  const vw0 = window.innerWidth || 1;
-  const vh0 = window.innerHeight || 1;
-  const pad0 = 8;
-  const cssW = parseFloat(getComputedStyle(fab).getPropertyValue("--mascot-w")) || 58;
-  const side0 = cssW + 8;
-  const radius0 = side0 / 2;
-  const button0 = Math.round(Math.min(52, Math.max(36, side0 * 0.42)));
-  const gap0 = Math.round(Math.min(16, Math.max(6, radius0 * 0.18)));
-  const room = radius0 + gap0 + button0 + 14;
-  const preBall = mascotFabRect();
-  if (preBall && preBall.width) {
-    const preCx = preBall.left + preBall.width / 2;
-    const preCy = preBall.top + preBall.height / 2;
-    const safeCx = mascotFanClamp(preCx, pad0 + room, vw0 - pad0 - room);
-    const safeCy = mascotFanClamp(preCy, pad0 + room, vh0 - pad0 - room);
-    if (Math.abs(safeCx - preCx) > 0.5 || Math.abs(safeCy - preCy) > 0.5) {
-      mascotApplyFabPos(preBall.left + (safeCx - preCx), preBall.top + (safeCy - preCy));
-      fabRect = fab.getBoundingClientRect();
-    }
-  }
   // .fab-menu.is-open .fab-ball 会 scale(1.05)，过渡中的 rect 是中间态；
-  // 若按中间态算弧线，过渡结束后的球会压到按钮/聊天胶囊。这里临时冻结过渡取最终 rect。
+  // 临时冻结过渡取最终球径，避免几何按中间态算出来后放大压到按钮。
   const ballEl = fab.querySelector(".fab-ball");
   const prevBallTransition = ballEl ? ballEl.style.transition : "";
   if (ballEl) {
     ballEl.style.transition = "none";
-    void ballEl.offsetWidth; // 强制回流，让 scale 立刻到终态
+    void ballEl.offsetWidth;
   }
   const ball = mascotFabRect();
   if (!ball || !ball.width) {
@@ -17569,51 +17507,22 @@ function mascotLayoutFabMenu() {
   }
   const vw = window.innerWidth || 1;
   const vh = window.innerHeight || 1;
-  const pad = 8;
-  const cx = ball.left + ball.width / 2;
-  const cy = ball.top + ball.height / 2;
-  const sideSize = Math.min(ball.width, ball.height);
-  const radius = sideSize / 2;
-  const baseButton = Math.round(Math.min(52, Math.max(36, sideSize * 0.42)));
-  const baseGap = Math.round(Math.min(16, Math.max(6, radius * 0.18)));
-
-  let best = null;
-  for (let attempt = 0; attempt < 6; attempt += 1) {
-    const button = Math.max(32, baseButton - attempt * 2);
-    const gap = Math.max(4, baseGap - Math.floor(attempt / 2));
-    const side = mascotFanPickSide(cx, cy, radius, gap, button, vw, vh, pad);
-    const placements = mascotFanCompute(fabRect, ball, button, gap, side, vw, vh, pad);
-    const score = -mascotFanOverlapCount(placements) * 1000 + side.score - attempt * 0.1;
-    if (!best || score > best.score) {
-      best = { score: score, button: button, gap: gap, side: side, placements: placements };
-    }
-  }
-  if (!best) return;
+  const fabRect = fab.getBoundingClientRect();
+  const plan = mascotFanCompute(fabRect, ball, vw, vh, 8);
 
   actions.forEach(function (action) {
-    const place = best.placements.find(function (item) {
+    const place = plan.placements.find(function (item) {
       return item.name === action.getAttribute("data-fab-action");
     });
     if (!place) return;
-    action.style.width = best.button + "px";
-    action.style.height = best.button + "px";
+    action.style.width = plan.button + "px";
+    action.style.height = plan.button + "px";
     action.style.transform = "translate(" + place.dx + "px, " + place.dy + "px) scale(1)";
     action.dataset.fanLabel = place.labelDir;
   });
-  const sideKey = best.side.x + "," + best.side.y;
-  fab.dataset.fanSide = sideKey;
-  mascotFanPlaceChat(fabRect, ball, best.placements, best.button, best.gap, best.side, vw, vh, pad);
-  // class 切换首帧的 chat 胶囊尺寸/球变换仍可能未落定；下一帧用同一组按钮几何再摆一次，
-  // 避免首帧按旧宽度定位、CSS 收缩后压到圆钮。只动胶囊，不重排按钮，不会出现闪烁。
-  if (typeof requestAnimationFrame === "function") {
-    requestAnimationFrame(function () {
-      if (!fab.classList.contains("is-open") || fab.dataset.fanSide !== sideKey) return;
-      const freshBall = mascotFabRect();
-      if (freshBall && freshBall.width) {
-        mascotFanPlaceChat(fab.getBoundingClientRect(), freshBall, best.placements, best.button, best.gap, best.side, vw, vh, pad);
-      }
-    });
-  }
+  fab.dataset.fanFlipX = plan.flipX ? "1" : "0";
+  fab.dataset.fanFlipY = plan.flipY ? "1" : "0";
+  fab.dataset.fanSide = (plan.flipX ? "1,-1" : "-1,-1") + ":" + Math.round(plan.scale * 100) / 100;
   if (ballEl) ballEl.style.transition = prevBallTransition;
 }
 

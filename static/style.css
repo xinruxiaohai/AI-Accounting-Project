@@ -17515,8 +17515,12 @@ body.mascot-off #fab .fab-chat-entry {
       热区向上/右偏，避开耳朵与幽灵本体。 */
 .fab-chat-entry {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  /* v0.16.12（F9）：徽标相对球体右上角固定。--mascot-w 变大时球会溢出 58px 容器，
+     这里用 calc 把偏移同步外推，视觉始终是「球右上 6px」的 18px 小圆标；
+     不再由 JS 评分定位，所以 resize / 重排都不会乱飞。
+     兜底值取 64px，与 17062 行球盒公式同一默认，避免变量未设置时徽标偏位。 */
+  top: calc(23px - (var(--mascot-w, 64px) * 1.0354 + 8px) / 2);
+  right: calc(23px - (var(--mascot-w, 64px) + 8px) / 2);
   z-index: 2;
   display: grid;
   place-items: center;
@@ -17540,25 +17544,17 @@ body.mascot-off #fab .fab-chat-entry {
   border-radius: 50%;
 }
 
-/* 手机端：视觉放到 20px（仍不压耳），热区撑到 40×40。
-   幽灵在手机上只占 52px 宽、球距屏幕右缘仅 14px，
-   所以热区只能「向上 + 向左」长：right -8 恰好抵到视口右缘（不裁切），left -12 落在右耳外缘，
-   上下则是 -18 / -2 —— 头顶正中（x≈344~349）不在热区内，点头顶仍然是小幽灵自己。 */
+/* 手机端仍保持同一枚 18px 小圆标，只用伪元素把热区撑到 ≥44px；
+   位置继续走上面的 calc，绝不按视口评分另找落点。 */
 @media (max-width: 768px) {
-  .fab-chat-entry {
-    top: -14px;
-    right: -6px;
-    width: 20px;
-    height: 20px;
-  }
-
   .fab-chat-entry svg {
     width: 12px;
     height: 12px;
   }
 
+  /* 18 + 2×13 = 44px 触摸热区（F12 提示原 -12px 只有 42px） */
   .fab-chat-entry::before {
-    inset: -24px -8px -2px -16px;
+    inset: -13px;
   }
 }
 
@@ -18277,97 +18273,8 @@ body.mascot-off #fab .fab-chat-entry {
   }
 }
 
-/* --- C3 P1：聊天入口从右上角 18px 徽标改为球体正上方的可见文字胶囊 --- */
-.fab-chat-entry {
-  position: absolute;
-  top: auto;
-  right: auto;
-  left: 50%;
-  bottom: calc(100% + 10px);
-  z-index: 4;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--brand-blue);
-  color: var(--text-on-brand);
-  font-size: 12px;
-  line-height: 1;
-  white-space: nowrap;
-  opacity: 1;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.22);
-  max-width: calc(100vw - 24px); /* F10：任何视口都不许横向溢出（桌面右缘恒留 4px） */
-  transform: translateX(-50%);
-  transition: filter 0.18s ease, transform 0.18s ease;
-}
-.fab-chat-entry svg { width: 14px; height: 14px; flex: none; }
-.fab-chat-entry > span {
-  position: static;
-  width: auto;
-  height: auto;
-  overflow: visible;
-  clip: auto;
-  white-space: nowrap;
-}
-/* 热区撑到 ≥44px：视觉仍是文字/图标胶囊，伪元素只扩大点击范围 */
-.fab-chat-entry::before {
-  content: "";
-  position: absolute;
-  inset: -8px -12px;
-  border-radius: 999px;
-}
-.fab-chat-entry:hover,
-.fab-chat-entry:focus-visible {
-  filter: brightness(1.08);
-  opacity: 1;
-  transform: translateX(-50%) scale(1.03);
-}
-.fab-chat-entry:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
-@media (max-width: 768px) {
-  .fab-chat-entry {
-    bottom: calc(100% + 8px);
-    height: 30px;
-    padding: 0 9px;
-    font-size: 11px;
-    /* v0.16.8 F10：整体左移 9px，胶囊右缘 385.5 ≤386，不再顶到视口右边 */
-    transform: translateX(calc(-50% - 9px));
-  }
-  .fab-chat-entry:hover,
-  .fab-chat-entry:focus-visible { transform: translateX(calc(-50% - 9px)) scale(1.03); }
-}
-
-/* v0.16.8 F10：窄屏扇形展开后，球体上方被 ai(278~324,638~684) / shot(324~370,626~672)
-   两个圆钮和两个短标签完全占满，95px 文字胶囊无处可放。做法：展开时聊天入口收成
-   36×30 图标胶囊（文字仍保留在 aria-label 与关闭态），贴球体上方 8px、水平居中，
-   与四入口/短标签零重叠；热区 60×46 由 ::before 外扩。
-   贴边镜像（data-fan-flip-y=1）时扇形整体翻到球体下方，胶囊同步移到球体下方 8px。 */
-@media (max-width: 575.98px) {
-  .fab.fab-menu.is-open .fab-chat-entry {
-    top: auto;
-    bottom: calc(100% + 6px);
-    height: 28px;
-    padding: 0 10px;
-    transform: translateX(-50%);
-  }
-  .fab.fab-menu.is-open .fab-chat-entry::before { inset: -10px -12px; } /* 热区 60×48 */
-  .fab.fab-menu.is-open .fab-chat-entry > span { display: none; }
-  .fab.fab-menu.is-open .fab-chat-entry:hover,
-  .fab.fab-menu.is-open .fab-chat-entry:focus-visible,
-  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry:hover,
-  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry:focus-visible {
-    transform: translateX(-50%) scale(1.03);
-  }
-  #fab[data-fan-flip-y="1"].is-open .fab-chat-entry {
-    top: calc(100% + 6px);
-    bottom: auto;
-    height: 28px;
-    transform: translateX(-50%);
-  }
-}
+/* --- v0.16.12（F9）：删除 F4b 的「球体上方文字胶囊」及其动态覆盖。
+       聊天入口恢复为上面 17507 起的小圆标，展开/收起/resize 都保持同一位置。 --- */
 
 /* --- C4 Should-4：覆盖金额/输入框时半透明让位（F7：吉祥物不降透明，钢笔仍保留） --- */
 .fab.fab-menu.is-auto-yield .fab-mascot-wrap { opacity: 1; }
