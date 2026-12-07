@@ -13537,6 +13537,80 @@ function openHelpModal() {
 let bubbleSerial = 0;
 const activeBubbles = new Map();
 
+/**
+ * v0.16.14（用户反馈）：气泡以前固定钉在右下角（CSS right/bottom），小幽灵被拖到左上时
+ * 气泡还在右下，看起来「跟幽灵没关系」；手机端 328px 宽又把正文挡掉一半。
+ * 现在按幽灵实际位置定位，候选顺序：左侧（气泡底边与球底对齐）→ 上方（居中对齐球心）
+ * → 右侧 → 下方；手机优先上下（左右本来就窄），宽度由 CSS 收到 258px。
+ */
+function mascotPlaceBubbles() {
+  const stack = $("bubble-stack");
+  if (!stack || !stack.children.length) {
+    return;
+  }
+  const rect = mascotFabRect();
+  if (!rect || !rect.width) {
+    return;
+  }
+  const vw = window.innerWidth || 1;
+  const vh = window.innerHeight || 1;
+  const pad = 10;
+  const gap = 12;
+  const mobile = vw <= 768;
+  const w = Math.min(stack.offsetWidth || 328, vw - pad * 2);
+  const h = Math.min(stack.offsetHeight || 60, vh - pad * 2);
+  const ballCx = rect.left + rect.width / 2;
+  const alignBottom = rect.top + rect.height - h;
+
+  const leftSide = { left: rect.left - gap - w, top: alignBottom };
+  const above = { left: ballCx - w / 2, top: rect.top - gap - h };
+  const rightSide = { left: rect.left + rect.width + gap, top: alignBottom };
+  const below = { left: ballCx - w / 2, top: rect.top + rect.height + gap };
+  const order = mobile ? [above, below, leftSide, rightSide] : [leftSide, above, rightSide, below];
+
+  // v0.16.14：候选先夹进视口再判「是否压住幽灵」。手机上球贴在右侧时，
+  // 按球心居中的上方候选会右溢出——夹边后它仍在球上方，比退回左侧更符合直觉。
+  const clampIn = function (c) {
+    return {
+      left: Math.min(Math.max(pad, c.left), Math.max(pad, vw - pad - w)),
+      top: Math.min(Math.max(pad, c.top), Math.max(pad, vh - pad - h)),
+    };
+  };
+  const coversBall = function (c) {
+    return !(c.top + h <= rect.top - 6 || c.top >= rect.top + rect.height + 6 ||
+             c.left + w <= rect.left - 6 || c.left >= rect.left + rect.width + 6);
+  };
+
+  let picked = null;
+  for (let i = 0; i < order.length; i += 1) {
+    const c = clampIn(order[i]);
+    if (!coversBall(c)) {
+      picked = c;
+      break;
+    }
+  }
+  if (!picked) {
+    // 四个方向都会被幽灵压住（极大气泡 / 极小视口）：取球左上方并夹进视口
+    picked = clampIn({ left: rect.left - gap - w, top: rect.top - gap - h });
+  }
+  const left = Math.round(picked.left);
+  const top = Math.round(picked.top);
+  stack.style.setProperty("left", left + "px");
+  stack.style.setProperty("top", top + "px");
+  stack.style.setProperty("right", "auto");
+  stack.style.setProperty("bottom", "auto");
+}
+
+function mascotPlaceBubblesSoon() {
+  if (typeof requestAnimationFrame === "function") {
+    requestAnimationFrame(function () {
+      mascotPlaceBubbles();
+    });
+  } else {
+    mascotPlaceBubbles();
+  }
+}
+
 const BUBBLE_TITLES = {
   record: "极速记账",
   ai: "AI 正在处理",
@@ -13593,6 +13667,7 @@ function createBubble(kind) {
     '<button class="bubble-close" type="button" aria-label="关闭这条提示"><span aria-hidden="true">×</span></button>' +
     '<div class="bubble-progress"></div>';
   stack.prepend(element);
+  mascotPlaceBubblesSoon();
   const bubble = {
     id: bubbleSerial,
     element: element,
@@ -13630,11 +13705,13 @@ function removeBubble(bubble, immediate) {
   activeBubbles.delete(bubble.id);
   if (immediate) {
     bubble.element.remove();
+    mascotPlaceBubblesSoon();
     return;
   }
   bubble.element.classList.add("is-out");
   window.setTimeout(function () {
     bubble.element.remove();
+    mascotPlaceBubblesSoon();
   }, 340);
 }
 
@@ -15227,6 +15304,12 @@ function bindV010Events() {
     });
     stack.addEventListener("mouseenter", pauseBubbleCountdowns, true);
     stack.addEventListener("mouseleave", resumeBubbleCountdowns, true);
+    // v0.16.14：气泡数量或高度变化（逐字打字、多条堆叠）时重算位置，避免越出视口
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(function () {
+        mascotPlaceBubblesSoon();
+      }).observe(stack);
+    }
   }
   window.addEventListener("blur", pauseBubbleCountdowns);
 
@@ -16992,6 +17075,10 @@ function mascotApplyFabPos(left, top) {
   fab.style.setProperty("top", Math.round(top - dy) + "px", "important");
   fab.style.setProperty("right", "auto", "important");
   fab.style.setProperty("bottom", "auto", "important");
+  // v0.16.14：球一移动，气泡立刻跟着搬（拖拽 / 尺寸变化 / resize 都走这里）
+  if (typeof mascotPlaceBubblesSoon === "function") {
+    mascotPlaceBubblesSoon();
+  }
 }
 
 function mascotClearFabPos() {
