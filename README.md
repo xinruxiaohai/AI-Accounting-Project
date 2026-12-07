@@ -118,6 +118,22 @@ records.db             SQLite 数据库（不入库）
 6. **自动化测试不得盲删真实数据**，用唯一备注定位测试数据并在结束后清理
 7. 分类网格点击后**不要重建 DOM**（只切 `.is-active`），否则 `event.target` 被摘出文档，外部点击监听会误收浮层
 
+## 系统容错与降级机制
+
+> 只列**代码中真实存在**的机制（核对基线：`ai_service.py` / `app.py` / `cache_ext.py` / `static/script.js` / `static/auth-v012.js`）。项目**没有独立 Mock 服务**；下面的“保底”指本地正则快记、固定话术与不缓存降级。
+
+| 故障场景 | 系统行为（代码依据） | 用户感知 | 局限 |
+| --- | --- | --- | --- |
+| 未配置 `ZHIPU_API_KEY` / 密钥失效 | `_client()` 无 key 时抛 `AIServiceError`，`is_configured()` 不发网络请求（`ai_service.py:528-530, 548-557`）；聊天路由未配置回 503（`app.py:3538-3542`），记账接口捕获 `AIServiceError` 回 502（`app.py:1848-1850`） | 聊天气泡提示“模型还没配好，我先帮不上；想记账可以用「AI 快记」”（`static/script.js:18724-18725`）；记账失败走错误气泡 | 需正确配置 Key 并**重启进程**才恢复（`.env` 是启动时读取） |
+| 大模型超时 / 网络断开 / 网关异常 | **有 SDK 层自动重试**：记账桶 `timeout=20s, max_retries=2`，聊天桶 `timeout=15s, max_retries=0`（`ai_service.py:538-542, 548-572`）；没有应用层手写退避循环。上游异常统一包装为 `AIServiceUpstreamError` / `AIServiceError`（`ai_service.py:1668-1671, 1884-1890`），路由映射 502，不回显原始异常文本（`app.py:3585-3588`） | 固定话术“我现在有点走神，稍后再试试？”；不暴露密钥片段/内网地址 | 记账失败路径最坏约 3×20s；重试会增加失败请求的 token 开销，聊天桶刻意不重试 |
+| SSE 流式接口不可用（网络断、反代不 flush、5xx） | `runAiStream()` 校验 `text/event-stream` 与响应状态，异常或没有终态事件时调用 `fallbackAiRequest()` 改 POST `/api/records/ai`（`static/script.js:14302-14306, 14373-14375, 14398-14400, 14446-14456`）；重复确认与投资待确认仍走同一确认卡 | 气泡先显示“流式接口不可用，改用普通解析…”，再显示解析结果；彻底失败时气泡报错、恢复输入框并弹窗（`static/script.js:14412-14420`） | 回退会多一次模型调用；仍依赖后端可达 |
+| 简单一句话记账、模型服务不可用 | `aiQuickCommand()` 本地正则直接生成结构化账单（≤40 字、排除转账/借贷等复杂句式，`static/script.js:14065-14115`），`runFastRecord()` 走 `/api/records` 落库，不调用大模型（`static/script.js:14117-14133`） | “极速识别中…”→“记账成功”气泡；模型服务挂掉也能记简单账 | **纯断网无法落库**（仍需后端 API）；复杂句式自动回落到 AI 链路 |
+| 吉祥物流式聊天失败 / 限流 | 流式失败时 `mascotLegacyReply()` 回退 `/api/mascot/parse-record` + `/api/mascot/chat`（`static/script.js:18934-18951, 18784-18821`）；401/429/503 分别映射登录过期、稍后再聊、固定话术（`static/script.js:18700-18733`） | 同一条气泡里继续出回复；429 显示“说得有点快…”，未配置显示“想记账可以用「AI 快记」” | 没有本地 Mock 回复；最终兜底是固定话术 `MASCOT_CHAT_FALLBACK`（`static/script.js:16317`） |
+| Flask-Caching 依赖缺失 / 多 worker 误部署 | 缺依赖时 `_NoCache` 让 `memoize` 退化为恒等装饰器、`delete_memoized` 空操作（`cache_ext.py:36-60`）；写后 `invalidate_record_caches()` 清缓存并递增共享代际号（`cache_ext.py:193-204`，调用点 `app.py:1300/3765/3813/4188/4987`）；部署固定 `gunicorn -w 1 --worker-class gthread --threads 4`（`Dockerfile:32-38`） | 功能照常，只是看板少一层加速；多 worker 靠代际号避免读到旧账 | SimpleCache 是进程内缓存；多机部署仍需切 `RedisCache`（`cache_ext.py:142-156`） |
+| 报错与提示的统一呈现 | 全站 `toast(message, type, options)` 单实例、禁用 `alert()`（`static/script.js:432-474`）；AI 走 `createBubble` / `bubbleStatus` / `bubbleFinish` 气泡（`static/script.js:13718, 13831, 13982`）；`window.fetch` 被 `auth-v012.js` 包装以提示网络异常（`static/auth-v012.js:18, 75`；说明见 `static/script.js:18736-18738`） | 错误以中文 Toast + 气泡呈现，不用系统弹窗打断操作 | Toast 单实例会覆盖上一条提示；气泡错误文案为固定话术，不含诊断细节 |
+
+更细的 token/成本口径见 `docs/cost-analysis.md`。
+
 ## 自测
 
 ```bash

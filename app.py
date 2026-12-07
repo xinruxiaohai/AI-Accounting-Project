@@ -66,6 +66,10 @@ ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # 落盘前由 _compress_ai_image 用 Pillow 压缩，展示/存储用压缩图。
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 AI_IMAGE_WARN_BYTES = 5 * 1024 * 1024
+# v0.16.17 S1：语音转写硬限制。时长按 16kHz/16bit/单声道 ≈32000 B/s 粗估。
+ASR_MAX_BYTES = 2 * 1024 * 1024
+ASR_MAX_SECONDS = 30
+ASR_BYTES_PER_SECOND = 16000 * 2
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 os.makedirs(AVATAR_DIR, exist_ok=True)
 
@@ -2168,6 +2172,72 @@ def _remove_saved_image(image_path):
         except OSError:
             # 文件被占用/已被删都不影响数据库状态，下次再清
             pass
+
+
+@app.route("/api/records/ai/asr", methods=["POST"])
+@login_required
+def create_record_by_ai_asr():
+    """语音转写：multipart 字段 audio -> 只回文字，绝不写库。
+
+    未配置百度 ASR / 调用失败 / 超时 / 入参超限，一律 HTTP 200 返回
+    {"ok": false, "fallback": "web_speech", "reason": "..."}，由前端切 Web Speech；
+    身份沿用全局 before_request JWT 守卫，uid 只用于元数据日志，不进任何业务数据。
+    """
+    started = time.perf_counter()
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+    size = 0
+    ext = "none"
+    ok = False
+
+    def _fallback(reason):
+        return jsonify({"ok": False, "fallback": "web_speech", "reason": reason}), 200
+
+    try:
+        upload = request.files.get("audio")
+        if upload is None:
+            return _fallback("未提供音频文件")
+
+        filename = upload.filename or ""
+        candidate_ext = os.path.splitext(os.path.basename(filename))[1].lower().lstrip(".")
+        if re.fullmatch(r"[a-z0-9]{1,8}", candidate_ext):
+            ext = candidate_ext
+
+        raw = upload.read(ASR_MAX_BYTES + 1)
+        size = len(raw)
+        if not raw:
+            return _fallback("音频内容为空")
+        if size > ASR_MAX_BYTES:
+            return _fallback("音频超过 2MB 限制")
+        if size / ASR_BYTES_PER_SECOND > ASR_MAX_SECONDS:
+            return _fallback("音频超过 30 秒限制")
+
+        if not ai_service.is_asr_configured():
+            return _fallback("ASR 未配置")
+        try:
+            text = ai_service.transcribe_audio(raw, filename)
+        except ai_service.AIServiceError as exc:
+            # 异常文案由 ai_service 收口成固定短句，不带堆栈/密钥/上游原文
+            return _fallback(str(exc) or "语音识别服务暂时不可用")
+        if not text or not text.strip():
+            return _fallback("未识别到语音内容")
+        ok = True
+        return jsonify({"ok": True, "text": text.strip()}), 200
+    except Exception:
+        # 任何未预期异常都不让这个「增强功能」把主链路打成 500
+        return _fallback("语音识别服务暂时不可用")
+    finally:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        # 只记元数据，绝不记音频字节、文件名正文或转写文本（沿用 mascot 纪律）。
+        app.logger.info(
+            "[asr] uid=%s bytes=%s ext=%s ms=%s ok=%s",
+            uid,
+            size,
+            ext,
+            elapsed_ms,
+            ok,
+        )
 
 
 @app.route("/api/records/ai/image", methods=["POST"])
@@ -6425,7 +6495,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.16"
+APP_VERSION_FALLBACK = "v0.16.17"
 
 
 def detect_version():

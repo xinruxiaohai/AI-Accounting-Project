@@ -29,6 +29,9 @@ import os
 import queue
 import re
 import threading
+import urllib.error
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta
 from typing import Any, Optional
 
@@ -44,6 +47,24 @@ MODEL = "glm-4-flash"
 VISION_MODEL = "glm-4v-flash"
 BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 API_KEY_ENV = "ZHIPU_API_KEY"
+# v0.16.17 S1：百度短语音 REST ASR。密钥只从环境变量 / .env 读，三元组缺一即降级。
+ASR_APPID_ENV = "BAIDU_ASR_APPID"
+ASR_API_KEY_ENV = "BAIDU_ASR_API_KEY"
+ASR_SECRET_KEY_ENV = "BAIDU_ASR_SECRET_KEY"
+ASR_TOKEN_URL = "https://aip.baidubce.com/oauth/2.0/token"
+# 百度「短语音识别标准版」官方地址：JSON 方式 POST，token 放 body（不是 URL）。
+ASR_RECOGNIZE_URL = "https://vop.baidu.com/server_api"
+ASR_TOKEN_TIMEOUT = 5.0
+ASR_RECOGNIZE_TIMEOUT = 10.0
+ASR_MAX_BYTES = 2 * 1024 * 1024
+ASR_DEV_PID = 1537  # 普通话（输入法模型）
+# 标准版只收 pcm/wav/amr/m4a；其余后缀按 wav 尝试，上游拒绝即走 fallback。
+ASR_FORMAT_MAP = {
+    ".wav": "wav",
+    ".pcm": "pcm",
+    ".amr": "amr",
+    ".m4a": "m4a",
+}
 REQUEST_TIMEOUT = 20.0
 # 视觉模型要先把图片编码进上下文，明显比纯文本慢，单独给更长的超时
 VISION_TIMEOUT = 45.0
@@ -570,6 +591,103 @@ def _client(
             )
             _CLIENTS[cache_key] = cached
     return cached
+
+
+# ---------------- v0.16.17 S1：百度短语音转写（优雅降级） ----------------
+
+def is_asr_configured() -> bool:
+    """三元组齐全才认为可用；不发网络请求，不打印任何密钥。"""
+    return all(
+        os.getenv(name, "").strip()
+        for name in (ASR_APPID_ENV, ASR_API_KEY_ENV, ASR_SECRET_KEY_ENV)
+    )
+
+
+def _asr_http_json(url: str, body: Optional[bytes], headers: dict, timeout: float) -> dict:
+    """极简 HTTP JSON 客户端（标准库 urllib，不新增依赖）。
+
+    上游错误一律收敛成 AIServiceUpstreamError，异常文案固定，
+    绝不带入 URL（含 access_token）、响应原文或任何密钥。
+    """
+    request = urllib.request.Request(url, data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            raw = response.read(1024 * 1024)
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise AIServiceUpstreamError("语音识别服务暂时不可用") from exc
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AIServiceUpstreamError("语音识别服务返回异常") from exc
+    if not isinstance(payload, dict):
+        raise AIServiceUpstreamError("语音识别服务返回异常")
+    return payload
+
+
+def transcribe_audio(audio_bytes: bytes, filename: str = "") -> str:
+    """把一段音频交给百度短语音 REST ASR，成功只返回转写文字。
+
+    失败统一抛 AIServiceError（上游失败抛子类 AIServiceUpstreamError），
+    由 app.py 映射成 200 fallback JSON；这里不写库、不记日志、不碰任何用户数据。
+    """
+    if not isinstance(audio_bytes, (bytes, bytearray)) or not audio_bytes:
+        raise AIServiceError("音频内容为空")
+    if len(audio_bytes) > ASR_MAX_BYTES:
+        raise AIServiceError("音频超过 2MB 限制")
+
+    appid = os.getenv(ASR_APPID_ENV, "").strip()
+    secret_key = os.getenv(ASR_SECRET_KEY_ENV, "").strip()
+    # API_KEY 是三元组的必备项；实际鉴权走 access_token，避免把 API Key 放进请求体。
+    api_key_present = bool(os.getenv(ASR_API_KEY_ENV, "").strip())
+    if not (appid and api_key_present and secret_key):
+        raise AIServiceError("ASR 未配置")
+
+    # 浏览器 MediaRecorder 常见 webm/ogg 百度不收，按 wav 尝试；上游拒绝会走 fallback。
+    ext = os.path.splitext(os.path.basename(str(filename or "")))[1].lower()
+    audio_format = ASR_FORMAT_MAP.get(ext, "wav")
+
+    token_url = ASR_TOKEN_URL + "?" + urllib.parse.urlencode(
+        {
+            "grant_type": "client_credentials",
+            "client_id": appid,
+            "client_secret": secret_key,
+        }
+    )
+    token_payload = _asr_http_json(
+        token_url, None, {"Accept": "application/json"}, ASR_TOKEN_TIMEOUT
+    )
+    token = token_payload.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise AIServiceUpstreamError("语音识别鉴权失败")
+
+    body = json.dumps(
+        {
+            "format": audio_format,
+            "rate": 16000,
+            "channel": 1,
+            "cuid": "zhz-asr-backend",
+            "token": token,
+            "dev_pid": ASR_DEV_PID,
+            "len": len(audio_bytes),
+            "speech": base64.b64encode(bytes(audio_bytes)).decode("ascii"),
+        }
+    ).encode("utf-8")
+    result = _asr_http_json(
+        ASR_RECOGNIZE_URL,
+        body,
+        {"Content-Type": "application/json"},
+        ASR_RECOGNIZE_TIMEOUT,
+    )
+    if result.get("err_no") != 0:
+        # 不把上游 err_msg 透给前端，避免泄露诊断信息
+        raise AIServiceUpstreamError("语音识别服务暂时不可用")
+    texts = result.get("result")
+    if not isinstance(texts, list) or not texts or not isinstance(texts[0], str):
+        raise AIServiceUpstreamError("未识别到语音内容")
+    text = texts[0].strip()
+    if not text:
+        raise AIServiceUpstreamError("未识别到语音内容")
+    return text
 
 
 def _compact_name(value: Any) -> str:
