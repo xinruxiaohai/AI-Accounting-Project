@@ -5755,14 +5755,16 @@ body {
 }
 
 /* ---------- 7. 全局气泡系统 ---------- */
+/* v0.16.14：气泡栈不再钉死在右下角——位置由 mascotPlaceBubbles() 按小幽灵实际位置写入
+   left/top；这里的 right/bottom 只是首帧兜底（第二帧就会被覆盖）。 */
 .bubble-stack {
   position: fixed;
   right: 22px;
-  /* v0.16.6：100px 时大号幽灵（球顶外扩到离底 98px）会和最后一条气泡贴脸，抬到 108px */
   bottom: 108px;
   z-index: 1080;
   display: flex;
   flex-direction: column-reverse;
+  align-items: flex-start;
   gap: 10px;
   width: 328px;
   max-width: calc(100vw - 32px);
@@ -5770,13 +5772,13 @@ body {
 }
 
 /* v0.16.6：手机端气泡栈必须让位给幽灵和它展开的 4 个入口。
-   幽灵球底 = 底部导航(58) + 16；展开态最高的入口是 shot（向上 92px，自身高 46）→
-   顶边离视口底 ≈ 58 + 16 + 92 + 23 = 189px。这里取 201px + 12px 间距 = 213px 起，
-   保证气泡底边永远高于 FAB 顶边和 4 个入口，C3 报的「问候气泡盖住幽灵/菜单」不再出现。 */
+   v0.16.14：改由 JS 跟随幽灵定位（优先幽灵上方），这里只收窄宽度——
+   原来 328px 在 390 屏上占 84% 宽，一条「谢谢你呀」把正文挡掉一半。 */
 @media (max-width: 768px) {
   .bubble-stack {
     right: 12px;
     bottom: calc(var(--mtab-h, 58px) + 213px);
+    width: 258px;
     max-width: calc(100vw - 24px);
   }
 }
@@ -17588,6 +17590,10 @@ body.mascot-off #fab .fab-chat-entry {
 
 .bubble {
   padding-right: 26px; /* 给右上角关闭按钮留位 */
+  /* v0.16.14：宽度随内容收缩（短句「谢谢你呀」不再撑满 328px），上限仍是气泡栈宽度 */
+  width: -moz-fit-content;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .bubble-avatar {
