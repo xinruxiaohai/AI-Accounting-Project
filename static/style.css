@@ -17549,11 +17549,6 @@ body.mascot-off #fab .fab-chat-entry {
 /* 手机端仍保持同一枚 18px 小圆标，只用伪元素把热区撑到 ≥44px；
    位置继续走上面的 calc，绝不按视口评分另找落点。 */
 @media (max-width: 768px) {
-  .fab-chat-entry svg {
-    width: 12px;
-    height: 12px;
-  }
-
   /* 18 + 2×13 = 44px 触摸热区（F12 提示原 -12px 只有 42px） */
   .fab-chat-entry::before {
     inset: -13px;
@@ -18520,5 +18515,225 @@ body.mascot-off #fab .fab-chat-entry {
     left: 50%;
     right: auto;
     transform: translateX(-50%);
+  }
+}
+
+/* ==========================================================================
+ * v0.17 暂停线上服务公告（#service-notice）
+ * 固定贴在顶栏下方，层级 900：低于 Bootstrap 弹窗(1050+) / 搜索浮层(1200) / auth-gate(6000) / Toast(2000)；
+ * 收起态一行，展开区 max-height 过渡且自带滚动；正文用根变量让位，不遮挡信息。
+ * ========================================================================== */
+.service-notice {
+  position: fixed;
+  top: calc(var(--topbar-h, 64px) + 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  width: min(720px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  border-radius: var(--radius, 14px);
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: var(--shadow-md, 0 6px 20px rgba(15, 23, 42, 0.08));
+  color: var(--text-main, #1f2937);
+  overflow: hidden;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 断网横幅同时出现时下移，两条横幅不叠在一起；正文让位同步追加高度。 */
+#net-banner.is-visible + .service-notice {
+  top: calc(var(--topbar-h, 64px) + 58px);
+}
+
+.service-notice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 7px 10px;
+}
+
+.service-notice-label {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+  color: var(--brand-blue, #2563eb);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.service-notice-summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--text-main, #1f2937);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.service-notice-actions {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.service-notice .service-notice-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  padding: 4px 8px;
+  color: var(--brand-blue, #2563eb);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.service-notice .service-notice-btn:hover {
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+}
+
+.service-notice .service-notice-btn:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb);
+  outline-offset: 2px;
+}
+
+.service-notice .service-notice-btn.is-hidden {
+  display: none;
+}
+
+.service-notice-detail {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.28s ease;
+}
+
+.service-notice.is-expanded .service-notice-detail {
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+.service-notice-detail-inner {
+  padding: 0 14px 14px;
+  border-top: 1px solid var(--line, #e6ebf2);
+}
+
+.service-notice-title {
+  margin: 12px 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong, #0f172a);
+}
+
+.service-notice-body {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-muted, #64748b);
+}
+
+.service-notice-section {
+  margin: 10px 0 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-strong, #0f172a);
+}
+
+.service-notice-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-muted, #64748b);
+}
+
+.service-notice-list li + li {
+  margin-top: 4px;
+}
+
+.service-notice-body + .service-notice-body,
+.service-notice-list + .service-notice-body {
+  margin-top: 8px;
+}
+
+[data-theme="dark"] .service-notice {
+  border-color: rgba(59, 130, 246, 0.32);
+  background: rgba(19, 28, 43, 0.97);
+  color: var(--text-main, #e2e8f0);
+}
+
+[data-theme="dark"] .service-notice-detail-inner {
+  border-top-color: rgba(59, 130, 246, 0.22);
+}
+
+/* 正文让位：JS 把公告实测高度写进 --zhz-service-notice-h，CSS 只负责加进去。 */
+.page.active {
+  padding-top: calc(24px + var(--zhz-service-notice-h, 44px)) !important;
+}
+
+#net-banner.is-visible ~ .app .page.active {
+  padding-top: calc(24px + var(--zhz-service-notice-h, 44px) + 44px) !important;
+}
+
+@media (max-width: 768px) {
+  .service-notice {
+    top: calc(var(--zhz-topbar-h, 92px) + 12px);
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+  }
+
+  #net-banner.is-visible + .service-notice {
+    top: calc(var(--zhz-topbar-h, 92px) + 58px);
+  }
+
+  .service-notice-bar {
+    gap: 6px;
+    min-height: 36px;
+    padding: 6px 8px;
+  }
+
+  .service-notice-label {
+    display: none;
+  }
+
+  .service-notice-summary {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    font-size: 12px;
+    line-height: 1.35;
+  }
+
+  .service-notice .service-notice-btn {
+    padding: 3px 6px;
+    font-size: 11.5px;
+  }
+
+  .service-notice.is-expanded .service-notice-detail {
+    max-height: 45vh;
+  }
+
+  #page-bills.active {
+    padding-top: calc(12px + var(--zhz-service-notice-h, 44px)) !important;
+  }
+
+  #net-banner.is-visible ~ .app .page.active,
+  #net-banner.is-visible ~ .app #page-bills.active {
+    padding-top: calc(24px + var(--zhz-service-notice-h, 44px) + 44px) !important;
   }
 }
