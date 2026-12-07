@@ -16937,6 +16937,24 @@ function mascotReadSafeInsets() {
   return insets;
 }
 
+/** 移动端底部导航实际占的高度：幽灵放大后压在 tab 上会导致「点不动我的」（F16-P1） */
+function mascotTabbarInset() {
+  const bar = document.getElementById("mobile-tabbar");
+  if (!bar) {
+    return 0;
+  }
+  const rect = bar.getBoundingClientRect();
+  if (!rect.height) {
+    return 0;
+  }
+  const style = window.getComputedStyle(bar);
+  if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    return 0;
+  }
+  // 只有真的贴在视口底部时才算遮挡
+  return rect.bottom >= window.innerHeight - 2 ? Math.round(rect.height) : 0;
+}
+
 function mascotClamp(left, top) {
   const size = mascotFabSize();
   const width = size.w;
@@ -16945,7 +16963,9 @@ function mascotClamp(left, top) {
   const minLeft = MASCOT_FAB_PAD + insets.left;
   const minTop = MASCOT_FAB_PAD + insets.top;
   const maxLeft = Math.max(minLeft, window.innerWidth - width - MASCOT_FAB_PAD - insets.right);
-  const maxTop = Math.max(minTop, window.innerHeight - height - MASCOT_FAB_PAD - insets.bottom);
+  // v0.16.13（F16-P1）：200% 档球会盖住底部导航「我的」，clamp 时把 tabbar 高度算进底部安全区
+  const bottomSafe = insets.bottom + mascotTabbarInset();
+  const maxTop = Math.max(minTop, window.innerHeight - height - MASCOT_FAB_PAD - bottomSafe);
   return {
     left: Math.min(Math.max(minLeft, left), maxLeft),
     top: Math.min(Math.max(minTop, top), maxTop),
@@ -17325,8 +17345,9 @@ function mascotFanBreakpoint(vw) {
 }
 
 function mascotFanButtonSize(ballSide) {
-  // 按钮随球径走；上下限只防极端值把手机塞爆 / 大屏小到看不清。
-  return Math.max(34, Math.min(64, Math.round(ballSide * 0.6)));
+  // v0.16.13（F16-P2）：按球径 0.78 倍取按钮（默认手机 52px 球 → 41px，老版 46px）；
+  // 下限 36 保证小幽灵也点得到，上限 64 防止大屏按钮比幽灵还大。
+  return Math.max(36, Math.min(64, Math.round(ballSide * 0.78)));
 }
 
 function mascotFanClamp(value, min, max) {
@@ -17404,28 +17425,38 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const bp = mascotFanBreakpoint(vw);
   const fan = MASCOT_FAN_OFFSETS[bp];
   const baseR = Math.max(Math.abs(fan.record[0]), Math.abs(fan.shot[1]));
-  const rawScale = ballSide / MASCOT_FAN_BASE_BALL[bp];
   let button = mascotFanButtonSize(ballSide);
 
   const leftRoom = ball.left - pad;
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
   const downRoom = vh - (ball.top + ball.height) - pad;
-  const wantedReach = baseR * rawScale + button / 2 + MASCOT_FAN_MIN_GAP;
+  // v0.16.13（F16-P1）：半径不再按球径等比放大（那样桌面 80px 球的空隙到 105px，
+  // 目视像四颗被甩出去的按钮）。改成「刚好不重叠 + 一圈舒服的空隙」：
+  //   1) 相邻 30° 弦长必须容得下按钮（button + 6）；
+  //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（老版约 26px，这里手机 34px / 桌面 40px）。
+  const initialReach = Math.max(
+    ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
+    (button + 6) / (2 * Math.sin(Math.PI / 12))
+  );
+  const wantedReach = initialReach;
   const flipX = leftRoom < wantedReach && rightRoom > leftRoom;
   const flipY = upRoom < wantedReach && downRoom > upRoom;
   const xRoom = flipX ? rightRoom : leftRoom;
   const yRoom = flipY ? downRoom : upRoom;
 
-  // 半径先跟球体放大，再被视口余量夹住；下限保证按钮不压到球。
-  // v0.16.12（F9a）：按钮尺寸必须同时受「相邻 30° 弦长」约束——手机大档球 100px 时
-  // 名义按钮 60px 会让问号/星星圆心距不足 60px 直接叠在一起（实测重叠 0px）。
+  // 紧凑半径再被视口余量夹住；空间不足时才回落到弦长收紧按钮。
   let scale = 0;
   for (let pass = 0; pass < 3; pass += 1) {
+    const compact = Math.max(
+      ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
+      (button + 6) / (2 * Math.sin(Math.PI / 12))
+    );
+    const wantScale = compact / baseR;
     const maxScaleX = Math.max(0.1, (xRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
     const maxScaleY = Math.max(0.1, (yRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
     const minScale = (ballSide / 2 + button / 2 + MASCOT_FAN_MIN_GAP) / baseR;
-    scale = Math.max(minScale, Math.min(rawScale, maxScaleX, maxScaleY));
+    scale = Math.max(minScale, Math.min(wantScale, maxScaleX, maxScaleY));
     const chord = 2 * baseR * scale * Math.sin(Math.PI / 12);
     button = Math.max(32, Math.min(mascotFanButtonSize(ballSide), Math.round(chord - 6)));
   }
