@@ -14004,6 +14004,10 @@ function bubbleFinish(bubble, config) {
     element.classList.add("is-clickable");
   }
   bubble.ready = true;
+  // v0.17（A1）：非幽灵气泡完成才算新消息；错误态与 mascotSay 系气泡不计
+  if (!config.error && config.source !== "mascot" && bubble.kind && bubble.kind !== "mascot") {
+    mascotBumpChatUnread(1);
+  }
   bubbleStartCountdown(bubble, BUBBLE_FADE_MS);
 }
 
@@ -16256,6 +16260,8 @@ const MASCOT_LS = {
   // v0.16.6（C3 P0 / C4 Should-5）：首次手势引导 + 聊天本地持久化
   gestureHint: "zhz_mascot_gesture_hint_v1",
   chat: "zhz_mascot_chat_v1",
+  // v0.17（A1）：首次呼吸只提醒一次；未读角标只存内存，不持久化
+  chatHint: "zhz_mascot_chat_hint_v1",
   careDate: "zhz_mascot_care_date_v1",
 };
 
@@ -16335,6 +16341,10 @@ const mascotState = {
   announceAt: 0, // 不同手势连续播报的全局节流
   chatReturnFocus: null, // 打开聊天前的焦点，关闭时归还
   chatHistoryRendered: false, // 持久化历史是否已在本次会话渲染过
+  chatUnread: 0, // v0.17（A1）：会话内未读计数，不写 localStorage
+  chatHintShown: false, // 本次会话是否已闪过首次呼吸
+  chatHintTimer: 0, // 3s 延迟Timer
+  chatHintHideTimer: 0, // 2.4s 自动收光环Timer
   draft: null, // 对话式记账：待确认草稿（不写库）
   // v0.16.9（B1/B4）：流式中断与传图状态
   chatAbort: null, // 当前这一轮流式回复的 AbortController
@@ -16763,7 +16773,11 @@ function mascotRenderSay(text, options) {
   if (!bubble) {
     return;
   }
-  bubbleFinish(bubble, { title: options.title || "账小幽", message: text });
+  bubbleFinish(bubble, { title: options.title || "账小幽", message: text, source: "mascot" });
+  // v0.17（A1）：只有主动问候算未读；抚摸/操作反馈的 mascotSay 不挂
+  if (options.type === "greet") {
+    mascotBumpChatUnread(1);
+  }
 }
 
 /**
@@ -17005,6 +17019,71 @@ function mascotDismissGestureHint(done) {
       firstShownAt: st.firstShownAt || Date.now(),
     });
   }
+}
+
+/* ---------- v0.17（A1）：聊天徽标首次呼吸（一次性） ---------- */
+
+/** 首次呼吸是否已持久化完成：localStorage 抛错时按「未做过」处理 */
+function mascotChatHintDone() {
+  const st = mascotReadJson(MASCOT_LS.chatHint, null);
+  return Boolean(st && st.shown === true);
+}
+
+/** 3s 后给徽标加 is-hinting；用户已在操作 / 面板已开 / 本次已闪过则跳过 */
+function mascotChatHintFire() {
+  const fab = $("fab");
+  const entry = $("fab-chat-entry");
+  if (!fab || !entry) {
+    return;
+  }
+  if (
+    !mascotShowEnabled() ||
+    mascotChatHintDone() ||
+    mascotState.chatHintShown ||
+    mascotIsChatOpen() ||
+    fab.classList.contains("is-open")
+  ) {
+    return;
+  }
+  entry.classList.add("is-hinting");
+  mascotWriteJson(MASCOT_LS.chatHint, { shown: true, at: Date.now() });
+  mascotState.chatHintShown = true;
+  window.clearTimeout(mascotState.chatHintTimer);
+  mascotState.chatHintTimer = 0;
+  window.clearTimeout(mascotState.chatHintHideTimer);
+  mascotState.chatHintHideTimer = window.setTimeout(function () {
+    entry.classList.remove("is-hinting");
+    mascotState.chatHintHideTimer = 0;
+  }, 2400);
+}
+
+/** 用户先动手就不再闪；取消监听只挂 #fab / #mascot-chat，不挂 document */
+function mascotCancelChatHint() {
+  const entry = $("fab-chat-entry");
+  window.clearTimeout(mascotState.chatHintTimer);
+  window.clearTimeout(mascotState.chatHintHideTimer);
+  mascotState.chatHintTimer = 0;
+  mascotState.chatHintHideTimer = 0;
+  if (entry) {
+    entry.classList.remove("is-hinting");
+  }
+}
+
+function mascotMaybeShowChatHint() {
+  const fab = $("fab");
+  const panel = $("mascot-chat");
+  if (!fab || !panel) {
+    return;
+  }
+  window.clearTimeout(mascotState.chatHintTimer);
+  mascotState.chatHintTimer = window.setTimeout(mascotChatHintFire, 3000);
+  const cancel = function () {
+    mascotCancelChatHint();
+  };
+  fab.addEventListener("pointerdown", cancel, { once: true });
+  fab.addEventListener("keydown", cancel, { once: true });
+  panel.addEventListener("pointerdown", cancel, { once: true });
+  panel.addEventListener("keydown", cancel, { once: true });
 }
 
 /** 覆盖金额 / 输入框时给 FAB 降透明度让位（只降 opacity，不改命中） */
@@ -18048,6 +18127,37 @@ function mascotSetChatBusy(busy) {
   }
 }
 
+/* ---------- v0.17（A1）：聊天未读角标（会话内，不持久化） ---------- */
+
+function mascotRenderChatUnread() {
+  const el = $("fab-chat-unread");
+  if (!el) {
+    return;
+  }
+  const n = mascotState.chatUnread;
+  el.hidden = n <= 0;
+  el.textContent = n > 9 ? "9+" : String(n);
+  const entry = $("fab-chat-entry");
+  if (entry) {
+    entry.setAttribute(
+      "aria-label",
+      n > 0 ? "和小幽聊聊，" + (n > 9 ? "9 条以上" : n + " 条") + "新消息" : "和小幽聊聊"
+    );
+  }
+}
+
+function mascotBumpChatUnread(n = 1) {
+  mascotState.chatUnread += Math.max(1, n | 0);
+  if (!mascotIsChatOpen()) {
+    mascotRenderChatUnread();
+  }
+}
+
+function mascotClearChatUnread() {
+  mascotState.chatUnread = 0;
+  mascotRenderChatUnread();
+}
+
 /* ---------- v0.16.6：预算情绪（只取聚合百分比，绝不把金额明细交给模型） ---------- */
 
 /**
@@ -18332,6 +18442,11 @@ function mascotOpenChat() {
   mascotState.chatHideTimer = 0;
   // 顺序很重要：先取消 hidden 才能量到真实尺寸，再做定位，最后加 is-open 播入场动画
   panel.hidden = false;
+  const entry = $("fab-chat-entry");
+  if (entry) {
+    entry.setAttribute("aria-expanded", "true");
+  }
+  mascotClearChatUnread();
   mascotClearChatDim(); // 复位自动降透明 + 清计时器
   panel.style.opacity = "";
   mascotPlaceChat();
@@ -18385,6 +18500,10 @@ function mascotCloseChat() {
   panel.classList.remove("is-open", "is-auto-dim");
   panel.style.opacity = "";
   panel.hidden = true;
+  const entry = $("fab-chat-entry");
+  if (entry) {
+    entry.setAttribute("aria-expanded", "false");
+  }
   // C4 焦点管理：焦点还在面板内时归还给打开前的元素（默认 FAB）
   if (panel.contains(document.activeElement)) {
     let back = mascotState.chatReturnFocus;
@@ -18871,6 +18990,10 @@ async function mascotSendChat() {
       mascotState.chatHistory = mascotState.chatHistory.slice(-16);
     }
     mascotSaveChatHistory();
+    // v0.17（A1）：面板已关时回复才到达，补一次未读
+    if (!mascotIsChatOpen()) {
+      mascotBumpChatUnread(1);
+    }
   }
 }
 
@@ -19085,6 +19208,10 @@ async function mascotRecordShotOne(file, index, total, controller) {
       mascotState.chatHistory = mascotState.chatHistory.slice(-16);
     }
     mascotSaveChatHistory();
+    // v0.17（A1）：截图记账成功但面板已关时，算一条未读
+    if (!mascotIsChatOpen()) {
+      mascotBumpChatUnread(1);
+    }
     if (typeof resetPaging === "function") {
       resetPaging();
     }
@@ -19309,6 +19436,8 @@ function mascotInitChat() {
       event.preventDefault();
       event.stopPropagation();
       mascotOpenChat();
+      // v0.17（A1）：徽标打开聊天，Esc 关闭后焦点回到徽标（球 Enter 仍回球）
+      mascotState.chatReturnFocus = entry;
     });
   }
   // 点面板外任何地方立刻收起：capture 阶段监听 pointerdown，避免被页面内其它 click 冒泡拦掉；
@@ -19655,6 +19784,7 @@ function initMascot() {
   mascotState.chatHistory = mascotLoadChatHistory(); // C4 Should-5：刷新续聊
   mascotInitGesture();
   mascotInitChat();
+  mascotMaybeShowChatHint(); // v0.17（A1）：3s 后一次性呼吸；用户先动手即取消
   mascotBindSettings();
   mascotInitSettingsSubtabs(); // v0.16.9（P8）：个性化页二级切换
   mascotWatchImport();

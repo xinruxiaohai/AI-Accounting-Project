@@ -17570,6 +17570,30 @@ body.mascot-off #fab .fab-chat-entry {
   white-space: nowrap;
 }
 
+/* v0.17（A1）：未读角标是独立 <i>，不是 <span>，避开上面的视觉隐藏规则 */
+.fab-chat-unread {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  display: grid;
+  place-items: center;
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border: 1px solid var(--surface);
+  border-radius: 999px;
+  background: var(--danger, #ef4444);
+  color: #fff;
+  font: 700 8px/1 sans-serif;
+  font-style: normal;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.fab-chat-unread[hidden] {
+  display: none !important;
+}
+
 .fab-chat-entry:hover,
 .fab-chat-entry:focus-visible {
   opacity: 1;
@@ -17579,6 +17603,32 @@ body.mascot-off #fab .fab-chat-entry {
 .fab-chat-entry:focus-visible {
   outline: 2px solid var(--brand-blue);
   outline-offset: 2px;
+}
+
+/* v0.17（A1）：首次呼吸，只用 ::after 做同心光环；::before 仍是 44px 触摸热区 */
+@keyframes chatHintPulse {
+  0%, 100% { transform: scale(1); }
+  25%, 75% { transform: scale(1.15); }
+  50% { transform: scale(1); }
+}
+
+@keyframes chatHintRing {
+  0% { opacity: 0.75; transform: scale(0.8); }
+  100% { opacity: 0; transform: scale(1.6); }
+}
+
+.fab-chat-entry.is-hinting {
+  animation: chatHintPulse 2.4s ease-in-out 1;
+}
+
+.fab-chat-entry.is-hinting::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 2px solid var(--brand-blue);
+  border-radius: 50%;
+  pointer-events: none;
+  animation: chatHintRing 2.4s ease-out 1 forwards;
 }
 
 /* ---------- 6. 气泡：小幽灵在说话 ---------- */
@@ -18138,6 +18188,17 @@ body.mascot-off #fab .fab-chat-entry {
   .fab-chat-entry,
   .mascot-chat {
     transition: none !important;
+  }
+
+  /* v0.17（A1）：首次呼吸在 reduce 下只留一圈静态光环，由既有 JS 2.4s 后移除 */
+  .fab-chat-entry.is-hinting {
+    animation: none !important;
+  }
+
+  .fab-chat-entry.is-hinting::after {
+    animation: none !important;
+    opacity: 0.55;
+    transform: none;
   }
 }
 
