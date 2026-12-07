@@ -16996,26 +16996,21 @@ body.chart-fs-open .main {
  *    且拖拽 / 抚摸 / 说话状态下不眨眼。
  * ================================================================== */
 
-/* ---------- 0. 小幽灵主题化（描边 / 填充 / 投影） ---------- */
+/* ---------- 0. 小幽灵主题化（只适配描边，身体颜色永不变） ---------- */
 
 .fab-mascot,
 .mascot-svg {
-  color: #0A1420; /* 描边 currentColor：亮色深墨蓝 */
-  /* v0.16.10（F4）：bodyFill 渐变端点走变量，亮暗主题只换端点色，
-     不再用 CSS fill 覆盖 SVG 的 url(#...) 渐变（那样会把设计稿渐变整层抹掉）。 */
-  --mascot-body-top: #FFFFFF;
-  --mascot-body-bottom: #F7FAFC;
+  color: #0A1420; /* 描边 currentColor：亮色深墨蓝，与设计稿一致 */
+  /* F7：身体渐变端点已写死在 SVG 的 <stop>，任何主题都不得再用变量把白色改灰。 */
 }
 
-/* v0.16.6：暗色描边原为 #CBD5E1，压在 #E8EEF5 身体上仅 1.27:1（幽灵成了「白贴纸」，边界糊掉）。
-   换成 #64748B，对 #E8EEF5 实测 4.07:1（同口径 4.18:1），满足非文字图形 3:1 基线。 */
+/* v0.16.6：暗色描边原为 #CBD5E1，压在白身体上边界糊掉；换 #64748B 保证暗底可见。
+   F7：暗色只让描边适配，身体仍保持设计稿 #FFFFFF→#F7FAFC。 */
 [data-theme="dark"] .fab-mascot,
 [data-theme="dark"] .mascot-svg,
 [data-mode="dark"] .fab-mascot,
 [data-mode="dark"] .mascot-svg {
   color: #64748B;
-  --mascot-body-top: #E8EEF5;
-  --mascot-body-bottom: #DCE5EF;
 }
 
 /* 耳内淡薄荷与脚下柔光都是装饰层，不参与指针命中 */
@@ -17103,12 +17098,13 @@ body.mascot-off #fab .fab-ball {
   place-items: center;
   line-height: 0;
   animation: mascotIdleFloat 2.4s ease-in-out infinite;
-  filter: drop-shadow(0 2px 6px rgba(15, 23, 42, 0.18));
+  /* F7：设计稿只有 SVG 内部的青绿柔光，不再叠深灰 drop-shadow（会把白身边缘抹灰）。 */
+  filter: none;
 }
 
 [data-theme="dark"] .fab .fab-ball .fab-mascot-wrap,
 [data-mode="dark"] .fab .fab-ball .fab-mascot-wrap {
-  filter: drop-shadow(0 2px 8px rgba(0, 0, 0, 0.5));
+  filter: none;
 }
 
 /* 钢笔小按钮（关闭小幽灵时显示，恢复 F1 改造前的样子） */
@@ -17233,9 +17229,9 @@ body.mascot-off #fab .fab-chat-entry {
      见下面 mascotIdleRotateY；并追加第三条 mascotVolumeTurn，同周期同缓动地
      画「侧壁厚度 + 转离正面时压暗」，两条动画帧率一致所以永远同相位。
      三条动画各管一个属性（transform / rotate / filter），互不覆盖。 */
-  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite,
-    mascotIdleRotateY var(--mascot-spin-period, 7s) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite,
-    mascotVolumeTurn var(--mascot-spin-period, 7s) cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  /* F7：只保留轻微左右摆；删掉 mascotIdleRotateY / mascotVolumeTurn。
+     后者曾把 brightness(0.9) 叠在白色身体上，并把描边做成灰影，与设计稿不符。 */
+  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite;
 }
 
 @keyframes mascotGhostSway {
@@ -17297,28 +17293,21 @@ body.mascot-off #fab .fab-chat-entry {
    注意：这条只在「会自动旋转」时跑。安静档 / 说话 / 抚摸 / 点击旋转都会把 svg 的
    animation 整体换掉（见下面 #fab[data-mascot-activity="0"] 那条），filter 回到 none，
    所以静止态不会有任何侧壁重影（C3 验收第 4 条）。 */
+/* F7：保留关键帧定义只为兼容旧引用；不再给身体叠 brightness / 侧壁灰影。 */
 @keyframes mascotVolumeTurn {
   0%,
+  25%,
   50%,
+  75%,
   100% {
-    filter: brightness(1) drop-shadow(0 0 0 transparent) drop-shadow(0 0 0 transparent)
-      drop-shadow(0 0 0 transparent);
-  }
-  25% {
-    filter: brightness(var(--mascot-wall-shade, 0.9)) drop-shadow(-1px 0 0 var(--mascot-wall))
-      drop-shadow(-2px 0 0 var(--mascot-wall)) drop-shadow(-3px 0 0 var(--mascot-wall));
-  }
-  75% {
-    filter: brightness(var(--mascot-wall-shade, 0.9)) drop-shadow(1px 0 0 var(--mascot-wall))
-      drop-shadow(2px 0 0 var(--mascot-wall)) drop-shadow(3px 0 0 var(--mascot-wall));
+    filter: none;
   }
 }
 
 /* 点击旋转（.is-spin）会整体换掉 animation，filter 会掉回 none —— 0.55s 的加速自转里
    侧壁突然消失会「啪」一下变薄。这里给它一份静态侧壁（向右 3px，自转方向一致）。 */
 #fab .fab-ball svg.fab-mascot.is-spin {
-  filter: drop-shadow(1px 0 0 var(--mascot-wall)) drop-shadow(2px 0 0 var(--mascot-wall))
-    drop-shadow(3px 0 0 var(--mascot-wall));
+  filter: none;
 }
 
 /* 安静档不摇摆；拖拽 / 抚摸 / 说话 / 点击旋转时让位给各自的动画。
@@ -18166,7 +18155,11 @@ body.mascot-off #fab .fab-chat-entry {
   transition: opacity 0.3s ease;
 }
 
-.fab.fab-menu.is-fab-dim .fab-mascot-wrap,
+/* F7：吉祥物本体不再因右键/遮挡降透明，身体始终按设计稿纯白；
+   钢笔回退按钮仍保留原来的临时降透明。 */
+.fab.fab-menu.is-fab-dim .fab-mascot-wrap {
+  opacity: 1;
+}
 .fab.fab-menu.is-fab-dim .fab-pen {
   opacity: 0.28;
 }
@@ -18376,8 +18369,8 @@ body.mascot-off #fab .fab-chat-entry {
   }
 }
 
-/* --- C4 Should-4：覆盖金额/输入框时半透明让位（只降 opacity，不改命中） --- */
-.fab.fab-menu.is-auto-yield .fab-mascot-wrap,
+/* --- C4 Should-4：覆盖金额/输入框时半透明让位（F7：吉祥物不降透明，钢笔仍保留） --- */
+.fab.fab-menu.is-auto-yield .fab-mascot-wrap { opacity: 1; }
 .fab.fab-menu.is-auto-yield .fab-pen { opacity: 0.35; }
 
 /* --- 对话式记账：可确认预览卡片 --- */
@@ -18561,32 +18554,28 @@ body.mascot-off #fab .fab-chat-entry {
  * 全部由 script.js 的 mascotLayoutFabMenu() 按可见球体半径写成内联样式。
  * ================================================================== */
 
-/* 胸标：完整 Z+4 symbol（设计稿真值）；小尺寸退化成加粗 Z，绝不再是纯绿点。
-   .mascot-chest-compact 由 mascotUpdateChestCompact() 按 FAB 实时宽度切换，
-   mascotSvgHtml() 则按渲染 px 直接写死在 <svg class> 上。 */
-.mascot-chest-z {
-  display: none;
-}
-.mascot-chest-compact .mascot-chest-use {
-  display: none;
-}
+/* F7：胸标只认设计稿的完整 Z+4 symbol；任何尺寸都不再退化成加粗 Z。 */
+.mascot-chest-z,
 .mascot-chest-compact .mascot-chest-z {
-  display: block;
+  display: none !important;
+}
+.mascot-chest-use,
+.mascot-chest-compact .mascot-chest-use {
+  display: inline !important;
 }
 
-/* G 的 3D canvas 只在待机且 Mascot3D 可用时显示；SVG 留 DOM 供交互态恢复 */
-#fab .fab-mascot-wrap > canvas#fab-mascot-3d {
+/* F7：3D canvas 永久隐藏，2D SVG 永久可见。
+   script.js 已停用 Mascot3D；这里再兜底，杜绝暖光 3D 把白身渲成米灰。 */
+#fab .fab-mascot-wrap > canvas#fab-mascot-3d,
+#fab.fab-3d-on .fab-mascot-wrap > canvas#fab-mascot-3d {
   display: none !important;
   pointer-events: none;
 }
-#fab.fab-3d-on .fab-mascot-wrap > canvas#fab-mascot-3d {
-  display: block !important;
-}
-#fab .fab-mascot {
-  transition: opacity 0.18s ease;
-}
+#fab .fab-mascot,
 #fab.fab-3d-on .fab-mascot {
-  opacity: 0;
+  opacity: 1 !important;
+  filter: none !important;
+  transition: none;
 }
 
 /* 窄屏短标签方向跟随 JS 算出的实际径向，不再依赖旧 data-fan-flip-* */
