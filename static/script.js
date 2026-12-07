@@ -9259,6 +9259,85 @@ function bindIconSettings() {
 
 function bindEvents() {
   bindV010Events();
+
+  // v0.17 暂停线上服务公告：收起态常驻、展开态有界，读写 sessionStorage 都要兜底。
+  // 逻辑全部收在 bindEvents 内的 IIFE，不往 window 上挂任何新名字。
+  (function setupServiceNotice() {
+    const notice = $("service-notice");
+    if (!notice) return;
+    const openBtn = notice.querySelector("[data-service-notice-open]");
+    const closeBtn = notice.querySelector("[data-service-notice-close]");
+    const storageKey = "zhz_service_notice_dismissed";
+    let dismissed = false;
+    try {
+      dismissed = sessionStorage.getItem(storageKey) === "1";
+    } catch (error) {
+      dismissed = false;
+    }
+
+    // 把公告实际高度写进根变量，页面正文用 padding-top 让位，避免盖住信息。
+    function syncNoticeHeight() {
+      try {
+        const h = Math.ceil(notice.getBoundingClientRect().height);
+        document.documentElement.style.setProperty("--zhz-service-notice-h", h + "px");
+      } catch (error) {
+        // 样式写入或布局读取被禁时保留 CSS 兜底值，不影响公告本身交互
+      }
+    }
+
+    function expandServiceNotice() {
+      notice.classList.add("is-expanded");
+      notice.setAttribute("aria-expanded", "true");
+      if (openBtn) openBtn.classList.add("is-hidden");
+      syncNoticeHeight();
+      window.setTimeout(syncNoticeHeight, 320);
+    }
+
+    function collapseServiceNotice(persistDismiss) {
+      notice.classList.remove("is-expanded");
+      notice.setAttribute("aria-expanded", "false");
+      if (openBtn) openBtn.classList.remove("is-hidden");
+      if (persistDismiss) {
+        try {
+          sessionStorage.setItem(storageKey, "1");
+        } catch (error) {
+          // 隐私模式禁写也照常收起，只是本次会话刷新后可能再次自动展开
+        }
+      }
+      syncNoticeHeight();
+      window.setTimeout(syncNoticeHeight, 320);
+    }
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        expandServiceNotice();
+        // 展开后 openBtn 会隐藏，把焦点交给仍可见的收起按钮，避免键盘焦点掉回 body
+        if (closeBtn) closeBtn.focus();
+      });
+    }
+    if (closeBtn) {
+      closeBtn.addEventListener("click", function () {
+        collapseServiceNotice(true);
+        // 收起后详情入口恢复可见，焦点还给入口，保留可再次打开的键盘路径
+        if (openBtn) openBtn.focus();
+      });
+    }
+    if (typeof ResizeObserver === "function") {
+      try {
+        new ResizeObserver(syncNoticeHeight).observe(notice);
+      } catch (error) {
+        // 观察失败仍有 resize/load 与 320ms 兜底同步
+      }
+    }
+    window.addEventListener("resize", syncNoticeHeight);
+    window.addEventListener("load", syncNoticeHeight);
+    if (dismissed) {
+      collapseServiceNotice(false);
+    } else {
+      expandServiceNotice();
+    }
+  })();
+
   // 顶部按钮
   $("add-record-btn").addEventListener("click", function () {
     openRecordModal({});
@@ -17409,7 +17488,11 @@ function mascotGestureUp(event) {
     if (mascotSuppressClick()) {
       return;
     }
-    toggleFab();
+    // H：桌面 hover 已展开时点击命中球，不再延时 toggle 收起；
+    // 触摸/钢笔/双击/拖拽仍走原路径（仅 mouse 且已 is-open 时跳过）。
+    if (!(event.pointerType === "mouse" && $("fab") && $("fab").classList.contains("is-open"))) {
+      toggleFab();
+    }
   }, MASCOT_DBLCLICK_MS);
 }
 
@@ -17421,7 +17504,6 @@ const MASCOT_FAN_OFFSETS = {
   mid: { record: [-104, 0], help: [-90, -52], ai: [-52, -90], shot: [0, -104] },
   narrow: { record: [-92, 0], help: [-80, -46], ai: [-46, -80], shot: [0, -92] },
 };
-const MASCOT_FAN_BASE_BALL = { wide: 58, mid: 58, narrow: 52 };
 const MASCOT_FAN_NAMES = ["record", "help", "ai", "shot"];
 const MASCOT_FAN_MIN_GAP = 4;
 
@@ -17439,65 +17521,6 @@ function mascotFanButtonSize(ballSide) {
 
 function mascotFanClamp(value, min, max) {
   return Math.min(Math.max(min, value), Math.max(min, max));
-}
-
-function mascotFanRect(cx, cy, size) {
-  return { left: cx - size / 2, top: cy - size / 2, right: cx + size / 2, bottom: cy + size / 2 };
-}
-
-function mascotFanTouches(a, b, tolerance) {
-  const t = tolerance || 0;
-  return !(a.right + t <= b.left || b.right + t <= a.left || a.bottom + t <= b.top || b.bottom + t <= a.top);
-}
-
-/** 按钮矩形到球体矩形的最近欧氏距离（与验收量测口径一致） */
-function mascotFanGapToBall(cx, cy, size, ball) {
-  const r = mascotFanRect(cx, cy, size);
-  const dx = Math.max(ball.left - r.right, r.left - ball.right, 0);
-  const dy = Math.max(ball.top - r.bottom, r.top - ball.bottom, 0);
-  return Math.hypot(dx, dy);
-}
-
-/** 沿给定射线求中心距：二分到「按钮到球边最近距离 = gap」，让四枚按钮严格等距 */
-function mascotFanDistanceForGap(cx, cy, angle, ball, size, gap) {
-  const ux = Math.cos(angle);
-  const uy = Math.sin(angle);
-  let lo = 0;
-  let hi = Math.max(ball.width, ball.height) + size * 2 + gap + 120;
-  for (let i = 0; i < 26; i += 1) {
-    const mid = (lo + hi) / 2;
-    if (mascotFanGapToBall(cx + ux * mid, cy + uy * mid, size, ball) < gap) lo = mid;
-    else hi = mid;
-  }
-  return hi;
-}
-
-/** 按球心到视口四边的余量选优先朝向（左上/右上/左下/右下），保留原 side 避让语义 */
-function mascotFanPickSide(cx, cy, radius, gap, button, vw, vh, pad) {
-  const reach = radius + gap + button * 1.6;
-  const options = [
-    { x: -1, y: -1, score: Math.min(cx - pad - reach, cy - pad - reach) },
-    { x: 1, y: -1, score: Math.min(vw - cx - pad - reach, cy - pad - reach) },
-    { x: -1, y: 1, score: Math.min(cx - pad - reach, vh - cy - pad - reach) },
-    { x: 1, y: 1, score: Math.min(vw - cx - pad - reach, vh - cy - pad - reach) },
-  ];
-  let best = options[0];
-  options.forEach(function (option) {
-    if (option.score > best.score) best = option;
-  });
-  return best;
-}
-
-function mascotFanOverlapCount(placements) {
-  let count = 0;
-  for (let i = 0; i < placements.length; i += 1) {
-    for (let j = i + 1; j < placements.length; j += 1) {
-      if (mascotFanTouches(placements[i].rect, placements[j].rect, 2)) {
-        count += 1;
-      }
-    }
-  }
-  return count;
 }
 
 /**
@@ -17580,9 +17603,6 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
       name: name,
       dx: Math.round(px - baseX),
       dy: Math.round(py - baseY),
-      cx: px,
-      cy: py,
-      rect: mascotFanRect(px, py, button),
       labelDir: labelDir,
     });
   });
@@ -17597,7 +17617,6 @@ function mascotLayoutFabMenu() {
   const entry = $("fab-chat-entry");
   delete fab.dataset.fanFlipX;
   delete fab.dataset.fanFlipY;
-  delete fab.dataset.fanSide;
   if (entry) {
     // 清掉 F4b 遗留的动态定位；徽标位置以后完全由 CSS 决定。
     ["left", "top", "right", "bottom", "transform"].forEach(function (prop) { entry.style.removeProperty(prop); });
@@ -17640,7 +17659,6 @@ function mascotLayoutFabMenu() {
   });
   fab.dataset.fanFlipX = plan.flipX ? "1" : "0";
   fab.dataset.fanFlipY = plan.flipY ? "1" : "0";
-  fab.dataset.fanSide = (plan.flipX ? "1,-1" : "-1,-1") + ":" + Math.round(plan.scale * 100) / 100;
   if (ballEl) ballEl.style.transition = prevBallTransition;
 }
 

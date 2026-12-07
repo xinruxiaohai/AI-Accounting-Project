@@ -7,34 +7,34 @@
   <meta name="description" content="智汇账 · 您的 AI 资产管家：一分钟记清每一笔，预算、日历、图表与资产一屏掌握。">
   <meta name="theme-color" content="#2563eb">
   <!-- PWA：可从浏览器「安装」到桌面，离线也能打开基本界面 -->
-  <link rel="manifest" href="/manifest.json?v=0.16.14">
-  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.14">
+  <link rel="manifest" href="/manifest.json?v=0.16.15">
+  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.15">
   <!-- v0.13.7：苹果设备添加桌面固定用主 Logo（1024 源图，iOS 自行缩放）；v0.14.0 图标路径加版本号刷新缓存 -->
-  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.14">
+  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.15">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="智汇账">
   <!-- Bootstrap 5 已下载到 static/vendor，本地引用，断网也能用 -->
   <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
   <!-- 自己的样式放在 Bootstrap 之后，才能覆盖它 -->
-  <link rel="stylesheet" href="/static/style.css?v=0.16.14">
-  <link rel="stylesheet" href="/static/v0142.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/style.css?v=0.16.15">
+  <link rel="stylesheet" href="/static/v0142.css?v=0.16.15">
   <!-- v0.15：顶部临时通知跑马灯（首页 / 登录页 / 注册页共用，叠在 auth-gate 之上） -->
-  <link rel="stylesheet" href="/static/v0143.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/v0143.css?v=0.16.15">
   <!-- v0.15：手机号绑定 / 修改弹窗（磨砂玻璃） -->
-  <link rel="stylesheet" href="/static/v01432.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/v01432.css?v=0.16.15">
   <!-- v0.15：移动端 UI 优化末尾覆盖层（暖色强调 / 头像入口 / 筛选折叠） -->
-  <link rel="stylesheet" href="/static/v01435.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/v01435.css?v=0.16.15">
   <!-- v0.15.1：六套主题配色令牌 + 可访问性覆盖层（不 bump 版本串） -->
-  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.15">
   <!-- v0.15.3 · Agent A：设置弹窗定尺（920×680）+ 侧边栏图标尺寸，只覆盖不重写 -->
-  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.15">
   <!-- BIZ-V0151 业务专项覆盖层（月度结账 / 周期模板 / 报销进阶） -->
-  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.15">
   <!-- v0.15.2：账户与分类实体图标 logo 呈现层（放在最后覆盖 object-fit） -->
-  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.15">
   <!-- v0.15.2 · Agent A：移动端页面栈（账户 → 全屏二级页），桌面端一条规则都不生效 -->
-  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.14">
+  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.15">
   <!-- v0.15.5：图表页新增「收支对比 / 累计结余」两张卡片的局部样式。
        只作用于这两个 id，不改 style.css 里的既有规则；颜色一律取主题变量。 -->
   <style>
@@ -130,6 +130,38 @@
 
 <!-- 断网横幅：离线时红色常驻，恢复后绿色提示 2.5 秒自动收起 -->
 <div class="net-banner" id="net-banner" role="status" aria-live="polite"></div>
+
+<!-- v0.17：暂停线上服务公告。贴在顶栏下方但不拦截操作；收起态保留「详情」入口，
+     展开区有界可滚。首次访问自动展开，用户收起后本次会话刷新不再自动展开。 -->
+<div class="service-notice" id="service-notice" role="status" aria-live="polite" aria-expanded="false">
+  <div class="service-notice-bar">
+    <span class="service-notice-label">公告</span>
+    <p class="service-notice-summary">《智汇账》暂停线上服务 · v0.17 预计 12/20 发布 · 客户端仍可离线使用</p>
+    <div class="service-notice-actions">
+      <button type="button" class="service-notice-btn" data-service-notice-open aria-controls="service-notice-detail">详情</button>
+      <button type="button" class="service-notice-btn" data-service-notice-close aria-controls="service-notice-detail">收起</button>
+    </div>
+  </div>
+  <div class="service-notice-detail" id="service-notice-detail">
+    <div class="service-notice-detail-inner">
+      <h2 class="service-notice-title">《智汇账》暂停线上服务公告</h2>
+      <p class="service-notice-body">亲爱的用户：</p>
+      <p class="service-notice-body">感谢你一路以来的信任与陪伴。</p>
+      <p class="service-notice-body">由于服务器环境更新与软件深度优化升级，《智汇账》即日起暂停线上服务，进入为期约两周的集中开发阶段。</p>
+      <p class="service-notice-section">停服期间</p>
+      <ul class="service-notice-list">
+        <li>已安装的客户端仍可正常离线使用：记账、查账、报表统计等本地功能不受影响；</li>
+        <li>依赖云端的能力将暂时不可用，包括数据同步、多设备共享与在线智能记账。</li>
+      </ul>
+      <p class="service-notice-section">关于 v0.17</p>
+      <p class="service-notice-body">我们预计于 2026 年 12 月 20 日正式发布 v0.17 版本。这一版将带来一次全面优化：更快的响应速度、更顺手的记账流程，以及更懂你的账小幽。你在过去一段时间反馈的问题与建议，也将在这一版集中得到回应。</p>
+      <p class="service-notice-body">停服并非告别。这段时间，团队会把全部精力放回代码与体验本身，让下一次见面的《智汇账》值得等待。</p>
+      <p class="service-notice-body">感谢理解与支持，期待与你再次相遇。</p>
+      <p class="service-notice-body">《智汇账》团队</p>
+      <p class="service-notice-body">2026 年 12 月 7 日</p>
+    </div>
+  </div>
+</div>
 
 <div class="app" id="app">
 
@@ -3580,34 +3612,34 @@
 <script src="/static/vendor/echarts.min.js"></script>
 <!-- Sortable：分类 / 账户拖拽排序，本地引入 -->
 <script src="/static/vendor/sortable.min.js"></script>
-<script src="/static/auth-v012.js?v=0.16.14"></script>
-<script src="/static/access-guard.js?v=0.16.14"></script>
+<script src="/static/auth-v012.js?v=0.16.15"></script>
+<script src="/static/access-guard.js?v=0.16.15"></script>
 <!-- v0.16.10（G）：小幽灵 3D 待机渲染。文件缺失时浏览器静默跳过，script.js 自动回退 SVG。 -->
-<script src="/static/three.min.js?v=0.16.14"></script>
-<script src="/static/mascot3d.js?v=0.16.14"></script>
+<script src="/static/three.min.js?v=0.16.15"></script>
+<script src="/static/mascot3d.js?v=0.16.15"></script>
 <!-- v0.16.10（H）：应用内图片选择器，必须在 script.js 之前加载，拦截原生 input[type=file][accept*=image] -->
-<link rel="stylesheet" href="/static/photo-picker.css?v=0.16.14">
-<script src="/static/photo-picker.js?v=0.16.14"></script>
+<link rel="stylesheet" href="/static/photo-picker.css?v=0.16.15">
+<script src="/static/photo-picker.js?v=0.16.15"></script>
 <!-- 业务逻辑：切页、三栏看板、账单表格、记账弹窗、资产页、分类管理、日历、通知、主题 -->
-<script src="/static/script.js?v=0.16.14"></script>
+<script src="/static/script.js?v=0.16.15"></script>
 <!-- v0.15.2 · Agent A：包装 script.js 的 selectAccount，实现移动端页面栈（不改 script.js 本体） -->
-<script src="/static/mobile-stack-v0152.js?v=0.16.14" defer></script>
+<script src="/static/mobile-stack-v0152.js?v=0.16.15" defer></script>
   <!-- BIZ-V0151 业务专项：独立 JS，避免与 F 并行期的 script.js 冲突 -->
-  <script src="/static/biz-v0151.js?v=0.16.14"></script>
+  <script src="/static/biz-v0151.js?v=0.16.15"></script>
 <!-- v0.15：全局跑马灯。放在 script.js 之后，才能拿到 window.__zhRefresh -->
-<script src="/static/marquee-v0143.js?v=0.16.14" defer></script>
-<script src="/static/charts-v013.js?v=0.16.14"></script>
+<script src="/static/marquee-v0143.js?v=0.16.15" defer></script>
+<script src="/static/charts-v013.js?v=0.16.15"></script>
 <!-- v0.13.3：投资账户双视图看板（持仓 / 流水），依赖 script.js 的公共设施，必须放在它之后 -->
-<script src="/static/invest-v0133.js?v=0.16.14"></script>
+<script src="/static/invest-v0133.js?v=0.16.15"></script>
 <!-- v0.14.2：我的反馈对话流（依赖 script.js 的工单列表，必须放在它之后）；v0.15.3 起权限管理面板已从用户端移除 -->
-<script src="/static/user-feedback-v0142.js?v=0.16.14"></script>
+<script src="/static/user-feedback-v0142.js?v=0.16.15"></script>
 <!-- v0.15.4：设置页「最近登录设备」面板（按需加载，独立于 script.js） -->
-<script src="/static/login-devices-v0154.js?v=0.16.14"></script>
+<script src="/static/login-devices-v0154.js?v=0.16.15"></script>
 <!-- v0.15.4：移动端资产页 —— 顶栏搜索收成图标 + 点开浮层（只在 ≤575.98px 生效） -->
-<script src="/static/mobile-assets-v0154.js?v=0.16.14"></script>
+<script src="/static/mobile-assets-v0154.js?v=0.16.15"></script>
 <!-- v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义（独立文件，只在既有骨架上做增量） -->
-<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.14">
-<script src="/static/mutong-v0156.js?v=0.16.14" defer></script>
+<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.15">
+<script src="/static/mutong-v0156.js?v=0.16.15" defer></script>
 
 </body>
 </html>
