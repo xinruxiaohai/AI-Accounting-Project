@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.19.2";
+const CACHE_NAME = "ai-accounting-v0.16.19.4";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.19.2";
+const ASSET_VERSION = "0.16.19.4";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -55,12 +55,16 @@ const PRECACHE_URLS = [
   // v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义
   "/static/mutong-v0156.css?v=" + ASSET_VERSION,
   "/static/mutong-v0156.js?v=" + ASSET_VERSION,
-  // v0.16.19.2：语音输入 + 气泡打字视觉 + 高级看板（独立资源，不改版本号）
+  // v0.16.19.4：语音输入 + 气泡打字视觉 + 高级看板（独立资源，不改版本号）
   "/static/voice-v017.css?v=" + ASSET_VERSION,
   "/static/voice-v017.js?v=" + ASSET_VERSION,
   "/static/dashboard-v017.css?v=" + ASSET_VERSION,
   "/static/dashboard-v017.js?v=" + ASSET_VERSION,
-  "/static/ai-prefs-v019.js?v=" + ASSET_VERSION
+  "/static/ai-prefs-v019.js?v=" + ASSET_VERSION,
+  // v0.16.19.4：金额数字字体（Barlow，OFL 开源），离线也要保持同款观感
+  "/static/fonts/Barlow-400.woff2?v=" + ASSET_VERSION,
+  "/static/fonts/Barlow-600.woff2?v=" + ASSET_VERSION,
+  "/static/fonts/Barlow-700.woff2?v=" + ASSET_VERSION
 ];
 
 self.addEventListener("install", function (event) {
