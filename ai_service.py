@@ -37,7 +37,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from email.utils import formatdate
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from dotenv import load_dotenv
 from openai import OpenAI
@@ -76,9 +76,12 @@ XUNFEI_API_SECRET_ENV = "XUNFEI_API_SECRET"
 XUNFEI_IAT_HOST = "iat-api.xfyun.cn"
 XUNFEI_IAT_PATH = "/v2/iat"
 XUNFEI_IAT_WS_URL = "wss://" + XUNFEI_IAT_HOST + XUNFEI_IAT_PATH
-# 契约草稿写 intypeasengreent；讯飞 IAT 常见可值 intp60srt / intent，
-# 这里用官方示例常用的 intp60srt。若上游报引擎不支持，改这一个常量即可。
-XUNFEI_ENGINE_TYPE = "intp60srt"
+# v0.16.18 修正：语音听写（流式版）v2 已没有 engine_type / aue / audio_format /
+# sample_rate（那是旧版 WebAPI / 一句话识别的参数），音频规格改由 data.format 与
+# data.encoding 表达。旧常量 XUNFEI_ENGINE_TYPE 已删除，禁止再发 engine_type。
+XUNFEI_AUDIO_FORMAT = "audio/L16;rate=16000"
+XUNFEI_AUDIO_ENCODING = "raw"
+XUNFEI_WAV_HEADER_BYTES = 44    # 前端手工拼的标准 RIFF/WAVE 头长度
 XUNFEI_FRAME_BYTES = 6400       # 每帧约 6.4KB，与 40ms 间隔配套
 XUNFEI_FRAME_INTERVAL = 0.04    # 40ms 间隔，模拟真实语音流
 XUNFEI_WS_TIMEOUT = 15.0        # 握手 / 单次 recv 超时（秒）
@@ -747,6 +750,38 @@ def _xunfei_ws_url(api_key: str, api_secret: str) -> str:
     return XUNFEI_IAT_WS_URL + "?" + urllib.parse.urlencode(params)
 
 
+def _xunfei_strip_wav_header(audio_bytes: bytes) -> bytes:
+    """去掉 WAV 的 RIFF 头，只留裸 PCM。
+
+    v2 的 encoding=raw + format=audio/L16 要的是**裸 PCM**，把带 44 字节头的
+    WAV 文件整个 base64 发过去，上游会按 PCM 解析头部噪声，识别必失败。
+    仅当前 4 字节是 RIFF、8-12 字节是 WAVE、36-40 字节是 data 时才跳过 44 字节；
+    否则（后端直接收到裸 PCM，或非常规 WAV）原样返回，不猜、不丢数据。
+    """
+    if (
+        len(audio_bytes) >= XUNFEI_WAV_HEADER_BYTES
+        and audio_bytes[:4] == b"RIFF"
+        and audio_bytes[8:12] == b"WAVE"
+        and audio_bytes[36:40] == b"data"
+    ):
+        return audio_bytes[XUNFEI_WAV_HEADER_BYTES:]
+    return audio_bytes
+
+
+def _xunfei_safe_message(value: Any, secrets: Sequence[str], limit: int = 200) -> str:
+    """把上游 message 压成可给用户看的短句：截断，并把凭证串替换为 ***。
+
+    讯飞报错文案通常只说 key 错 / 参数错 / 额度用尽，但为防它回显
+    authorization 或签名片段，这里对 app_id / api_key / api_secret 做整串替换；
+    不打印、不记日志，只随 AIServiceError 的 reason 返回给路由层。
+    """
+    text = str(value or "").strip()
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "***")
+    return text[:limit]
+
+
 def is_xunfei_configured() -> bool:
     """三项凭证齐全且非空、websocket-client 可导入才走讯飞；否则走 Web Speech。
 
@@ -788,24 +823,29 @@ def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
         raise AIServiceError("讯飞 ASR 依赖缺失") from exc
 
     url = _xunfei_ws_url(api_key, api_secret)
+    secrets = (app_id, api_key, api_secret)
+    # v2 只认裸 PCM：先剥 WAV 头再切帧；裸 PCM 原样使用
+    payload = _xunfei_strip_wav_header(bytes(wav_bytes))
+    if not payload:
+        raise AIServiceError("音频内容为空")
     ws = None
     try:
         ws = websocket.create_connection(url, timeout=XUNFEI_WS_TIMEOUT)
-        payload = bytes(wav_bytes)
         first = payload[:XUNFEI_FRAME_BYTES]
         ws.send(
             json.dumps(
                 {
                     "common": {"app_id": app_id},
                     "business": {
-                        "engine_type": XUNFEI_ENGINE_TYPE,
-                        "aue": "raw",
-                        "audio_format": "wav",
-                        "sample_rate": 16000,
+                        "language": "zh_cn",
+                        "domain": "iat",
+                        "accent": "mandarin",
+                        "vad_eos": 3000,
                     },
                     "data": {
                         "status": 0,
-                        "format": "wav",
+                        "format": XUNFEI_AUDIO_FORMAT,
+                        "encoding": XUNFEI_AUDIO_ENCODING,
                         "audio": base64.b64encode(first).decode("ascii"),
                     },
                 },
@@ -822,7 +862,8 @@ def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
                     {
                         "data": {
                             "status": 1,
-                            "format": "wav",
+                            "format": XUNFEI_AUDIO_FORMAT,
+                            "encoding": XUNFEI_AUDIO_ENCODING,
                             "audio": base64.b64encode(chunk).decode("ascii"),
                         }
                     },
@@ -830,9 +871,8 @@ def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
                 )
             )
         time.sleep(XUNFEI_FRAME_INTERVAL)
-        ws.send(
-            json.dumps({"data": {"status": 2, "format": "wav", "audio": ""}})
-        )
+        # 末帧只要 status=2，不能带 format / encoding / audio
+        ws.send(json.dumps({"data": {"status": 2}}))
 
         pieces: list[str] = []
         while True:
@@ -842,9 +882,17 @@ def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
             message = json.loads(raw)
             if not isinstance(message, dict):
                 raise AIServiceUpstreamError("语音识别服务返回异常")
-            if message.get("code", 0) not in (0, "0"):
-                # 不把上游 err_msg / URL / 签名透给前端，避免泄露密钥与诊断信息
-                raise AIServiceUpstreamError("语音识别服务暂时不可用")
+            code = message.get("code", 0)
+            if code not in (0, "0", None):
+                # 把 code 和脱敏后的 message 带进 reason，便于排查是 key 错、额度用尽
+                # 还是参数错；凭证串已替换为 ***，不泄露密钥，也不记日志。
+                safe_message = _xunfei_safe_message(
+                    message.get("message") or message.get("desc"), secrets
+                )
+                detail = "code=%s" % code
+                if safe_message:
+                    detail += ", message=%s" % safe_message
+                raise AIServiceUpstreamError("语音识别服务报错（%s）" % detail)
             data = message.get("data")
             if not isinstance(data, dict):
                 continue
