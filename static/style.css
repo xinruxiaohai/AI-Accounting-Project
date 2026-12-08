@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.19.5") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.20") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.19.5") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.20") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.19.5") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.20") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
@@ -19267,5 +19267,354 @@ body.has-global-marquee .service-notice {
   #settings-modal #settings-pane-ai .ai-pref-row:nth-of-type(1),
   #settings-modal #settings-pane-ai .ai-pref-row:nth-of-type(6) {
     grid-column: 1 / -1;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.20（F9）图表看板商业级升级 · 专属样式块
+ * --------------------------------------------------------------------------
+ * 本段整块追加在 style.css 最末尾，与上方任何既有规则无重叠改动：
+ *   1) 图表卡「一句话洞察」行（预测 / 超支提示）
+ *   2) 画布高度手机自适应：height: clamp(220px, 32vh, 320px)
+ *   3) 消费人格徽章卡（图表页顶部，镜像 #v017-persona）
+ *   4) 首页原 .v017-persona 徽章的美化（纯样式，不改 dashboard-v017.js）
+ *   5) 桑基 / 雷达画布的窄屏微调
+ * 颜色一律走主题令牌（surface / text-xxx / color-xxx），深色档自动跟随；
+ * 文字与底色对比度 ≥4.5:1（浅色用 *-fg 深色档，深色用 *-fg 亮色档）。
+ * 注意：本注释内不得出现「星号+斜杠」连写，否则会提前闭合注释、
+ *       把紧随的第一条规则（.chart-insight-line）整条吞掉——已踩过一次。
+ * 与 F10 的「我的页结单」样式块用注释标题区分，互不覆盖。
+ * ========================================================================== */
+
+/* ---------- 1) 卡片头下方的洞察说明行 ---------- */
+.chart-insight-line {
+  margin: -2px 0 6px;
+  min-height: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  /* 长文案（已花 / 日均 / 预计）允许换行，不要把卡片头挤变形 */
+  overflow-wrap: anywhere;
+}
+.chart-insight-line:empty {
+  display: none;
+}
+
+/* ---------- 2) 画布高度：桌面封顶 320px，手机跟着视口走 ---------- */
+.chart-canvas {
+  height: clamp(220px, 32vh, 320px);
+}
+.chart-canvas.chart-canvas-sankey {
+  height: clamp(240px, 34vh, 340px);
+}
+/* 模板内联 <style>（index.html v0.15.5 段）用 `#page-charts #xxx-card .chart-canvas`
+   把这三张卡钉死成 320px / 258px。内联 <style> 在 <head> 里排在 style.css 之后，
+   同权重时它永远赢；这里前面加个 `html` 把选择器权重抬高一档（1,2,1 > 1,2,0），
+   让契约模块四的 clamp 对 5 张卡一致生效。 */
+html #page-charts #chart-compare-card .chart-canvas,
+html #page-charts #chart-category-card .chart-canvas,
+html #page-charts #chart-cumulative-card .chart-canvas {
+  height: clamp(220px, 32vh, 320px);
+}
+
+/* ---------- 3) 消费人格徽章卡（图表页顶部） ---------- */
+.chart-persona-card {
+  /* 卡片本身不再吃 .chart-card 的 16/18 内边距：徽章要整块铺满做渐变 */
+  padding: 0;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.chart-persona-card[hidden] {
+  display: none !important;
+}
+.persona-badge {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 15px;
+  /* 默认中性档；具体人格由 [data-persona-kind] 覆盖 */
+  background:
+    linear-gradient(135deg, rgba(100, 116, 139, 0.16), rgba(100, 116, 139, 0.04)),
+    var(--surface);
+  border: 1px solid var(--line);
+}
+.persona-badge-icon {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--v017-persona-thrifty-fg, var(--text-main));
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.persona-badge-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.persona-badge-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+/* 右侧占比大字：把卡片横向撑起来，不再是一条左边挤满、右边发空的窄条 */
+.persona-badge-meter {
+  margin-left: auto;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0;
+  padding-left: 14px;
+  text-align: right;
+}
+.persona-badge-meter[hidden] {
+  display: none;
+}
+.persona-badge-meter-value {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  /* 默认中性；具体人格由下方 [data-persona-kind] 覆盖成同色系（对比度已按 *-fg 校验过） */
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.persona-badge-meter-label {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.persona-badge-kicker {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  /* 不用 --text-dim：浅色档 #94a3b8 对白底只有 2.56:1，不达契约的 4.5:1 基线。
+     --text-muted 浅色 4.76:1 / 深色 7.15:1，两档都过线。 */
+  color: var(--text-muted);
+}
+.persona-badge-label {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-strong);
+  letter-spacing: 0.01em;
+}
+.persona-badge-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.persona-badge-sub[hidden] {
+  display: none;
+}
+
+/* 人格色档：渐变底 + 图标/标题同色系，颜色来自 dashboard-v017.css 已验证过的 --v017-persona-* */
+.chart-persona-card[data-persona-kind="food"] .persona-badge {
+  background:
+    linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(245, 158, 11, 0.04)),
+    var(--surface);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+.chart-persona-card[data-persona-kind="food"] .persona-badge-icon {
+  color: var(--v017-persona-food-fg);
+}
+.chart-persona-card[data-persona-kind="shopping"] .persona-badge {
+  background:
+    linear-gradient(135deg, rgba(236, 72, 153, 0.2), rgba(236, 72, 153, 0.04)),
+    var(--surface);
+  border-color: rgba(236, 72, 153, 0.26);
+}
+.chart-persona-card[data-persona-kind="shopping"] .persona-badge-icon {
+  color: var(--v017-persona-shopping-fg);
+}
+.chart-persona-card[data-persona-kind="commute"] .persona-badge {
+  background:
+    linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(14, 165, 233, 0.04)),
+    var(--surface);
+  border-color: rgba(14, 165, 233, 0.26);
+}
+.chart-persona-card[data-persona-kind="commute"] .persona-badge-icon {
+  color: var(--v017-persona-commute-fg);
+}
+.chart-persona-card[data-persona-kind="fun"] .persona-badge {
+  background:
+    linear-gradient(135deg, rgba(139, 92, 246, 0.2), rgba(139, 92, 246, 0.04)),
+    var(--surface);
+  border-color: rgba(139, 92, 246, 0.26);
+}
+.chart-persona-card[data-persona-kind="fun"] .persona-badge-icon {
+  color: var(--v017-persona-fun-fg);
+}
+.chart-persona-card[data-persona-kind="home"] .persona-badge {
+  background:
+    linear-gradient(135deg, rgba(16, 185, 129, 0.2), rgba(16, 185, 129, 0.04)),
+    var(--surface);
+  border-color: rgba(16, 185, 129, 0.26);
+}
+.chart-persona-card[data-persona-kind="home"] .persona-badge-icon {
+  color: var(--v017-persona-home-fg);
+}
+.chart-persona-card[data-persona-kind="thrifty"] .persona-badge-icon {
+  color: var(--v017-persona-thrifty-fg);
+}
+/* 右侧占比大字跟着人格色走（与图标同色系，卡片整体读起来是一个色块） */
+.chart-persona-card[data-persona-kind="food"] .persona-badge-meter-value {
+  color: var(--v017-persona-food-fg);
+}
+.chart-persona-card[data-persona-kind="shopping"] .persona-badge-meter-value {
+  color: var(--v017-persona-shopping-fg);
+}
+.chart-persona-card[data-persona-kind="commute"] .persona-badge-meter-value {
+  color: var(--v017-persona-commute-fg);
+}
+.chart-persona-card[data-persona-kind="fun"] .persona-badge-meter-value {
+  color: var(--v017-persona-fun-fg);
+}
+.chart-persona-card[data-persona-kind="home"] .persona-badge-meter-value {
+  color: var(--v017-persona-home-fg);
+}
+.chart-persona-card[data-persona-kind="thrifty"] .persona-badge-meter-value {
+  color: var(--v017-persona-thrifty-fg);
+}
+
+/* ---------- 4) 首页原徽章美化（只加视觉，不动 dashboard-v017.js 的类名契约） ---------- */
+/* 用 .v017-persona.v017-persona--X 双类提权，确保覆盖 dashboard-v017.css 里的平涂底色 */
+.v017-persona.v017-persona--food,
+.v017-persona.v017-persona--shopping,
+.v017-persona.v017-persona--commute,
+.v017-persona.v017-persona--fun,
+.v017-persona.v017-persona--home,
+.v017-persona.v017-persona--thrifty {
+  padding: 4px 10px 4px 9px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px currentColor;
+  /* 内阴影 + 轻外阴影：在预算卡里从「贴纸」变成「徽章」，但不抢主数字 */
+  text-shadow: none;
+  letter-spacing: 0.015em;
+}
+.v017-persona.v017-persona--food {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.3), rgba(245, 158, 11, 0.12));
+}
+.v017-persona.v017-persona--shopping {
+  background: linear-gradient(135deg, rgba(236, 72, 153, 0.28), rgba(236, 72, 153, 0.1));
+}
+.v017-persona.v017-persona--commute {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(14, 165, 233, 0.1));
+}
+.v017-persona.v017-persona--fun {
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.28), rgba(139, 92, 246, 0.1));
+}
+.v017-persona.v017-persona--home {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.28), rgba(16, 185, 129, 0.1));
+}
+.v017-persona.v017-persona--thrifty {
+  background: linear-gradient(135deg, rgba(100, 116, 139, 0.22), rgba(100, 116, 139, 0.08));
+}
+
+/* ---------- 5) 窄屏微调（契约模块四） ---------- */
+@media (max-width: 768px) {
+  .chart-insight-line {
+    font-size: 11.5px;
+    margin: -2px 0 4px;
+  }
+  .chart-canvas {
+    /* 小屏再压一点，保证一屏能看到图表主体 + 卡片头 */
+    height: clamp(200px, 30vh, 260px);
+  }
+  .chart-canvas.chart-canvas-sankey {
+    height: clamp(220px, 32vh, 280px);
+  }
+  /* 同步接管模板内联样式钉死的三张卡（理由同上，窄屏档） */
+  html #page-charts #chart-compare-card .chart-canvas,
+  html #page-charts #chart-category-card .chart-canvas,
+  html #page-charts #chart-cumulative-card .chart-canvas {
+    height: clamp(200px, 30vh, 260px);
+  }
+  .persona-badge {
+    gap: 10px;
+    padding: 10px 12px;
+  }
+  .persona-badge-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+  }
+  .persona-badge-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .persona-badge-label {
+    font-size: 15px;
+  }
+  .persona-badge-sub {
+    font-size: 11px;
+  }
+}
+
+/* 极窄屏（≤420）：卡片头改两行——标题独占首行，指标切换 + 全屏按钮落到第二行。
+   原来三者挤一行，标题被压成「本月支出趋势与预…」，等于没标题。 */
+@media (max-width: 420px) {
+  .chart-card-head {
+    gap: 6px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .chart-card-head h3 {
+    font-size: 14px;
+    /* 有指标切换的卡（趋势卡）：标题整行，切换器与全屏按钮换行靠右 */
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chart-card-head:has(> .chart-series-switch) > h3 {
+    flex: 1 1 100%;
+    margin-right: 0;
+  }
+  .chart-card-head:has(> .chart-series-switch) > .chart-series-switch {
+    margin-right: auto;
+  }
+  .chart-series-btn {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+}
+
+/* 减少动效偏好：徽章不做任何过渡（本块本来只用静态渐变，这里显式声明以表语义） */
+@media (prefers-reduced-motion: reduce) {
+  .chart-persona-card .persona-badge {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.20（F10）月度结单 · 专属样式块
+ * --------------------------------------------------------------------------
+ * 本段只负责「入口卡在 .profile-grid 里的占位与尺寸」这一件布局事，
+ * 因为 .profile-grid 的栅格定义在本文件里，跨文件覆盖不如就近声明稳。
+ * 视觉（深色渐变、发光、按钮渐变）和整页弹窗样式全部在
+ * static/monthly-report-v020.css，避免把 700 行沉浸页样式塞进主样式表。
+ *
+ * 为什么横跨两列：入口是「我的」页的一级入口，横跨后天然成为英雄横幅，
+ * 且保证下方 10 张卡仍然是整齐的两列五行（奇数张卡不会留半格空洞）。
+ * ========================================================================== */
+
+#page-profile .profile-grid > .panel.mr-entry-card {
+  grid-column: 1 / -1;
+}
+
+/* 单列断点（≤820px）下栅格只有一列，span 规则自动失效，无需额外处理 */
+@media (max-width: 820px) {
+  #page-profile .profile-grid > .panel.mr-entry-card {
+    grid-column: auto;
   }
 }
