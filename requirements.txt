@@ -19,3 +19,7 @@ gunicorn>=21.2
 # Pillow：截图记账「原图识别 → 识别后服务端压缩落盘」（app.py 的 _compress_ai_image）。
 # 不装时自动降级为原图落盘（功能不坏但无压缩收益）；装了才真正压缩到约 21% 体积。
 Pillow>=10.0
+# --- v0.16.18 新增 ---
+# websocket-client：讯飞实时语音转写 IAT WebSocket v2 握手与分帧收发；
+# 未安装时 is_xunfei_configured() 返回 False，自动降级 Web Speech。
+websocket-client>=1.6

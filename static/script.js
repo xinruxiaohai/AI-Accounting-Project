@@ -16267,6 +16267,7 @@ const MASCOT_LS = {
 
 const MASCOT_SCENE_GAP_MS = 60 * 1000; // 同类场景 60 秒不重复
 const MASCOT_FAB_PAD = 8; // 拖拽边界留白
+const MASCOT_FAB_OPEN_SCALE = 1.05; // 展开态 .fab-ball 的 scale，clamp 必须预留（F8）
 const MASCOT_DRAG_THRESHOLD = 5; // 累计移动超过 5px 才算拖拽
 const MASCOT_LONG_PRESS_MS = 500; // 长按 500ms 开聊天
 const MASCOT_DBLCLICK_MS = 300; // 两次单击间隔小于 300ms 判双击
@@ -17198,8 +17199,25 @@ function mascotTabbarInset() {
 
 function mascotClamp(left, top) {
   const size = mascotFabSize();
-  const width = size.w;
-  const height = size.h;
+  const fab = $("fab");
+  const ball = fab ? fab.querySelector(".fab-ball") : null;
+  // v0.16.18（F8）：展开态 .fab-ball 会 scale(1.05)，旧 clamp 按未缩放 rect 算边界，
+  // 贴右时描边会被裁掉 5px。先把当前 rect 折算回未缩放球径，再按 1.05 预留两侧余量；
+  // 读 computed matrix 而不是只看 is-open，过渡中间态也不会越界。
+  let currentScale = 1;
+  if (ball) {
+    const transform = window.getComputedStyle(ball).transform;
+    const matrix = transform && transform.match(/matrix\(([^)]+)\)/);
+    if (matrix) {
+      const sx = parseFloat(matrix[1].split(",")[0]);
+      if (isFinite(sx) && Math.abs(sx) > 0.01) {
+        currentScale = Math.abs(sx);
+      }
+    }
+  }
+  const scale = currentScale > 1 ? currentScale : 1;
+  const width = size.w / scale * MASCOT_FAB_OPEN_SCALE;
+  const height = size.h / scale * MASCOT_FAB_OPEN_SCALE;
   const insets = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
   const minLeft = MASCOT_FAB_PAD + insets.left;
   const minTop = MASCOT_FAB_PAD + insets.top;
@@ -17575,16 +17593,21 @@ function mascotGestureUp(event) {
   }, MASCOT_DBLCLICK_MS);
 }
 
-/* v0.16.12（F9）：恢复 v0.16.9 的「左 → 上 90° 扇形」。
-   固定表只定义方向/相对比例；真正位移按可见球体尺寸（mascotFabSize）线性缩放，
-   所以大号幽灵的半径会跟着放大，而不是退回三档死像素。 */
+/* v0.16.18（F8）：90° 扇（30° 间隔）下弦长硬约束把四入口推到离球边 45~53px；
+   放宽为「正左 → 左上 → 近上 → 右上」104° 扇（约 34.67° 间隔），
+   同时缩小按钮（36px 热区起），实测默认档间隙收敛到 18~26px。
+   端点角度固定 180° 与 76°：record 中心与球心齐平，其余三枚严格在球心上方，
+   不出现「按钮掉到球下方」；贴右默认位 shot 也不会被右边界夹住。
+   固定表只定义方向/相对比例；真正位移按可见球体尺寸（mascotFabSize）线性缩放。 */
 const MASCOT_FAN_OFFSETS = {
-  wide: { record: [-118, 0], help: [-102, -59], ai: [-59, -102], shot: [0, -118] },
-  mid: { record: [-104, 0], help: [-90, -52], ai: [-52, -90], shot: [0, -104] },
-  narrow: { record: [-92, 0], help: [-80, -46], ai: [-46, -80], shot: [0, -92] },
+  wide: { record: [-118, 0], help: [-97, -67], ai: [-42, -110], shot: [29, -114] },
+  mid: { record: [-104, 0], help: [-86, -59], ai: [-37, -97], shot: [25, -101] },
+  narrow: { record: [-92, 0], help: [-76, -52], ai: [-32, -86], shot: [22, -89] },
 };
 const MASCOT_FAN_NAMES = ["record", "help", "ai", "shot"];
 const MASCOT_FAN_MIN_GAP = 4;
+// 104° / 3 间隔的一半 = 17.333°，弦长约束用它取代旧的 15°。
+const MASCOT_FAN_HALF_STEP_SIN = Math.sin(13 * Math.PI / 135);
 
 function mascotFanBreakpoint(vw) {
   if (vw <= 575.98) return "narrow";
@@ -17593,9 +17616,10 @@ function mascotFanBreakpoint(vw) {
 }
 
 function mascotFanButtonSize(ballSide) {
-  // v0.16.13（F16-P2）：按球径 0.78 倍取按钮（默认手机 52px 球 → 41px，老版 46px）；
-  // 下限 36 保证小幽灵也点得到，上限 64 防止大屏按钮比幽灵还大。
-  return Math.max(36, Math.min(64, Math.round(ballSide * 0.78)));
+  // v0.16.18（F8）：0.78 倍串上 30° 弦长约束会把手机按钮推到 43px、间隙 45px；
+  // 改为 0.45 倍并配合 104° 扇面，手机取 36px 热区下限、桌面默认约 45px。
+  // 下限 36 保证可点，上限 64 防止大屏按钮比幽灵还大。
+  return Math.max(36, Math.min(64, Math.round(ballSide * 0.45)));
 }
 
 function mascotFanClamp(value, min, max) {
@@ -17620,13 +17644,12 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
   const downRoom = vh - (ball.top + ball.height) - pad;
-  // v0.16.13（F16-P1）：半径不再按球径等比放大（那样桌面 80px 球的空隙到 105px，
-  // 目视像四颗被甩出去的按钮）。改成「刚好不重叠 + 一圈舒服的空隙」：
-  //   1) 相邻 30° 弦长必须容得下按钮（button + 6）；
-  //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（老版约 26px，这里手机 34px / 桌面 40px）。
+  // v0.16.18（F8）：半径 = 「紧凑空隙」与「104° 扇相邻弦长」两条约束取大：
+  //   1) 相邻 34.67° 弦长必须容得下按钮（button + 6）；
+  //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（大屏不会比旧版更远）。
   const initialReach = Math.max(
     ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
-    (button + 6) / (2 * Math.sin(Math.PI / 12))
+    (button + 6) / (2 * MASCOT_FAN_HALF_STEP_SIN)
   );
   const wantedReach = initialReach;
   const flipX = leftRoom < wantedReach && rightRoom > leftRoom;
@@ -17639,14 +17662,14 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   for (let pass = 0; pass < 3; pass += 1) {
     const compact = Math.max(
       ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
-      (button + 6) / (2 * Math.sin(Math.PI / 12))
+      (button + 6) / (2 * MASCOT_FAN_HALF_STEP_SIN)
     );
     const wantScale = compact / baseR;
     const maxScaleX = Math.max(0.1, (xRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
     const maxScaleY = Math.max(0.1, (yRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
     const minScale = (ballSide / 2 + button / 2 + MASCOT_FAN_MIN_GAP) / baseR;
     scale = Math.max(minScale, Math.min(wantScale, maxScaleX, maxScaleY));
-    const chord = 2 * baseR * scale * Math.sin(Math.PI / 12);
+    const chord = 2 * baseR * scale * MASCOT_FAN_HALF_STEP_SIN;
     button = Math.max(32, Math.min(mascotFanButtonSize(ballSide), Math.round(chord - 6)));
   }
 
