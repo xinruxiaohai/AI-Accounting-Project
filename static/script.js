@@ -9260,83 +9260,8 @@ function bindIconSettings() {
 function bindEvents() {
   bindV010Events();
 
-  // v0.17 暂停线上服务公告：收起态常驻、展开态有界，读写 sessionStorage 都要兜底。
-  // 逻辑全部收在 bindEvents 内的 IIFE，不往 window 上挂任何新名字。
-  (function setupServiceNotice() {
-    const notice = $("service-notice");
-    if (!notice) return;
-    const openBtn = notice.querySelector("[data-service-notice-open]");
-    const closeBtn = notice.querySelector("[data-service-notice-close]");
-    const storageKey = "zhz_service_notice_dismissed";
-    let dismissed = false;
-    try {
-      dismissed = sessionStorage.getItem(storageKey) === "1";
-    } catch (error) {
-      dismissed = false;
-    }
-
-    // 把公告实际高度写进根变量，页面正文用 padding-top 让位，避免盖住信息。
-    function syncNoticeHeight() {
-      try {
-        const h = Math.ceil(notice.getBoundingClientRect().height);
-        document.documentElement.style.setProperty("--zhz-service-notice-h", h + "px");
-      } catch (error) {
-        // 样式写入或布局读取被禁时保留 CSS 兜底值，不影响公告本身交互
-      }
-    }
-
-    function expandServiceNotice() {
-      notice.classList.add("is-expanded");
-      notice.setAttribute("aria-expanded", "true");
-      if (openBtn) openBtn.classList.add("is-hidden");
-      syncNoticeHeight();
-      window.setTimeout(syncNoticeHeight, 320);
-    }
-
-    function collapseServiceNotice(persistDismiss) {
-      notice.classList.remove("is-expanded");
-      notice.setAttribute("aria-expanded", "false");
-      if (openBtn) openBtn.classList.remove("is-hidden");
-      if (persistDismiss) {
-        try {
-          sessionStorage.setItem(storageKey, "1");
-        } catch (error) {
-          // 隐私模式禁写也照常收起，只是本次会话刷新后可能再次自动展开
-        }
-      }
-      syncNoticeHeight();
-      window.setTimeout(syncNoticeHeight, 320);
-    }
-
-    if (openBtn) {
-      openBtn.addEventListener("click", function () {
-        expandServiceNotice();
-        // 展开后 openBtn 会隐藏，把焦点交给仍可见的收起按钮，避免键盘焦点掉回 body
-        if (closeBtn) closeBtn.focus();
-      });
-    }
-    if (closeBtn) {
-      closeBtn.addEventListener("click", function () {
-        collapseServiceNotice(true);
-        // 收起后详情入口恢复可见，焦点还给入口，保留可再次打开的键盘路径
-        if (openBtn) openBtn.focus();
-      });
-    }
-    if (typeof ResizeObserver === "function") {
-      try {
-        new ResizeObserver(syncNoticeHeight).observe(notice);
-      } catch (error) {
-        // 观察失败仍有 resize/load 与 320ms 兜底同步
-      }
-    }
-    window.addEventListener("resize", syncNoticeHeight);
-    window.addEventListener("load", syncNoticeHeight);
-    if (dismissed) {
-      collapseServiceNotice(false);
-    } else {
-      expandServiceNotice();
-    }
-  })();
+  // v0.17 暂停线上服务公告已改为纯 CSS 单行滚动条，无需 JS 展开/收起或高度同步。
+  // 页面让位由 :root 的 --zhz-service-notice-h: 32px 固定值负责。
 
   // 顶部按钮
   $("add-record-btn").addEventListener("click", function () {
