@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.19.4") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.19.5") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.19.4") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.19.5") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.19.4") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.19.5") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
@@ -19066,6 +19066,22 @@ body.has-global-marquee .service-notice {
 /* AI 弹窗原有间距：状态条出现时不要把输入框挤得太紧 */
 #ai-voice-status {
   margin-bottom: 8px;
+}
+
+/* v0.16.19.5：AI 弹窗里的语音状态条常驻占位。
+   原来 hidden→flex 会把下方「按住说话」按钮整体下推约 20.5px，
+   静止指针因此被判 pointerleave，按钮上半部 62% 面积按不住。
+   这里让 hidden 时仍占高度（visibility:hidden），按钮位置全程不变。 */
+#ai-voice-status {
+  min-height: 34px;
+  box-sizing: border-box;
+}
+#ai-voice-status[hidden] {
+  /* v0.16.19.5：Bootstrap 有 `[hidden]{display:none!important}`，
+     普通声明压不住，必须 !important 才能让状态条在 hidden 时仍占住高度，
+     否则显示瞬间仍会把下方「按住说话」按钮下推约 21px。 */
+  display: flex !important;
+  visibility: hidden;
 }
 
 @keyframes voicePulse {
