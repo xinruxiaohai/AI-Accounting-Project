@@ -44,6 +44,9 @@ check_password_hash = security.verify_password
 import ai_service
 import cache_ext
 import database
+# v0.16.20 财务洞察聚合 API（B4 新建模块）：本文件对它的改动只有「这一行 import」
+# 和下面一次蓝图注册，既有路由 / 鉴权 / 缓存逻辑一行未动。
+import insight_api
 import invest_eastmoney
 import invest_mock
 import sqlalchemy_db
@@ -81,6 +84,11 @@ load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"), ov
 database.init_db()
 # 同步协议 v1：旁路同步表（sync_meta / sync_state），幂等，不改任何业务表
 database.init_sync_db()
+
+# v0.16.20：注册 B4 的财务洞察蓝图（/api/insights/*）。
+# 蓝图内 5 个端点自带 JWT 守卫（复用本文件 before_request 解析出的 g.current_user）
+# 与 cache_ext 的 memoize(600) 缓存，既有路由、鉴权、缓存入口全部不改。
+app.register_blueprint(insight_api.insight_bp)
 
 # ---------------- 全站访问密码（v0.11.1） ----------------
 
@@ -6566,7 +6574,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.19.5"
+APP_VERSION_FALLBACK = "v0.16.20"
 
 
 def detect_version():

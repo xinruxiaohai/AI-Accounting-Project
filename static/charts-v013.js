@@ -38,6 +38,8 @@
     trend: "chart-trend-card",
     compare: "chart-compare-card",
     category: "chart-category-card",
+    // v0.16.20（F9）：桑基卡没有独立子菜单项（不越界改导航），但保留映射以便高亮 / 定位复用
+    sankey: "chart-sankey-card",
     cumulative: "chart-cumulative-card",
     summary: "chart-summary-card",
   };
@@ -148,8 +150,14 @@
     cumulativeChart: null,
     // v0.15.4：分类占比环形图实例
     categoryChart: null,
+    // v0.16.20（F9）：资金流向桑基图 / 降级雷达图，共用同一个画布与实例
+    sankeyChart: null,
     records: null,
     loading: false,
+    // v0.16.20（F9）：正在补拉哪个月份的洞察数据（防重复请求 / 防翻页竞态）
+    insightFetchingKey: null,
+    // v0.16.20（F9）：当前渲染用的断点档位（窄屏 / 宽屏），用于识别「跨档需要重算 option」
+    narrow: null,
   };
 
   function $(id) {
@@ -465,7 +473,7 @@
     renderMetricDelta("chart-total-net", totals.net, prev.net, color);
   }
 
-  function trendOption(buckets, seriesKey) {
+  function trendOption(buckets, seriesKey, forecast) {
     // 优先走 __chartColors()（含 dark 布尔），退回 chartPalette() 以兼容旧加载顺序
     var palette =
       typeof window.__chartColors === "function"
@@ -490,6 +498,14 @@
     var textColor = palette.text || "#475569";
     var strongColor = palette.strong || "#1e293b";
     var gridLine = palette.line || "#e6ebf2";
+    var narrow = isNarrowScreen();
+
+    // v0.16.20（F9）：只有「支出 + 月 + 当前自然月」三条件齐了才画预测，
+    // 收入 / 结余 / 历史月份给「预测」没有业务意义，反而误导。
+    var showForecast = !!(forecast && forecast.enabled && seriesKey === "expense");
+    // 警戒线：有预测时用「日均」，否则沿用原「均值」（每桶平均）
+    var guideValue = showForecast ? forecast.dailyAvg : avg;
+    var guideName = showForecast ? "日均" : "均值";
 
     // 折线：渐变填充 + 圆点；颜色跟随当前选中系列的语义色
     var seriesColorValue = seriesColor(seriesKey);
@@ -502,9 +518,172 @@
     var minColor = palette.income || "#047857";
     var avgColor = palette.transfer || "#64748b";
 
+    // 预测虚线数据：今天之前全 null，今天 = 已发生累计，月底 = 预测总额。
+    // 用「累计」而非「日均」是为了和上面按日金额的折线共用一张图时量级不打架 → 单独挂右轴。
+    // 这样虚线真的是「从今天这一步延伸出去、落到月底预测值」的一条趋势，而不是凭空一段斜坡。
+    var forecastData = null;
+    if (showForecast) {
+      forecastData = buckets.map(function () {
+        return null;
+      });
+      if (forecast.todayIndex >= 0 && forecast.todayIndex < forecastData.length) {
+        forecastData[forecast.todayIndex] = forecast.seen;
+      }
+      forecastData[forecastData.length - 1] = forecast.projectedTotal;
+    }
+
+    var yAxisList = [
+      {
+        type: "value",
+        // 主轴（每日金额）：有预测时右轴已经被累计占走，主轴的虚线网格就不必再画
+        splitLine: { show: !showForecast, lineStyle: { color: gridLine, type: "dashed" } },
+        axisLabel: {
+          color: textColor,
+          fontSize: 11,
+          formatter: function (value) {
+            return Math.abs(value) >= 10000 ? value / 10000 + "w" : String(value);
+          },
+        },
+      },
+    ];
+    if (showForecast) {
+      yAxisList.push({
+        type: "value",
+        position: "right",
+        // 窄屏不显示右轴标题与刻度：390px 下它们会和折线末端的「预计 ¥X」标签叠在一起，
+        // 而那个金额本来就写在卡片洞察行和 tooltip 里，不缺这一处
+        name: narrow ? "" : "累计",
+        nameTextStyle: { color: textColor, fontSize: 10, padding: [0, 0, 0, -4] },
+        splitLine: { show: false },
+        splitNumber: 3,
+        axisLabel: {
+          show: !narrow,
+          color: textColor,
+          fontSize: 10,
+          formatter: function (value) {
+            return Math.abs(value) >= 10000 ? (value / 10000).toFixed(1) + "w" : String(Math.round(value));
+          },
+        },
+      });
+    }
+
+    var seriesList = [
+      {
+        name: meta.label,
+        type: "line",
+        smooth: 0.32,
+        showSymbol: false,
+        symbolSize: 7,
+        yAxisIndex: 0,
+        data: values,
+        lineStyle: { width: 2.4, color: seriesColorValue },
+        itemStyle: {
+          color: seriesColorValue,
+          borderColor: palette.surface || "#fff",
+          borderWidth: 2,
+        },
+        emphasis: { focus: "series", scale: 1.4 },
+        areaStyle: {
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: areaTop },
+              { offset: 1, color: areaBottom },
+            ],
+          },
+        },
+        markLine: {
+          silent: true,
+          symbol: "none",
+          lineStyle: { type: "dashed", width: 1.2 },
+          label: {
+            color: textColor,
+            fontSize: 10,
+            // 「日均 ¥X」：警戒线语义——超过这条线说明今天花得比本月日均狠，
+            // 同时叠加在图上直接给出「月底会花到多少」的对照
+            formatter: function (params) {
+              return params.name + " " + moneySafe(params.value);
+            },
+          },
+          data: [
+            {
+              type: "max",
+              name: "最高",
+              lineStyle: { color: maxColor },
+              label: { color: maxColor, position: "insideEndTop" },
+            },
+            {
+              type: "min",
+              name: "最低",
+              lineStyle: { color: minColor },
+              // v0.13.1：最低线通常就贴在 y=0 上，insideEndBottom 会把标签画到绘图区外，
+              // 和 x 轴最后几个日期刻度叠在一起。改成画在线之上（未改线的位置与颜色）。
+              label: { color: minColor, position: "insideEndTop" },
+            },
+            {
+              yAxis: Number(guideValue.toFixed(2)),
+              name: guideName,
+              lineStyle: { color: avgColor, width: 1.4 },
+              label: { color: avgColor, position: "insideStartTop" },
+            },
+          ],
+        },
+      },
+    ];
+
+    if (showForecast) {
+      seriesList.push({
+        name: "月底预测",
+        type: "line",
+        yAxisIndex: 1,
+        smooth: false,
+        symbol: "circle",
+        symbolSize: 6,
+        // 必须 connectNulls: true —— 这条线的数据是「今天之前全 null + 今天 + 月底」两个点，
+        // 关掉连线的话 ECharts 只会画出两个孤立圆点，用户看不到任何「延伸」的趋势
+        //（实测踩过：窄屏只剩右侧一个小圆点）。开连线后正好是从今天连到月底的一条虚线。
+        connectNulls: true,
+        data: forecastData,
+        lineStyle: { type: "dashed", width: 2, color: avgColor },
+        itemStyle: { color: avgColor, borderColor: palette.surface || "#fff", borderWidth: 1.5 },
+        // 图内不再标任何文字：末端金额会压住右轴「2000」刻度（1920 实测重叠），
+        // 起点的「预测」又会和日均虚线糊在一起。识别改由顶部图例承担（见 legend），
+        // 金额由卡片洞察行承担 —— 图上只留一条干净的虚线。
+        label: { show: false },
+        emphasis: { focus: "series" },
+        z: 4,
+      });
+    }
+
     return {
       animationDuration: 520,
-      grid: { left: 12, right: 22, top: 26, bottom: 8, containLabel: true },
+      // 预测虚线的图例：只在有预测时出现，悬停/点击可直接开关系列，比图内贴标签干净
+      legend: showForecast
+        ? {
+            data: ["月底预测"],
+            top: 0,
+            // 靠右一点点，别压住左侧 y 轴刻度列
+            left: 6,
+            itemWidth: 18,
+            itemHeight: 8,
+            itemGap: 8,
+            icon: "line",
+            textStyle: { color: textColor, fontSize: narrow ? 10 : 11 },
+          }
+        : { show: false },
+      // 契约模块四：窄屏 grid 收到 8，宽屏保留右侧余量给 markLine
+      grid: {
+        left: narrow ? 6 : 12,
+        right: showForecast ? (narrow ? 34 : 56) : narrow ? 12 : 22,
+        // 有预测图例时给顶部多留 10px，图例与最高 y 轴刻度不打架
+        top: showForecast ? 34 : 24,
+        bottom: 8,
+        containLabel: true,
+      },
       tooltip: {
         trigger: "axis",
         backgroundColor: palette.surface || "#ffffff",
@@ -512,19 +691,32 @@
         borderWidth: 1,
         textStyle: { color: strongColor, fontSize: 12 },
         axisPointer: { type: "line", lineStyle: { color: gridLine, type: "dashed" } },
+        // 预测 series 在 tooltip 里单独叫「月底预测」，不能混进「支出」那一行
         formatter: function (params) {
           if (!params || !params.length) {
             return "";
           }
-          var point = params[0];
-          return (
-            "<div style='font-weight:600;margin-bottom:4px'>" +
-            point.axisValue +
-            "</div>" +
-            meta.label +
-            "：" +
-            moneySafe(point.value)
-          );
+          var head =
+            "<div style='font-weight:600;margin-bottom:4px'>" + params[0].axisValue + "</div>";
+          var lines = [];
+          var forecastLine = "";
+          params.forEach(function (point) {
+            if (point.seriesName === "月底预测") {
+              return;
+            }
+            lines.push(point.marker + meta.label + "：" + moneySafe(point.value));
+          });
+          if (showForecast && forecast) {
+            forecastLine =
+              "<div style='margin-top:2px;color:" +
+              avgColor +
+              "'>日均 " +
+              moneySafe(forecast.dailyAvg) +
+              " · 月底预计 " +
+              moneySafe(forecast.projectedTotal) +
+              "</div>";
+          }
+          return head + lines.join("") + forecastLine;
         },
       },
       xAxis: {
@@ -535,86 +727,14 @@
         axisTick: { show: false },
         axisLabel: {
           color: textColor,
-          fontSize: 11,
+          // 契约模块四：轴字号 ≤ 11
+          fontSize: narrow ? 10 : 11,
           hideOverlap: true,
           interval: "auto",
         },
       },
-      yAxis: {
-        type: "value",
-        splitLine: { lineStyle: { color: gridLine, type: "dashed" } },
-        axisLabel: {
-          color: textColor,
-          fontSize: 11,
-          formatter: function (value) {
-            return Math.abs(value) >= 10000 ? value / 10000 + "w" : String(value);
-          },
-        },
-      },
-      series: [
-        {
-          name: meta.label,
-          type: "line",
-          smooth: 0.32,
-          showSymbol: false,
-          symbolSize: 7,
-          data: values,
-          lineStyle: { width: 2.4, color: seriesColorValue },
-          itemStyle: {
-            color: seriesColorValue,
-            borderColor: palette.surface || "#fff",
-            borderWidth: 2,
-          },
-          emphasis: { focus: "series", scale: 1.4 },
-          areaStyle: {
-            color: {
-              type: "linear",
-              x: 0,
-              y: 0,
-              x2: 0,
-              y2: 1,
-              colorStops: [
-                { offset: 0, color: areaTop },
-                { offset: 1, color: areaBottom },
-              ],
-            },
-          },
-          markLine: {
-            silent: true,
-            symbol: "none",
-            lineStyle: { type: "dashed", width: 1.2 },
-            label: {
-              color: textColor,
-              fontSize: 10,
-              formatter: function (params) {
-                return params.name + "  " + moneySafe(params.value);
-              },
-            },
-            data: [
-              {
-                type: "max",
-                name: "最高",
-                lineStyle: { color: maxColor },
-                label: { color: maxColor, position: "insideEndTop" },
-              },
-              {
-                type: "min",
-                name: "最低",
-                lineStyle: { color: minColor },
-                // v0.13.1：最低线通常就贴在 y=0 上，insideEndBottom 会把标签画到绘图区外，
-                // 和 x 轴最后几个日期刻度叠在一起。改成画在线之上（未改线的位置与颜色）。
-                label: { color: minColor, position: "insideEndTop" },
-              },
-              {
-                yAxis: Number(avg.toFixed(2)),
-                name: "均值",
-                lineStyle: { color: avgColor },
-                label: { color: avgColor, position: "insideStartTop" },
-              },
-            ],
-          },
-        },
-      ],
+      yAxis: yAxisList,
+      series: seriesList,
       graphic: nonZero.length
         ? []
         : [
@@ -628,8 +748,43 @@
     };
   }
 
-  function renderTrend(buckets) {
+  function renderTrend(buckets, range) {
     var element = $("chart-trend-main");
+    var title = $("chart-trend-title");
+    var note = $("chart-trend-note");
+    var forecast = monthForecast();
+    if (title) {
+      title.textContent =
+        pageState.period === "month" && forecast ? "本月支出趋势与预测" : "极值趋势";
+    }
+    if (note) {
+      if (forecast && forecast.enabled) {
+        // 洞察一句话：已花 / 日均 / 月底预测 / 剩余天数，正文不依赖 hover 就能读懂
+        // basis=recent7 说明后端用的是「近 7 个有账日均」且它比已发生日均更低（更稳的口径），
+        // 不标出来用户会把「日均」读成「已花 ÷ 已过天数」，对不上账
+        var basisNote = forecast.basis === "recent7" ? "（近 7 个有账日均）" : "";
+        note.textContent =
+          "已花 " +
+          moneySafe(forecast.seen) +
+          " · 日均" +
+          basisNote +
+          " " +
+          moneySafe(forecast.dailyAvg) +
+          " · 按当前节奏月底约 " +
+          moneySafe(forecast.projectedTotal) +
+          "（还剩 " +
+          forecast.remaining +
+          " 天）";
+        note.classList.add("is-visible");
+      } else if (forecast) {
+        note.textContent =
+          "本月已花 " + moneySafe(forecast.seen) + " · 日均 " + moneySafe(forecast.dailyAvg);
+        note.classList.add("is-visible");
+      } else {
+        note.textContent = (range && range.label) || "";
+        note.classList.toggle("is-visible", !!(range && range.label));
+      }
+    }
     if (!element || typeof window.echarts === "undefined") {
       return;
     }
@@ -637,7 +792,7 @@
       pageState.chart = window.echarts.init(element, null, { renderer: "canvas" });
     }
     pageState.chart.resize();
-    pageState.chart.setOption(trendOption(buckets, pageState.series), true);
+    pageState.chart.setOption(trendOption(buckets, pageState.series, forecast), true);
   }
 
   /* ===================== v0.15.5：收支对比 / 累计结余 ===================== */
@@ -653,16 +808,268 @@
     return {};
   }
 
-  /** 柱宽自适应：>20 桶（月）收窄到 12，10-20 桶（年）用 22，≤10 桶（季 / 周）放大到 34 */
-  function compareBarWidth(bucketCount) {
-    if (bucketCount > 20) {
-      return 12;
-    }
-    if (bucketCount >= 10) {
-      return 22;
-    }
-    return 34;
+  /* =====================================================================
+   * v0.16.20（F9）商业级财务洞察层
+   * ---------------------------------------------------------------------
+   * 数据来源顺序（契约模块二 · 第 5 条）：
+   *   1) 优先 B4 新聚合 API：/api/insights/month-trend · month-compare · sankey · category-rank
+   *   2) 任一接口 404 / 超时 / 5xx / 结构异常 → 静默回退「本地聚合」。
+   *      本地聚合读的是 pageState.records（/api/records 已加载进内存），
+   *      与 /api/statistics 同源同口径（同一张 records 表、同样按 uid 过滤、同样排除软删），
+   *      但不必再发一次网络请求，所以兜底走本地而不是 /api/statistics。
+   *   ⚠️ 待联调：B4 上线后核对本地口径与后端是否逐位一致；不一致以后端为准
+   *      （趋势卡的日均 / 月底预测已按「后端有值就用后端值」写好）。
+   * ===================================================================== */
+
+  var INSIGHT_URLS = {
+    monthTrend: "/api/insights/month-trend",
+    monthCompare: "/api/insights/month-compare",
+    sankey: "/api/insights/sankey",
+    categoryRank: "/api/insights/category-rank",
+  };
+
+  var insights = {
+    pending: null,
+    pendingKey: null,
+    // 缓存归属的月份键：翻页 / 换周期后键变了就重新拉，避免「图翻到 11 月、数据还是 12 月」
+    key: null,
+    monthTrend: null,
+    monthCompare: null,
+    sankey: null,
+    categoryRank: null,
+  };
+
+  /** 洞察接口统一口径：全部按「图表当前锚点月」请求（B4 四个端点都支持 ?month=YYYY-MM） */
+  function insightMonthKey() {
+    return anchorMonthInfo().key;
   }
+
+  /** 窄屏判定：ECharts 的 grid / 字号 / 图例策略跟着它走（契约模块四） */
+  function isNarrowScreen() {
+    return window.innerWidth <= 768;
+  }
+
+  /** 读 CSS 变量（主题令牌唯一真相源），读不到用兜底值 */
+  function cssVarSafe(name, fallback) {
+    var value = "";
+    try {
+      value = window.getComputedStyle(document.documentElement).getPropertyValue(name);
+    } catch (error) {
+      value = "";
+    }
+    value = String(value || "").trim();
+    return value || fallback;
+  }
+
+  function round2(value) {
+    return Number(Number(value || 0).toFixed(2));
+  }
+
+  /** 单个洞察接口：任何失败都返回 null（不 throw，绝不让一张卡拖崩整页） */
+  /**
+   * 单个洞察接口：任何失败都返回 null（不 throw，绝不让一张卡拖崩整页）。
+   * B4 的失败语义（已联调确认）：**HTTP 200 + {ok:false, error, code}**，
+   * 不是 500、不是 404 —— 所以判断必须看响应体里的 ok，不能只看 HTTP 状态；
+   * 非法参数（如 month=2026-13）也是这条路径，回 null 走本地兜底即可。
+   */
+  function insightGet(url) {
+    var request = typeof window.api === "function" ? window.api : null;
+    if (!request) {
+      return Promise.resolve(null);
+    }
+    return request(url)
+      .then(function (data) {
+        if (!data || data.ok === false || data.error) {
+          return null;
+        }
+        // insufficient 是「数据太少，请前端降级」的正常语义，原样带回去
+        return data;
+      })
+      .catch(function () {
+        // 404（旧后端）/ 超时 / 5xx：静默降级
+        return null;
+      });
+  }
+
+  /**
+   * 一次拉齐 4 个洞察接口并按锚点月缓存。
+   * 每个请求都带 ?month=YYYY-MM —— 少带这个参数会让「翻到 11 月」的页面拿到 12 月的数据
+   * （首轮联调就踩到了：卡片标题是 11 月、桑基里却是 12 月的账户）。
+   */
+  function loadInsights(force) {
+    var key = insightMonthKey();
+    if (!force && insights.key === key) {
+      return Promise.resolve(insights);
+    }
+    if (insights.pending && insights.pendingKey === key) {
+      return insights.pending;
+    }
+    insights.pendingKey = key;
+    insights.pending = Promise.all([
+      insightGet(INSIGHT_URLS.monthTrend + "?month=" + key),
+      insightGet(INSIGHT_URLS.monthCompare + "?month=" + key),
+      insightGet(INSIGHT_URLS.sankey + "?month=" + key),
+      insightGet(INSIGHT_URLS.categoryRank + "?month=" + key),
+    ])
+      .then(function (results) {
+        insights.monthTrend = results[0];
+        insights.monthCompare = results[1];
+        insights.sankey = results[2];
+        insights.categoryRank = results[3];
+        insights.key = key;
+        insights.pending = null;
+        return insights;
+      })
+      .catch(function () {
+        insights.key = key;
+        insights.pending = null;
+        return insights;
+      });
+    return insights.pending;
+  }
+
+  /**
+   * 渲染前确保「当前锚点月」的洞察数据已就位：
+   * 已经对上了就同步返回（正常重绘零开销）；没对上就异步补一次，回来再整体重绘一次。
+   * 不在同步渲染路径里 await，避免翻页时整页卡住。
+   */
+  function ensureInsights() {
+    var key = insightMonthKey();
+    if (insights.key === key || pageState.insightFetchingKey === key) {
+      return;
+    }
+    pageState.insightFetchingKey = key;
+    loadInsights(false).then(function () {
+      pageState.insightFetchingKey = null;
+      if (insightMonthKey() === key) {
+        renderAll();
+      }
+    });
+  }
+
+  /** 当前锚点所在月：{year, month(0-11), key("YYYY-MM"), days, elapsed, prefix} */
+  function anchorMonthInfo() {
+    var anchor = pageState.anchor || new Date();
+    var year = anchor.getFullYear();
+    var month = anchor.getMonth();
+    var now = new Date();
+    var isCurrent = year === now.getFullYear() && month === now.getMonth();
+    return {
+      year: year,
+      month: month,
+      key: year + "-" + pad2(month + 1),
+      prefix: year + "-" + pad2(month + 1) + "-",
+      label: year + " 年 " + (month + 1) + " 月",
+      days: new Date(year, month + 1, 0).getDate(),
+      elapsed: isCurrent ? now.getDate() : new Date(year, month + 1, 0).getDate(),
+      isCurrent: isCurrent,
+    };
+  }
+
+  /**
+   * 本月每日支出（本地兜底口径）。返回逐日序列 + 已发生合计 + 日均 + 月底预测。
+   * 预测公式：已发生日均 × 本月天数 —— 与 B4 /api/insights/month-trend 的 projectedTotal 同式，
+   * 保证「后端接上 / 没接上」两种状态下列训练出来的虚线终点不会打架。
+   */
+  function monthTrendLocal(info) {
+    var meta = info || anchorMonthInfo();
+    var perDay = [];
+    var i;
+    for (i = 1; i <= meta.days; i += 1) {
+      perDay.push({ day: i, amount: 0 });
+    }
+    (pageState.records || []).forEach(function (record) {
+      if (!record || record.type !== "expense") {
+        return;
+      }
+      var text = recordDateText(record);
+      if (!text || text.slice(0, 7) !== meta.key.slice(0, 7)) {
+        return;
+      }
+      var day = Number(text.slice(8, 10));
+      var slot = perDay[day - 1];
+      if (slot) {
+        slot.amount += Math.abs(Number(record.amount || 0));
+      }
+    });
+    var elapsed = Math.max(1, Math.min(meta.elapsed, meta.days));
+    var seen = 0;
+    for (i = 0; i < elapsed; i += 1) {
+      seen += perDay[i].amount;
+    }
+    perDay.forEach(function (item) {
+      item.amount = round2(item.amount);
+    });
+    var elapsedAvg = seen / elapsed;
+    // 与 B4 /api/insights/month-trend 的口径对拍（2026-12-08 联调确认）：
+    // 当月 dailyAvg 取 min(已发生日均, 近 7 个「有账日」日均)，近 7 样本 >=3 天才启用；
+    // 网络不通时本地兜底也按同一规则算，否则同一页面「接口在线 / 离线」两个数字会不一样。
+    var recentSum = 0;
+    var recentDays = 0;
+    for (i = Math.max(0, elapsed - 7); i < elapsed; i += 1) {
+      if (perDay[i].amount > 0) {
+        recentSum += perDay[i].amount;
+        recentDays += 1;
+      }
+    }
+    var recent7Avg = recentDays >= 3 ? recentSum / recentDays : 0;
+    var dailyAvg = elapsedAvg;
+    var basis = "elapsed";
+    if (recent7Avg > 0 && recent7Avg < elapsedAvg) {
+      dailyAvg = recent7Avg;
+      basis = "recent7";
+    }
+    return {
+      series: perDay,
+      days: meta.days,
+      elapsed: elapsed,
+      seen: round2(seen),
+      recent7Avg: round2(recent7Avg),
+      basis: basis,
+      dailyAvg: round2(dailyAvg),
+      projectedTotal: round2(dailyAvg * meta.days),
+    };
+  }
+
+  /**
+   * 趋势卡的预测上下文。只在「月」维度 + 当前自然月启用：
+   * 历史月份是完整数据，标一条「预测」反而误导。
+   * 日均 / 月底总额优先用后端值（B4 就绪即自动切换），缺失时用本地兜底。
+   */
+  function monthForecast() {
+    if (pageState.period !== "month") {
+      return null;
+    }
+    var meta = anchorMonthInfo();
+    if (!meta.isCurrent) {
+      return null;
+    }
+    var local = monthTrendLocal(meta);
+    var remote = insights.monthTrend || {};
+    var remoteAvg = Number(remote.dailyAvg);
+    var remoteProjected = Number(remote.projectedTotal);
+    var dailyAvg = isFinite(remoteAvg) && remoteAvg > 0 ? remoteAvg : local.dailyAvg;
+    var projectedTotal =
+      isFinite(remoteProjected) && remoteProjected > 0 ? remoteProjected : local.projectedTotal;
+    var remaining = local.days - local.elapsed;
+    return {
+      source: isFinite(remoteAvg) && remoteAvg > 0 ? "api" : "local",
+      // 预测依据：后端会明确告诉用了哪个口径（elapsed / recent7 / empty），没有就用本地判定的
+      basis: remote.forecastBasis || local.basis,
+      dailyAvg: round2(dailyAvg),
+      projectedTotal: round2(projectedTotal),
+      seen: local.seen,
+      days: local.days,
+      elapsed: local.elapsed,
+      remaining: remaining,
+      todayIndex: local.elapsed - 1,
+      // 月底倒数 >= 1 天才画得出「从今天延伸出去」的虚线；最后一天只剩单点，直接不画
+      enabled: remaining >= 1,
+    };
+  }
+
+  /* v0.16.20（F9）：compareBarWidth 随「柱数 == 周期桶数」一起下线。
+     对比卡固定 6 个月，柱宽直接在 compareOption 里按 6 桶算（18px） */
 
   function amountAxisLabel(value) {
     return Math.abs(value) >= 10000 ? value / 10000 + "w" : String(value);
@@ -679,9 +1086,120 @@
     ];
   }
 
+  /* ================= v0.16.20（F9）：近 6 个月收支对比（同环比） ================= */
+
   /**
-   * 收支对比柱状图。柱数 == 当前周期桶数（年 12 / 季 3 / 月 28-31 / 周 7），
-   * 这样四个周期切换时图表的「密度」肉眼可辨，而不是同一条折线换个形状。
+   * 后端 /api/insights/month-compare 结构尚未最终定稿（B4 并行开发），
+   * 这里做宽松归一化：接受数组本体或 months / items / series / list 任一包裹，
+   * 每项认 month / ym / label 作为年月键，income / expense 作为金额。
+   * 归一化不出 6 个月就直接返回 null（→ 走本地聚合兜底）。
+   */
+  function normalizeMonthCompare(remote) {
+    if (!remote || remote.insufficient === true) {
+      return null;
+    }
+    var list = null;
+    if (Array.isArray(remote)) {
+      list = remote;
+    } else if (remote && typeof remote === "object") {
+      ["months", "items", "series", "list", "data"].some(function (key) {
+        if (Array.isArray(remote[key])) {
+          list = remote[key];
+          return true;
+        }
+        return false;
+      });
+    }
+    if (!Array.isArray(list) || list.length < 2) {
+      return null;
+    }
+    var map = {};
+    list.forEach(function (item) {
+      if (!item) {
+        return;
+      }
+      var raw = String(item.month || item.ym || item.label || item.date || "");
+      var match = raw.match(/^(\d{4})-(\d{1,2})/);
+      var key = match ? match[1] + "-" + pad2(Number(match[2])) : "";
+      if (!key) {
+        return;
+      }
+      map[key] = {
+        income: Math.abs(Number(item.income || 0)),
+        expense: Math.abs(Number(item.expense || 0)),
+      };
+    });
+    return Object.keys(map).length >= 2 ? map : null;
+  }
+
+  /**
+   * 近 6 个月桶（含当期，往前推 5 个月）：以图表当前锚点月为基准，
+   * 这样「上一期 / 下一期」翻页时这张卡也跟着走，而不是永远钉在今天。
+   */
+  function sixMonthBuckets() {
+    var anchor = pageState.anchor || new Date();
+    var base = new Date(anchor.getFullYear(), anchor.getMonth(), 1);
+    var list = [];
+    var i;
+    for (i = 5; i >= 0; i -= 1) {
+      var day = shiftMonthClamped(base, -i);
+      list.push({
+        key: day.getFullYear() + "-" + pad2(day.getMonth() + 1),
+        label: day.getMonth() + 1 + "月",
+        year: day.getFullYear(),
+        // 跨年时把年份露出来，避免「12月 1月」看不出跨了年
+        fullLabel: day.getFullYear() + "-" + pad2(day.getMonth() + 1),
+        income: 0,
+        expense: 0,
+        net: 0,
+      });
+    }
+    var lookup = {};
+    list.forEach(function (bucket) {
+      lookup[bucket.key] = bucket;
+    });
+    (pageState.records || []).forEach(function (record) {
+      if (!record || (record.type !== "expense" && record.type !== "income")) {
+        return;
+      }
+      var text = recordDateText(record);
+      if (!text) {
+        return;
+      }
+      var bucket = lookup[text.slice(0, 7)];
+      if (!bucket) {
+        return;
+      }
+      var amount = Math.abs(Number(record.amount || 0));
+      if (record.type === "income") {
+        bucket.income += amount;
+      } else {
+        bucket.expense += amount;
+      }
+    });
+    // 远端数据优先：接口已按 ?month=锚点月 请求，缓存键对得上就说明这批数据是这一页的
+    var remote = insights.key === insightMonthKey() ? normalizeMonthCompare(insights.monthCompare) : null;
+    if (remote) {
+      list.forEach(function (bucket) {
+        var hit = remote[bucket.key];
+        if (hit) {
+          bucket.income = hit.income;
+          bucket.expense = hit.expense;
+        }
+      });
+    }
+    list.forEach(function (bucket) {
+      bucket.income = round2(bucket.income);
+      bucket.expense = round2(bucket.expense);
+      bucket.net = round2(bucket.income - bucket.expense);
+    });
+    return { buckets: list, fromApi: !!remote };
+  }
+
+  /**
+   * 近 6 个月 收入 vs 支出 双柱。
+   * 超支月份（支出 > 收入）的支出柱换「警示红」：国内看涨用红，这里借「红=告警」的语感
+   * 表达「这个月花超了」，同时柱顶标「超支」，不依赖颜色单通道传达信息（无障碍）。
    */
   function compareOption(buckets) {
     var palette = chartTokens();
@@ -690,10 +1208,16 @@
     var gridLine = palette.line || "#e6ebf2";
     var incomeColor = seriesColor("income");
     var expenseColor = seriesColor("expense");
-    var barWidth = compareBarWidth(buckets.length);
+    // 警示色：走 --color-expense-strong（浅色 #b91c1c / 深色 #fca5a5），两档都与卡片底 ≥4.5:1
+    var warnColor = cssVarSafe("--color-expense-strong", "#b91c1c");
+    var narrow = isNarrowScreen();
+    var barWidth = buckets.length <= 6 ? 18 : 12;
 
     var labels = buckets.map(function (bucket) {
       return bucket.label;
+    });
+    var overFlags = buckets.map(function (bucket) {
+      return bucket.expense > 0 && bucket.expense > bucket.income;
     });
     var incomeValues = buckets.map(function (bucket) {
       return bucket.income;
@@ -704,20 +1228,38 @@
     var hasData = buckets.some(function (bucket) {
       return bucket.income > 0 || bucket.expense > 0;
     });
+    // 环比：本月支出 vs 上月支出（第一个月没有上月，给 null 不显示）
+    var momValues = buckets.map(function (bucket, index) {
+      if (index === 0) {
+        return null;
+      }
+      var prev = buckets[index - 1];
+      if (!(prev.expense > 0)) {
+        return null;
+      }
+      return round2(((bucket.expense - prev.expense) / prev.expense) * 100);
+    });
 
     return {
       animationDuration: 520,
       legend: {
         data: ["收入", "支出"],
         top: 0,
-        right: 0,
+        right: narrow ? 0 : 4,
         itemWidth: 10,
         itemHeight: 10,
-        itemGap: 14,
+        itemGap: narrow ? 10 : 14,
         icon: "roundRect",
-        textStyle: { color: textColor, fontSize: 11 },
+        // 图例贴顶右，和标题同一行；窄屏缩到 10px 防换行叠字
+        textStyle: { color: textColor, fontSize: narrow ? 10 : 11 },
       },
-      grid: { left: 12, right: 16, top: 36, bottom: 6, containLabel: true },
+      grid: {
+        left: narrow ? 4 : 12,
+        right: narrow ? 8 : 16,
+        top: narrow ? 30 : 34,
+        bottom: 4,
+        containLabel: true,
+      },
       tooltip: {
         trigger: "axis",
         backgroundColor: palette.surface || "#ffffff",
@@ -743,11 +1285,16 @@
             }
             lines.push(point.marker + point.seriesName + "：" + moneySafe(value));
           });
+          var index = params[0].dataIndex;
+          var mom = momValues[index];
           lines.push(
             "<div style='margin-top:2px;color:" +
               textColor +
               "'>结余：" +
-              moneySafe(Number((income - expense).toFixed(2))) +
+              moneySafe(round2(income - expense)) +
+              (mom === null || mom === undefined
+                ? ""
+                : "　支出环比：" + (mom > 0 ? "↑ " : mom < 0 ? "↓ " : "") + Math.abs(mom) + "%") +
               "</div>"
           );
           return lines.join("");
@@ -760,9 +1307,9 @@
         axisTick: { show: false },
         axisLabel: {
           color: textColor,
-          fontSize: 11,
+          fontSize: narrow ? 10 : 11,
           hideOverlap: true,
-          interval: "auto",
+          interval: 0,
         },
       },
       yAxis: {
@@ -770,7 +1317,7 @@
         splitLine: { lineStyle: { color: gridLine, type: "dashed" } },
         axisLabel: {
           color: textColor,
-          fontSize: 11,
+          fontSize: narrow ? 10 : 11,
           formatter: amountAxisLabel,
         },
       },
@@ -781,20 +1328,40 @@
           data: incomeValues,
           barMaxWidth: barWidth,
           barGap: "18%",
-          barCategoryGap: "32%",
+          barCategoryGap: "34%",
           itemStyle: { color: incomeColor, borderRadius: [3, 3, 0, 0] },
           emphasis: { focus: "series" },
         },
         {
           name: "支出",
           type: "bar",
-          data: expenseValues,
+          data: expenseValues.map(function (value, index) {
+            if (!overFlags[index]) {
+              return value;
+            }
+            return {
+              value: value,
+              itemStyle: { color: warnColor, borderRadius: [3, 3, 0, 0] },
+            };
+          }),
           barMaxWidth: barWidth,
           itemStyle: { color: expenseColor, borderRadius: [3, 3, 0, 0] },
+          // 超支月份在柱顶标「超支」：颜色之外再加一层文字信号
+          label: {
+            show: true,
+            position: "top",
+            distance: 2,
+            fontSize: narrow ? 9 : 10,
+            fontWeight: 600,
+            color: warnColor,
+            formatter: function (params) {
+              return overFlags[params.dataIndex] ? "超支" : "";
+            },
+          },
           emphasis: { focus: "series" },
         },
       ],
-      graphic: hasData ? [] : emptyGraphic("这段时间还没有收支记录", textColor),
+      graphic: hasData ? [] : emptyGraphic("近 6 个月还没有收支记录", textColor),
     };
   }
 
@@ -936,11 +1503,33 @@
     };
   }
 
-  function renderCompare(buckets, range) {
+  function renderCompare() {
     var element = $("chart-compare-main");
     var sub = $("chart-compare-sub");
+    var note = $("chart-compare-note");
+    var result = sixMonthBuckets();
+    var buckets = result.buckets;
     if (sub) {
-      sub.textContent = (range && range.label) || "";
+      sub.textContent = "近 6 个月";
+    }
+    if (note) {
+      var overCount = 0;
+      var netSum = 0;
+      buckets.forEach(function (bucket) {
+        netSum += bucket.expense;
+        if (bucket.expense > 0 && bucket.expense > bucket.income) {
+          overCount += 1;
+        }
+      });
+      if (netSum > 0) {
+        note.textContent = overCount
+          ? "其中 " + overCount + " 个月支出超过收入（红色柱）"
+          : "近 6 个月都没有超支，节奏很稳";
+        note.classList.add("is-visible");
+      } else {
+        note.textContent = "";
+        note.classList.remove("is-visible");
+      }
     }
     if (!element || typeof window.echarts === "undefined") {
       return;
@@ -1074,11 +1663,70 @@
     };
   }
 
+  /**
+   * 分类卡的一句话洞察：TOP1 分类 + 前三合计占比。
+   * 优先用 B4 /api/insights/category-rank（已联调，返回 {items:[{category,amount,percent,rank}]}），
+   * 锚点月与接口月份不一致或接口失败时，用本地聚合结果（同一份 records，口径一致）。
+   */
+  function categoryInsight(result, range) {
+    var meta = anchorMonthInfo();
+    var remote = insights.categoryRank;
+    var items = null;
+    if (
+      remote &&
+      remote.insufficient !== true &&
+      Array.isArray(remote.items) &&
+      remote.items.length &&
+      (!remote.month || remote.month === meta.key)
+    ) {
+      items = remote.items.map(function (item) {
+        return {
+          name: String(item.category || "未分类"),
+          value: round2(item.amount),
+          percent: Number(item.percent || 0),
+        };
+      });
+    }
+    if (!items) {
+      if (!result.list.length || !(result.total > 0)) {
+        return "";
+      }
+      items = result.list.map(function (item) {
+        return {
+          name: item.name,
+          value: item.value,
+          percent: round2((item.value / result.total) * 100),
+        };
+      });
+    }
+    if (!items.length) {
+      return "";
+    }
+    var top = items[0];
+    var headShare = items
+      .slice(0, 3)
+      .reduce(function (sum, item) {
+        return sum + item.percent;
+      }, 0);
+    var text = "TOP1 " + top.name + " " + moneySafe(top.value) + "（" + top.percent + "%）";
+    if (items.length > 1) {
+      text += " · 前三类合计 " + Math.round(headShare) + "%";
+    }
+    return text;
+  }
+
   function renderCategory(range) {
     var element = $("chart-category-main");
     var sub = $("chart-category-sub");
+    var note = $("chart-category-note");
     if (sub) {
       sub.textContent = (range && range.label) || "";
+    }
+    var result = categorySlices(pageState.records || [], range);
+    if (note) {
+      var text = categoryInsight(result, range);
+      note.textContent = text;
+      note.classList.toggle("is-visible", !!text);
     }
     if (!element || typeof window.echarts === "undefined") {
       return;
@@ -1087,7 +1735,7 @@
       pageState.categoryChart = window.echarts.init(element, null, { renderer: "canvas" });
     }
     pageState.categoryChart.resize();
-    pageState.categoryChart.setOption(categoryOption(categorySlices(pageState.records || [], range)), true);
+    pageState.categoryChart.setOption(categoryOption(result), true);
   }
 
   function renderCumulative(buckets) {
@@ -1107,6 +1755,676 @@
     }
     pageState.cumulativeChart.resize();
     pageState.cumulativeChart.setOption(cumulativeOption(buckets), true);
+  }
+
+  /* ============ v0.16.20（F9）：资金流向桑基图 · 消费均衡雷达（降级） ============ */
+
+  // 桑基「看得出流向」的最低要求：少于这个量就是在画几个孤立方块，不如换雷达
+  var SANKEY_MIN_NODES = 3;
+  var SANKEY_MIN_LINKS = 2;
+
+  /** 均衡雷达的 5 个维度与分类别名（分类名是用户可自定义的，做包含匹配而不是全等） */
+  var BALANCE_DIMS = [
+    { name: "餐饮", aliases: ["餐饮", "吃饭", "外卖", "食堂", "咖啡", "零食", "奶茶"] },
+    { name: "交通", aliases: ["交通", "通勤", "打车", "地铁", "公交", "加油", "停车", "车费"] },
+    { name: "娱乐", aliases: ["娱乐", "游戏", "电影", "旅游", "健身", "聚会", "演出"] },
+    { name: "购物", aliases: ["购物", "网购", "服饰", "数码", "日用", "超市", "美妆"] },
+    { name: "居住", aliases: ["居住", "房租", "物业", "水电", "家电", "家居", "燃气"] },
+  ];
+
+  /** 分类名归到哪一个雷达维度；归不进去返回 -1（不计入均衡度，避免虚增分母） */
+  function balanceDimIndex(categoryName) {
+    var name = String(categoryName || "");
+    for (var i = 0; i < BALANCE_DIMS.length; i += 1) {
+      var aliases = BALANCE_DIMS[i].aliases;
+      for (var j = 0; j < aliases.length; j += 1) {
+        if (name.indexOf(aliases[j]) >= 0) {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+
+  /** 锚点月的收入 / 支出分类聚合（桑基与雷达共用一份） */
+  function monthFlowGroups(info) {
+    var meta = info || anchorMonthInfo();
+    var startIso = meta.key + "-01";
+    var endIso = meta.key + "-" + pad2(meta.days);
+    var income = {};
+    var expense = {};
+    var incomeTotal = 0;
+    var expenseTotal = 0;
+    (pageState.records || []).forEach(function (record) {
+      if (!record) {
+        return;
+      }
+      var text = recordDateText(record);
+      if (!text || text < startIso || text > endIso) {
+        return;
+      }
+      if (record.type !== "income" && record.type !== "expense") {
+        return;
+      }
+      var name = String(record.category || "未分类").trim() || "未分类";
+      var amount = Math.abs(Number(record.amount || 0));
+      if (!(amount > 0)) {
+        return;
+      }
+      if (record.type === "income") {
+        income[name] = (income[name] || 0) + amount;
+        incomeTotal += amount;
+      } else {
+        expense[name] = (expense[name] || 0) + amount;
+        expenseTotal += amount;
+      }
+    });
+    return {
+      income: income,
+      expense: expense,
+      incomeTotal: round2(incomeTotal),
+      expenseTotal: round2(expenseTotal),
+      meta: meta,
+    };
+  }
+
+  /** 取金额降序前 N，并把剩余并进「其他」，返回 [{name, value}] */
+  function topGroupsWithRest(groups, limit) {
+    var list = Object.keys(groups).map(function (name) {
+      return { name: name, value: round2(groups[name]) };
+    });
+    list.sort(function (a, b) {
+      return b.value - a.value;
+    });
+    if (list.length <= limit) {
+      return list;
+    }
+    var head = list.slice(0, limit);
+    var rest = list.slice(limit).reduce(function (sum, item) {
+      return sum + item.value;
+    }, 0);
+    if (rest > 0) {
+      var existing = -1;
+      for (var i = 0; i < head.length; i += 1) {
+        if (head[i].name === "其他") {
+          existing = i;
+          break;
+        }
+      }
+      if (existing >= 0) {
+        head[existing] = {
+          name: "其他",
+          value: round2(head[existing].value + rest),
+        };
+      } else {
+        head.push({ name: "其他", value: round2(rest) });
+      }
+    }
+    return head;
+  }
+
+  /**
+   * 本地兜底桑基：收入分类 → 「本月可用资金」 → 支出分类。
+   * 收支差额单独成一条「结余留存」边，保证三条腿的流量守恒（桑基图失衡会很难看）。
+   */
+  function localSankey(info) {
+    var groups = monthFlowGroups(info);
+    var meta = groups.meta;
+    var narrow = isNarrowScreen();
+    var incomeLimit = narrow ? 3 : 4;
+    var expenseLimit = narrow ? 5 : 6;
+    var incomeList = topGroupsWithRest(groups.income, incomeLimit);
+    var expenseList = topGroupsWithRest(groups.expense, expenseLimit);
+    if (!incomeList.length || !expenseList.length) {
+      return { nodes: [], links: [], meta: meta };
+    }
+    var poolName = "本月可用资金";
+    var nodes = [];
+    var links = [];
+    incomeList.forEach(function (item) {
+      nodes.push({ name: item.name, kind: "income", depth: 0, value: item.value });
+      links.push({ source: item.name, target: poolName, value: item.value });
+    });
+    nodes.push({ name: poolName, kind: "pool", depth: 1, value: groups.incomeTotal });
+    expenseList.forEach(function (item) {
+      nodes.push({ name: item.name, kind: "expense", depth: 2, value: item.value });
+      links.push({ source: poolName, target: item.name, value: item.value });
+    });
+    var rest = round2(groups.incomeTotal - groups.expenseTotal);
+    if (rest > 0) {
+      // 有结余：池子 → 留存
+      nodes.push({ name: "结余留存", kind: "rest", depth: 2, value: rest });
+      links.push({ source: poolName, target: "结余留存", value: rest });
+    } else if (rest < 0) {
+      // 花超了：补一条「动用结余」流入，让桑基依然守恒
+      var deficitName = "动用结余";
+      nodes.push({ name: deficitName, kind: "rest", depth: 0, value: Math.abs(rest) });
+      links.push({ source: deficitName, target: poolName, value: Math.abs(rest) });
+    }
+    return { nodes: nodes, links: links, meta: meta, from: "local" };
+  }
+
+  /**
+   * 归一化后端 /api/insights/sankey 的返回（已与 B4 联调对齐，2026-12-08）。
+   *
+   * ⚠️ 关于 depth 归一化：后端 depth 给的是「层索引」（收入 0 / 账户 1 / 支出 2），
+   * 当月没有收入流水时只有 1、2 两层，直接画左半边整片空白。B4 已认可这是后端缺陷，
+   * 但后端处于冻结期不改，因此**由本函数做归一化**（最小存在深度平移到 0）。
+   * 后端若将来改成先归一化再返回，这里逻辑依然成立（minDepth 会是 0，不做位移）。
+   *   {ok, month, insufficient, layers:["收入","账户","支出"],
+   *    nodes:[{name, display, layer, depth, value}], links:[{source,target,value}],
+   *    totalIncome, totalExpense, note}
+   * 后端为避免 ECharts 同名节点报错，会给撞名的节点加「（支出）」这类后缀，
+   * 干净原名在 display 字段里 → 这里带出来给 label.formatter 还原。
+   * 同时兼容更早期的 {nodes:[{name}], links:[...]} 写法与字符串节点。
+   */
+  function normalizeRemoteSankey(remote) {
+    if (!remote || remote.insufficient === true) {
+      return null;
+    }
+    var nodes = remote.nodes || remote.data;
+    var links = remote.links || remote.edges;
+    if (!Array.isArray(nodes) || !Array.isArray(links) || !nodes.length || !links.length) {
+      return null;
+    }
+    var cleanNodes = [];
+    nodes.forEach(function (node) {
+      if (!node) {
+        return;
+      }
+      var name = typeof node === "string" ? node : String(node.name || node.id || "");
+      if (!name) {
+        return;
+      }
+      // layer → kind：收入=绿、账户=品牌色、支出=红，沿用全站语义色
+      var layer = String(node.layer || "");
+      var kind = node.kind || "auto";
+      if (kind === "auto") {
+        if (layer.indexOf("收入") >= 0) {
+          kind = "income";
+        } else if (layer.indexOf("账户") >= 0) {
+          kind = "account";
+        } else if (layer.indexOf("支出") >= 0) {
+          kind = "expense";
+        }
+      }
+      cleanNodes.push({
+        name: name,
+        kind: kind,
+        layer: layer,
+        display: String(node.display || name),
+        depth: typeof node.depth === "number" ? node.depth : undefined,
+      });
+    });
+    var names = {};
+    cleanNodes.forEach(function (node) {
+      names[node.name] = true;
+    });
+    var cleanLinks = [];
+    links.forEach(function (link) {
+      if (!link) {
+        return;
+      }
+      var source = String(link.source || link.from || "");
+      var target = String(link.target || link.to || "");
+      var value = Math.abs(Number(link.value || 0));
+      if (!source || !target || !(value > 0) || !names[source] || !names[target]) {
+        return;
+      }
+      cleanLinks.push({ source: source, target: target, value: round2(value) });
+    });
+    if (!cleanLinks.length) {
+      return null;
+    }
+    // 深度归一化：本月没有收入流水时后端只给「账户(depth 1) → 支出(depth 2)」两层，
+    // 直接画会让前半张卡整片空白。把最小深度平移到 0，两层就铺满宽度。
+    var minDepth = null;
+    cleanNodes.forEach(function (node) {
+      if (typeof node.depth === "number" && (minDepth === null || node.depth < minDepth)) {
+        minDepth = node.depth;
+      }
+    });
+    if (minDepth !== null && minDepth > 0) {
+      cleanNodes.forEach(function (node) {
+        if (typeof node.depth === "number") {
+          node.depth -= minDepth;
+        }
+      });
+    }
+    return {
+      nodes: cleanNodes,
+      links: cleanLinks,
+      meta: anchorMonthInfo(),
+      from: "api",
+      totalIncome: round2(remote.totalIncome),
+      totalExpense: round2(remote.totalExpense),
+    };
+  }
+
+  /** 消费均衡得分：5 大类的归一化香农熵 ×100（只用 1 类=0 分极偏，5 类均分=100 分） */
+  function balanceScores(info) {
+    var groups = monthFlowGroups(info);
+    var amounts = [0, 0, 0, 0, 0];
+    Object.keys(groups.expense).forEach(function (name) {
+      var index = balanceDimIndex(name);
+      if (index >= 0) {
+        amounts[index] += groups.expense[name];
+      }
+    });
+    var tracked = 0;
+    amounts.forEach(function (value) {
+      tracked += value;
+    });
+    var scores = amounts.map(function (value) {
+      return tracked > 0 ? Math.round((value / tracked) * 1000) / 10 : 0;
+    });
+    var entropy = 0;
+    if (tracked > 0) {
+      amounts.forEach(function (value) {
+        if (value > 0) {
+          var p = value / tracked;
+          entropy -= p * Math.log(p);
+        }
+      });
+    }
+    var maxEntropy = Math.log(BALANCE_DIMS.length);
+    var score = tracked > 0 ? Math.round((entropy / maxEntropy) * 100) : 0;
+    return {
+      amounts: amounts.map(round2),
+      shares: scores,
+      score: score,
+      tracked: round2(tracked),
+      expenseTotal: groups.expenseTotal,
+      meta: groups.meta,
+    };
+  }
+
+  function sankeyNodeColor(kind, palette) {
+    var incomeColor = seriesColor("income");
+    var expenseColor = seriesColor("expense");
+    var brand = palette.brand || "#2563eb";
+    if (kind === "income") {
+      return incomeColor;
+    }
+    if (kind === "expense") {
+      return expenseColor;
+    }
+    if (kind === "rest") {
+      return palette.transfer || "#64748b";
+    }
+    // kind === "account" / "pool"：中间层统一用品牌蓝，与两侧红绿形成三段可辨的层次
+    return brand;
+  }
+
+  function sankeyOption(data) {
+    var palette = chartTokens();
+    var textColor = palette.text || "#475569";
+    var strongColor = palette.strong || "#1e293b";
+    var gridLine = palette.line || "#e6ebf2";
+    var narrow = isNarrowScreen();
+    var displayMap = {};
+    var maxDepth = 0;
+    data.nodes.forEach(function (node) {
+      if (typeof node.depth === "number" && node.depth > maxDepth) {
+        maxDepth = node.depth;
+      }
+    });
+    var nodes = data.nodes.map(function (node) {
+      // 后端做重名消歧后可能叫「其他（支出）」，标签上还原成「其他」
+      displayMap[node.name] = node.display || node.name;
+      var item = {
+        name: node.name,
+        itemStyle: {
+          color: sankeyNodeColor(node.kind, palette),
+          borderWidth: 0,
+          borderColor: "transparent",
+        },
+      };
+      if (typeof node.depth === "number") {
+        item.depth = node.depth;
+        // 最右一层（支出）把标签放到节点左侧，否则会画到卡片外被裁掉
+        if (node.depth === maxDepth && maxDepth > 0) {
+          item.label = { position: "left", align: "right" };
+        }
+      }
+      return item;
+    });
+    return {
+      animationDuration: 520,
+      tooltip: {
+        trigger: "item",
+        backgroundColor: palette.surface || "#ffffff",
+        borderColor: gridLine,
+        borderWidth: 1,
+        textStyle: { color: strongColor, fontSize: 12 },
+        formatter: function (params) {
+          if (!params) {
+            return "";
+          }
+          if (params.dataType === "edge") {
+            return (
+              (displayMap[params.data.source] || params.data.source) +
+              " → " +
+              (displayMap[params.data.target] || params.data.target) +
+              "<br/>" +
+              moneySafe(params.data.value)
+            );
+          }
+          return (displayMap[params.name] || params.name) + "<br/>" + moneySafe(params.value);
+        },
+      },
+      series: [
+        {
+          type: "sankey",
+          left: narrow ? 6 : 10,
+          // 末层（支出）标签挂在节点左侧，右侧只需留一点呼吸空间
+          right: narrow ? 10 : 18,
+          top: 8,
+          bottom: 6,
+          // 窄屏把节点/间距压薄，保证 3 层节点都能塞进 220px 高度
+          nodeWidth: narrow ? 9 : 12,
+          nodeGap: narrow ? 8 : 12,
+          draggable: false,
+          emphasis: { focus: "adjacency" },
+          // 曲线透明度压低，避免深色主题下压住文字
+          lineStyle: { color: "gradient", opacity: palette.dark === true ? 0.24 : 0.3, curveness: 0.5 },
+          label: {
+            show: true,
+            fontSize: narrow ? 9 : 10.5,
+            color: textColor,
+            formatter: function (params) {
+              return displayMap[params.name] || params.name;
+            },
+          },
+          itemStyle: { borderWidth: 0 },
+          data: nodes,
+          links: data.links,
+        },
+      ],
+    };
+  }
+
+  function radarOption(result) {
+    var palette = chartTokens();
+    var textColor = palette.text || "#475569";
+    var gridLine = palette.line || "#e6ebf2";
+    var strongColor = palette.strong || "#1e293b";
+    var brand = palette.brand || "#2563eb";
+    var narrow = isNarrowScreen();
+    var hasData = result.tracked > 0;
+    return {
+      animationDuration: 520,
+      tooltip: {
+        trigger: "item",
+        backgroundColor: palette.surface || "#ffffff",
+        borderColor: gridLine,
+        borderWidth: 1,
+        textStyle: { color: strongColor, fontSize: 12 },
+        formatter: function () {
+          var lines = ["<div style='font-weight:600;margin-bottom:4px'>消费均衡度</div>"];
+          BALANCE_DIMS.forEach(function (dim, index) {
+            lines.push(
+              dim.name +
+                "：" +
+                moneySafe(result.amounts[index]) +
+                "（" +
+                result.shares[index] +
+                "%）"
+            );
+          });
+          return lines.join("<br/>");
+        },
+      },
+      radar: {
+        center: ["50%", narrow ? "52%" : "54%"],
+        radius: narrow ? "62%" : "70%",
+        indicator: BALANCE_DIMS.map(function (dim) {
+          return { name: dim.name, max: 100 };
+        }),
+        axisName: { color: textColor, fontSize: narrow ? 10 : 11 },
+        axisLine: { lineStyle: { color: gridLine } },
+        splitLine: { lineStyle: { color: gridLine } },
+        splitArea: {
+          areaStyle: { color: [hexToRgba(brand, 0.04), "transparent"] },
+        },
+      },
+      series: [
+        {
+          type: "radar",
+          symbolSize: 5,
+          data: [
+            {
+              value: result.shares,
+              name: "支出占比",
+              itemStyle: { color: brand },
+              lineStyle: { color: brand, width: 2 },
+              areaStyle: { color: hexToRgba(brand, palette.dark === true ? 0.2 : 0.16) },
+            },
+          ],
+        },
+      ],
+      graphic: hasData
+        ? []
+        : emptyGraphic("本月还没有可归类的支出记录", textColor),
+    };
+  }
+
+  /**
+   * 资金流向卡：桑基优先，节点/连线不足或后端 insufficient 时降级雷达。
+   * 实际渲染模式写到画布的 data-chart-mode 上，验收脚本可直接断言。
+   */
+  function renderSankey() {
+    var element = $("chart-sankey-main");
+    var title = $("chart-sankey-title");
+    var sub = $("chart-sankey-sub");
+    var note = $("chart-sankey-note");
+    var info = anchorMonthInfo();
+    if (sub) {
+      sub.textContent = info.month + 1 + " 月";
+    }
+    if (!element || typeof window.echarts === "undefined") {
+      return;
+    }
+    var data = normalizeRemoteSankey(insights.sankey) || localSankey(info);
+    var mode =
+      data && data.nodes.length >= SANKEY_MIN_NODES && data.links.length >= SANKEY_MIN_LINKS
+        ? "sankey"
+        : "radar";
+    var option;
+    if (mode === "sankey") {
+      if (title) {
+        title.textContent = "资金流向";
+      }
+      if (note) {
+        var counts = { income: 0, account: 0, pool: 0, expense: 0, rest: 0, auto: 0 };
+        data.nodes.forEach(function (node) {
+          counts[node.kind] = (counts[node.kind] || 0) + 1;
+        });
+        var parts = [];
+        if (counts.income) {
+          parts.push("收入 " + counts.income + " 类");
+        }
+        if (counts.account) {
+          parts.push("账户 " + counts.account + " 个");
+        }
+        if (counts.pool) {
+          parts.push("资金池 " + counts.pool + " 个");
+        }
+        if (counts.expense) {
+          parts.push("支出 " + counts.expense + " 类");
+        }
+        if (counts.rest) {
+          parts.push("结余 " + counts.rest + " 支");
+        }
+        var total = data.totalExpense || monthFlowGroups(info).expenseTotal;
+        note.textContent = parts.join(" → ") + (total > 0 ? " · 合计 " + moneySafe(total) : "");
+        note.classList.add("is-visible");
+      }
+      option = sankeyOption(data);
+    } else {
+      var result = balanceScores(info);
+      if (title) {
+        title.textContent = "消费均衡度";
+      }
+      if (note) {
+        note.textContent = result.tracked > 0
+          ? "均衡得分 " + result.score + " / 100 · 可归类支出 " + moneySafe(result.tracked)
+          : "本月支出太少，还画不出资金流向";
+        note.classList.toggle("is-visible", result.tracked > 0);
+      }
+      option = radarOption(result);
+    }
+    if (!pageState.sankeyChart) {
+      pageState.sankeyChart = window.echarts.init(element, null, { renderer: "canvas" });
+    }
+    pageState.sankeyChart.resize();
+    pageState.sankeyChart.setOption(option, true);
+    element.setAttribute("data-chart-mode", mode);
+    element.setAttribute("data-chart-source", (data && data.from) || "local");
+  }
+
+  /* ============ v0.16.20（F9）：消费人格徽章卡（镜像 dashboard-v017.js 的源节点） ============ */
+
+  // 每种人格一个线性图标（内联 SVG，不引外部资源；颜色继承 currentColor → 跟着徽章主题色走）
+  var PERSONA_ICONS = {
+    food: "M6 3v7a2.5 2.5 0 0 0 5 0V3M8.5 12v9M17 3c-1.2 1.6-1.6 3.4-1.6 5s.4 3 1.6 4v9",
+    shopping: "M6 8h12l-1 12H7L6 8Zm3 0V6a3 3 0 0 1 6 0v2",
+    commute: "M4 16V9l2-4h12l2 4v7M4 16h16M7 20v-4m10 4v-4M7 12h10",
+    fun: "M8 8h8a4 4 0 0 1 4 4v3a3 3 0 0 1-5 2l-2-2h-2l-2 2a3 3 0 0 1-5-2v-3a4 4 0 0 1 4-4ZM9 12v2m-1-1h2m6 0h.01M15 14h.01",
+    home: "M4 11 12 4l8 7M6 10v10h12V10M10 20v-5h4v5",
+    thrifty: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Zm0 4v1.5c1.4.2 2.5.9 2.5 2.2 0 1.6-1.7 2-3 2.4-1.2.3-2 .7-2 1.6 0 .8.8 1.3 2 1.4V18",
+  };
+
+  var PERSONA_KINDS = ["food", "shopping", "commute", "fun", "home", "thrifty"];
+
+  function personaKindOf(element) {
+    var className = " " + String((element && element.className) || "") + " ";
+    for (var i = 0; i < PERSONA_KINDS.length; i += 1) {
+      if (className.indexOf("v017-persona--" + PERSONA_KINDS[i] + " ") >= 0) {
+        return PERSONA_KINDS[i];
+      }
+    }
+    return "thrifty";
+  }
+
+  /** 源文案是「干饭王 🍚」，徽章左边已经有图标，去掉尾部 emoji 避免重复 */
+  function personaLabelClean(text) {
+    var parts = String(text || "").trim().split(/\s+/);
+    if (parts.length > 1) {
+      var tail = parts[parts.length - 1];
+      if (!/[\u4e00-\u9fa5]/.test(tail)) {
+        parts.pop();
+      }
+    }
+    return parts.join(" ");
+  }
+
+  function personaIconSvg(kind) {
+    var path = PERSONA_ICONS[kind] || PERSONA_ICONS.thrifty;
+    return (
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+      'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' +
+      path +
+      '"></path></svg>'
+    );
+  }
+
+  /**
+   * 把 #v017-persona 的当前状态镜像到图表页的人格卡。
+   * 只读源节点、只写本卡内的节点，dashboard-v017.js 一行不改，首页布局也不动。
+   */
+  function syncPersonaCard() {
+    var card = $("chart-persona-card");
+    if (!card) {
+      return;
+    }
+    var source = $("v017-persona");
+    var label = source ? String(source.textContent || "").trim() : "";
+    if (!source || source.hasAttribute("hidden") || !label) {
+      card.hidden = true;
+      card.removeAttribute("data-persona-kind");
+      return;
+    }
+    var kind = personaKindOf(source);
+    var clean = personaLabelClean(label);
+    var subText = String(source.getAttribute("title") || "").replace(/^本月支出占比最高[:：]\s*/, "");
+    var labelEl = $("chart-persona-label");
+    var subEl = $("chart-persona-sub");
+    var iconEl = $("chart-persona-icon");
+    var meterEl = $("chart-persona-meter");
+    var percentEl = $("chart-persona-percent");
+    var topNameEl = $("chart-persona-topname");
+    if (labelEl && labelEl.textContent !== clean) {
+      labelEl.textContent = clean;
+    }
+    if (subEl) {
+      var nextSub = subText ? "本月支出最高：" + subText : "";
+      if (subEl.textContent !== nextSub) {
+        subEl.textContent = nextSub;
+      }
+      subEl.hidden = !nextSub;
+    }
+    // 右侧大字块：从「居住（38%）」里拆出分类名与百分比，做视觉重心
+    if (meterEl && percentEl && topNameEl) {
+      var parsed = subText.match(/^(.+?)[（(]\s*(\d+(?:\.\d+)?)\s*%\s*[)）]\s*$/);
+      if (parsed) {
+        if (percentEl.textContent !== parsed[2] + "%") {
+          percentEl.textContent = parsed[2] + "%";
+        }
+        if (topNameEl.textContent !== parsed[1]) {
+          topNameEl.textContent = parsed[1];
+        }
+        meterEl.hidden = false;
+        // 右侧大字已经写了「居住 38%」，副标题只留分类名，避免同一句话读两遍
+        if (subEl) {
+          var dedup = "本月支出最高：" + parsed[1];
+          if (subEl.textContent !== dedup) {
+            subEl.textContent = dedup;
+          }
+          subEl.hidden = false;
+        }
+      } else {
+        meterEl.hidden = true;
+      }
+    }
+    if (iconEl && card.getAttribute("data-persona-kind") !== kind) {
+      iconEl.innerHTML = personaIconSvg(kind);
+    }
+    card.setAttribute("data-persona-kind", kind);
+    card.hidden = false;
+  }
+
+  var personaObserver = null;
+
+  /** 源节点由 dashboard-v017.js 在数据到位后创建，所以这里做「懒挂 + 多次重试」 */
+  function watchPersona() {
+    var source = $("v017-persona");
+    if (source && !personaObserver && window.MutationObserver) {
+      personaObserver = new MutationObserver(function () {
+        syncPersonaCard();
+      });
+      personaObserver.observe(source, {
+        attributes: true,
+        attributeFilter: ["hidden", "class", "title"],
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    syncPersonaCard();
+  }
+
+  var personaRetryTimers = [200, 700, 1600, 3000];
+  var personaRetryDone = false;
+
+  function schedulePersonaRetry() {
+    if (personaRetryDone) {
+      return;
+    }
+    personaRetryDone = true;
+    personaRetryTimers.forEach(function (delay) {
+      window.setTimeout(watchPersona, delay);
+    });
   }
 
   function renderSummary(buckets, range) {
@@ -1210,17 +2528,25 @@
     renderOverview(totals);
     // B3-03：三张统计卡下方补一句「较上期」对比（纯本地计算，上期无基数就留白/破折号）
     renderOverviewDeltas(totals, records);
-    renderTrend(buckets);
-    // v0.15.5：两张新图跟着周期 / 翻页 / 换肤一起重绘
-    renderCompare(buckets, range);
+    renderTrend(buckets, range);
+    // v0.16.20（F9）：对比卡改为「近 6 个月 收入 vs 支出」，自带锚点月，不再吃当前周期桶
+    renderCompare();
     renderCumulative(buckets);
     // v0.15.4：分类占比同样吃 range（start/end 过滤）+ palette（换肤重算）
     renderCategory(range);
+    // v0.16.20（F9）：资金流向（桑基 / 降级雷达）
+    renderSankey();
     renderSummary(buckets, range);
+    // v0.16.20（F9）：人格徽章卡跟着数据 / 主题一起刷新
+    watchPersona();
     syncPeriodButtons();
     syncSeriesButtons();
     // B3-01：进页面 / 重绘时温和恢复上次选中的子菜单高亮（不强制滚动，避免打断阅读）
     syncSectionButtons(readStoredSection());
+    // v0.16.20（F9）：记下本次渲染用的断点档位（resize 时据此判断要不要整页重绘）
+    pageState.narrow = isNarrowScreen();
+    // v0.16.20（F9）：翻页 / 换周期后若洞察数据还停在上一页，异步补拉再重绘一次
+    ensureInsights();
   }
 
   /** script.js 的 state 是全局词法变量（const），只能按名字取，不在 window 上 */
@@ -1271,7 +2597,12 @@
       if (!records.length) {
         pageState.records = records;
       }
+      // v0.16.20（F9）：B4 四个洞察接口一次拉齐；全部失败也只会是 null，
+      // 不抛错、不阻塞——每张卡各自回退本地聚合，页面照常渲染
+      await loadInsights(force);
       renderAll();
+      // 人格源节点由 dashboard-v017.js 异步写入，挂一次轮询重试兜住时序
+      schedulePersonaRetry();
     } catch (error) {
       if (body) {
         body.innerHTML = '<tr><td colspan="4" class="empty-cell">图表加载失败，请稍后重试</td></tr>';
@@ -1304,6 +2635,7 @@
     "chart-trend-card": "chart",
     "chart-compare-card": "compareChart",
     "chart-category-card": "categoryChart",
+    "chart-sankey-card": "sankeyChart",
     "chart-cumulative-card": "cumulativeChart",
   };
   var fsState = {
@@ -1491,19 +2823,36 @@
       }
     });
 
+    var resizeTimer = null;
     window.addEventListener("resize", function () {
       if (!($("page-charts") && $("page-charts").classList.contains("active"))) {
         return;
       }
       // v0.15.5：三个实例一起 resize，否则新加的两张图会留在旧尺寸上被拉伸
       // v0.15.4：分类占比实例一并 resize
-      [pageState.chart, pageState.compareChart, pageState.cumulativeChart, pageState.categoryChart].forEach(
-        function (instance) {
-          if (instance) {
-            instance.resize();
-          }
+      // v0.16.20（F9）：桑基 / 雷达共用实例，一并 resize
+      [
+        pageState.chart,
+        pageState.compareChart,
+        pageState.cumulativeChart,
+        pageState.categoryChart,
+        pageState.sankeyChart,
+      ].forEach(function (instance) {
+        if (instance) {
+          instance.resize();
         }
-      );
+      });
+      // v0.16.20（F9）关键修复：跨过窄屏断点（768px）时 grid 边距、轴字号、图例策略都变了，
+      // 只 resize 不会重算 option —— 手机转屏 / 桌面拖窗口后图表会一直停在上一档的排版
+      // （右轴刻度挤着「预计 ¥X」标签就是这么暴露的）。这里防抖后判定，跨档就整页重绘一次。
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(function () {
+        var narrow = isNarrowScreen();
+        if (pageState.narrow !== narrow) {
+          pageState.narrow = narrow;
+          renderAll();
+        }
+      }, 140);
     });
 
     // 深浅色切换后 ECharts 的配色得重算一遍。
