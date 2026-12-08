@@ -3488,9 +3488,13 @@ function monthExpenseByCategory() {
     if (record.type !== "expense") {
       return;
     }
+    // X1 收口：笔数照全量（和账单页「笔数不变」一致），金额只算计入统计的账
+    count += 1;
+    if (Number(record.exclude_from_stats || 0) === 1) {
+      return;
+    }
     const name = record.category || "未分类";
     groups[name] = (groups[name] || 0) + Number(record.amount || 0);
-    count += 1;
   });
 
   let list = Object.keys(groups).map(function (name) {
@@ -3522,6 +3526,10 @@ function dailyTrendSeries(days) {
   state.calendarRecords.forEach(function (record) {
     const key = dateKeyOf(record);
     if (key < startKey || key > todayKey) {
+      return;
+    }
+    // X1 收口：不计入收支统计的账不进趋势 / 合计，但仍在下方明细列表里可见
+    if (Number(record.exclude_from_stats || 0) === 1) {
       return;
     }
     const amount = Number(record.amount || 0);
@@ -4819,8 +4827,27 @@ function monthPrefix(year, month) {
   return year + "-" + pad2(month + 1) + "-";
 }
 
-/** 一组账单的收入 / 支出 / 结余（转账不算收入也不算支出） */
+/**
+ * 收支统计统一口径（v0.16.21 X1 收口）：`exclude_from_stats === 1` 的账
+ * 仍然留在账单明细里、也仍然动账户余额，但绝不再进任何收支金额合计。
+ * 后端口径同式：`exclude_from_stats IS NULL OR exclude_from_stats = 0`。
+ */
+function countedRecords(records) {
+  return (records || []).filter(function (record) {
+    return Number((record && record.exclude_from_stats) || 0) !== 1;
+  });
+}
+
+/**
+ * 一组账单的收入 / 支出 / 结余（转账不算收入也不算支出）。
+ * v0.16.21（X1 收口）：首页 hero / 预算 / 近 7 天分组 / 年度 12 个月格
+ * 全都走这里，所以在函数入口统一剔除「不计入收支统计」的账 ——
+ * 一处收口覆盖所有金额场景，避免再出现「账单页排除了、首页却照算」。
+ * 只统计码（count）语义：计入统计的笔数；需要「全部笔数」的场景请用
+ * summarizeStats()（它会把 count 覆盖回全量）。明细渲染不要用本函数计数。
+ */
 function summarize(records) {
+  records = countedRecords(records);
   let income = 0;
   let expense = 0;
   let transfer = 0;
@@ -4841,6 +4868,21 @@ function summarize(records) {
     transfer: cents(transfer),
     count: records.length,
   };
+}
+
+/**
+ * 账单页统计口径（v0.16.20 U5）：「不计入收支」的账仍在明细/余额里，
+ * 但不参与收/支/净/转账金额；笔数保持全部，避免用户以为账单丢了。
+ * 只用于账单页顶部汇总与月分组小计，不改动其他页面的 summarize 语义。
+ */
+function summarizeStats(records) {
+  const all = records || [];
+  const counted = all.filter(function (record) {
+    return Number(record.exclude_from_stats || 0) !== 1;
+  });
+  const summary = summarize(counted);
+  summary.count = all.length;
+  return summary;
 }
 
 function recordsOfMonth(year, month) {
@@ -5292,6 +5334,7 @@ function collectRecordValues() {
     to_account: "",
     fee: 0,
     category_id: null,
+    exclude_from_stats: $("exclude-from-stats") && $("exclude-from-stats").checked ? 1 : 0,
   };
 
   if (!parsed.ok) {
@@ -5878,6 +5921,10 @@ function resetRecordForm() {
   $("amount").value = "";
   $("note").value = "";
   $("fee").value = "0";
+  // 新增一律默认计入统计；编辑态随后由 fillRecordForm() 回显原值
+  if ($("exclude-from-stats")) {
+    $("exclude-from-stats").checked = false;
+  }
   $("record-time").value = nowInputValue();
   $("amount-hint").textContent = "";
   $("amount-hint").classList.remove("is-error");
@@ -5930,6 +5977,10 @@ function fillRecordForm(record) {
   $("record-time").value = toInputValue(record.date);
   $("note").value = record.note || "";
   $("account").value = record.account || $("account").value;
+  // 必须在 transfer 提前 return 之前回显，否则转账类编辑会丢掉这个字段
+  if ($("exclude-from-stats")) {
+    $("exclude-from-stats").checked = Number(record.exclude_from_stats || 0) === 1;
+  }
 
   if (record.type === "transfer") {
     $("fee").value = String(cents(record.fee || 0));
@@ -6418,6 +6469,7 @@ async function saveRecord() {
     account: values.account,
     type: values.type,
     note: values.note,
+    exclude_from_stats: values.exclude_from_stats,
   };
   if (values.date) {
     payload.date = values.date;
@@ -6751,6 +6803,20 @@ function openRecordDetail(recordId) {
   showRecordDetail(record);
 }
 
+/** 详情弹窗附加状态（v0.16.20 U5）：统计开关回填 + 手动账隐藏 AI 纠错 */
+function renderDetailExtras(record) {
+  const toggle = $("exclude-stats-toggle");
+  if (toggle) {
+    toggle.checked = Number(record.exclude_from_stats || 0) === 1;
+    toggle.disabled = false;
+  }
+  const correctBtn = $("detail-correct-btn");
+  if (correctBtn) {
+    // 只隐藏手动记账；AI 文字/语音/截图与 source 缺失的老数据保留原入口
+    correctBtn.hidden = String(record.source || "") === "manual";
+  }
+}
+
 /** v0.11.8：拿整条记录直接开详情弹窗（全局搜索浮窗的结果可能不在首页列表里） */
 function showRecordDetail(record) {
   state.detailRecordId = record.id;
@@ -6758,6 +6824,7 @@ function showRecordDetail(record) {
     $("detail-body").innerHTML = buildDetailBody(record);
   }
   renderReimbBlock(record);
+  renderDetailExtras(record);
   renderDetailImage(record);
   if ($("record-detail-title")) {
     $("record-detail-title").textContent = "账单详情 #" + record.id;
@@ -8228,6 +8295,109 @@ function isTypingTarget(target) {
 /* v0.14.1：数字键 1~5 与侧栏 data-page 的顺序严格一一对应 */
 const KEY_NAV_PAGES = ["home", "assets", "bills", "charts", "profile"];
 
+/* ==========================================================================
+ * v0.16.21（U2）：翻页快捷键（鼠标侧键 3/4 + 键盘 PageUp/PageDown）
+ *
+ * 设计原则：不新造一套页面状态，页面顺序直接读侧栏 .nav-item[data-page] 的 DOM 次序，
+ * 跳转复用 switchPage()；移动端账户二级页开着时，后退键先退这一层栈，不让底层页面
+ * 从二级页底下偷偷切走。到首尾不循环，只吞掉这次按键。
+ * ========================================================================== */
+function pageNavOrder() {
+  const order = [];
+  document.querySelectorAll(".nav-item[data-page]").forEach(function (item) {
+    const page = item.getAttribute("data-page");
+    if (PAGE_TITLES[page] && order.indexOf(page) === -1) {
+      order.push(page);
+    }
+  });
+  return order;
+}
+
+function currentPageNav() {
+  const active = document.querySelector(".page.active");
+  return active && active.id && active.id.indexOf("page-") === 0
+    ? active.id.slice(5)
+    : "";
+}
+
+/**
+ * @param {number} delta -1 上一页 / +1 下一页
+ * @returns {boolean} 是否已消费这次翻页（调用方据此 preventDefault）
+ */
+function stepPageNav(delta) {
+  // 弹窗打开时切页会让焦点和遮罩错位，和数字键 1~5 保持同一套约束
+  if (document.querySelector(".modal.show")) {
+    return true;
+  }
+  const stack = window.__zhzMobileStack;
+  if (stack && typeof stack.isOpen === "function" && stack.isOpen()) {
+    if (delta < 0 && typeof stack.close === "function") {
+      stack.close();
+    }
+    return true;
+  }
+  const order = pageNavOrder();
+  const index = order.indexOf(currentPageNav());
+  if (!order.length || index < 0) {
+    return false;
+  }
+  const target = index + delta;
+  // 首尾边界：吞掉按键，既不循环也不让浏览器用 PageUp/PageDown 滚屏
+  if (target < 0 || target >= order.length) {
+    return true;
+  }
+  switchPage(order[target]);
+  return true;
+}
+
+let pageNavSideBound = false;
+function bindPageNavSideButtons() {
+  if (pageNavSideBound) {
+    return;
+  }
+  pageNavSideBound = true;
+  const last = { button: 0, at: 0 };
+  const onSideButton = function (event) {
+    const button = Number(event.button);
+    if (button !== 3 && button !== 4) {
+      return; // 普通左键/中键原样交给业务，不拦不截
+    }
+    // Chrome 的浏览器级「后退/前进」默认动作要在捕获阶段拦住；
+    // 实测只在冒泡阶段 preventDefault 会先被浏览器导航走，页面直接离开 SPA。
+    if (typeof event.preventDefault === "function") {
+      event.preventDefault();
+    }
+    // 同一次侧键会依次派发 mousedown / mouseup / auxclick，只在 mousedown 翻一页
+    if (event.type !== "mousedown") {
+      return;
+    }
+    // 手机（粗指针）没有鼠标侧键；触屏设备上 CDP/辅助工具派发的 mousedown 一律忽略
+    if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches &&
+        !(window.matchMedia("(pointer: fine)").matches)) {
+      return;
+    }
+    // 600ms 内同一颗键只认一次，避免快速连击把两页一起翻掉
+    const now = Date.now();
+    if (last.button === button && now - last.at < 600) {
+      return;
+    }
+    last.button = button;
+    last.at = now;
+    stepPageNav(button === 3 ? -1 : 1);
+  };
+  // 捕获阶段：先于业务处理器，也先于浏览器默认导航
+  ["mousedown", "mouseup", "auxclick"].forEach(function (type) {
+    document.addEventListener(type, onSideButton, true);
+  });
+}
+
+/* 验收/后续模块复用：只读诊断 + 与快捷键同一入口 */
+window.__zhzPageNav = {
+  order: pageNavOrder,
+  current: currentPageNav,
+  step: stepPageNav,
+};
+
 function onGlobalKeydown(event) {
   const key = String(event.key || "").toLowerCase();
   const typing = isTypingTarget(event.target);
@@ -8274,6 +8444,16 @@ function onGlobalKeydown(event) {
 
   // 其它带修饰键的组合、以及输入框内的普通按键，一律不接管
   if (event.ctrlKey || event.metaKey || event.altKey || typing) {
+    return;
+  }
+
+  /* v0.16.21（U2）：PageUp / PageDown 切上一页 / 下一页。
+   * 上面的 typing 判断已经挡住输入框、textarea、select 与 contentEditable，
+   * 所以打字时按翻页键只会走浏览器默认行为，不会被抢去切页。 */
+  if (event.key === "PageUp" || event.key === "PageDown") {
+    if (stepPageNav(event.key === "PageUp" ? -1 : 1)) {
+      event.preventDefault(); // 别再让 .main 跟着滚一屏
+    }
     return;
   }
 
@@ -9671,8 +9851,9 @@ function bindEvents() {
     $("debt-edit-confirm").addEventListener("click", submitDebtEdit);
   }
 
-  // 全局快捷键（N 记一笔、Ctrl + K 搜索）
+  // 全局快捷键（N 记一笔、Ctrl + K 搜索、PageUp/PageDown 翻页、鼠标侧键翻页）
   document.addEventListener("keydown", onGlobalKeydown);
+  bindPageNavSideButtons();
   if (pieChart || trendChart) {
     window.addEventListener("resize", scheduleChartResize);
   }
@@ -9782,6 +9963,11 @@ function bindEvents() {
   }
   if ($("reimb-save-btn")) {
     $("reimb-save-btn").addEventListener("click", saveReimb);
+  }
+
+  // 不计入收支统计：开关即改即存，只传字段本身，不覆盖整条记录
+  if ($("exclude-stats-toggle")) {
+    $("exclude-stats-toggle").addEventListener("change", onExcludeStatsToggle);
   }
 
   // 预算弹窗：保存按钮 + 输入框 Enter 提交（Esc 由 bindEscClose 处理）
@@ -10229,6 +10415,14 @@ function bindEvents() {
       openContactModal(null);
     });
   }
+  // v0.16.21：通讯录弹窗内也能直接新增联系人（原来只有「我的」页卡片上有按钮，
+  // 用户打开弹窗后看不到入口，以为不能添加）。
+  const contactsAddInModal = $("contacts-add-btn");
+  if (contactsAddInModal) {
+    contactsAddInModal.addEventListener("click", function () {
+      openContactModal(null);
+    });
+  }
   const contactListBox = $("contacts-list");
   if (contactListBox) {
     contactListBox.addEventListener("click", function (event) {
@@ -10355,6 +10549,15 @@ async function sendAiQuick() {
   if (!text && !imageFiles.length) {
     return;
   }
+  // v0.16.20 U5：语音标记要在 aiQuickCommand 包装删掉 dataset.voiceFilled 之前取，
+  // 同时兼容点发送（__v017VoiceSendMarked）与 Ctrl+Enter（dataset）两条路。
+  const voiceSource = Boolean(
+    window.__v017VoiceSendMarked || input.dataset.voiceFilled === "1"
+  );
+  if (voiceSource) {
+    window.__v017VoiceSendMarked = false;
+    delete input.dataset.voiceFilled;
+  }
   input.value = "";
   if (aiModal) {
     hideModalSafe(aiModal, $("ai-modal"));
@@ -10370,7 +10573,7 @@ async function sendAiQuick() {
     runFastRecord(quick);
     return;
   }
-  runAiStream(text);
+  runAiStream(text, false, voiceSource ? "ai_voice" : undefined);
 }
 
 /* ==================== AI 快记：图片识别（v0.11.1） ==================== */
@@ -12378,6 +12581,57 @@ async function saveReimb() {
   }
 }
 
+/** 详情「不计入收支统计」：字段级 PUT（只传 0/1），成功后刷新并重开详情 */
+async function onExcludeStatsToggle() {
+  const toggle = $("exclude-stats-toggle");
+  const recordId = state.detailRecordId;
+  const record = recordId ? findRecordById(recordId) : null;
+  if (!toggle || !record) {
+    return;
+  }
+  const lockKey = "exclude-stats-" + record.id;
+  if (!lockAction(lockKey)) {
+    return;
+  }
+  const next = toggle.checked ? 1 : 0;
+  toggle.disabled = true;
+  // PUT /api/records/<id> 仍是整条覆盖式更新：_parse_record 要求 amount/category，
+  // 所以这里从缓存记录补齐业务字段；source 故意不传，后端据此保留原 AI 来源。
+  const payload = {
+    amount: Number(record.amount || 0),
+    type: record.type || "expense",
+    account: record.account || "现金",
+    note: record.note || "",
+    date: record.date ? String(record.date).slice(0, 16) : nowInputValue(),
+    formula: record.formula || "",
+    to_account: record.to_account || "",
+    fee: Number(record.fee || 0),
+    exclude_from_stats: next,
+  };
+  if (record.category_id) {
+    payload.category_id = Number(record.category_id);
+  } else {
+    payload.category = record.category || "其他";
+  }
+  try {
+    await api("/api/records/" + record.id, jsonOptions("PUT", payload));
+    // 先回写本地缓存，refresh 期间即使详情重开也不会短暂显示旧值
+    record.exclude_from_stats = next;
+    toast(next ? "已设为不计入收支统计" : "已恢复计入收支统计", "success");
+    await refresh();
+    const updated = findRecordById(record.id);
+    if (updated) {
+      showRecordDetail(updated);
+    }
+  } catch (error) {
+    toggle.checked = next ? 0 : 1;
+    toast(error.message || "保存失败，请重试", "error");
+  } finally {
+    toggle.disabled = false;
+    unlockAction(lockKey);
+  }
+}
+
 
 /** 导出走 fetch + blob：接口报错时弹 Toast，而不是把整页导航到一段 JSON */
 async function exportCsv(button) {
@@ -12873,13 +13127,19 @@ function billsTypeLabel(type) {
 }
 
 function billsAmountHtml(record) {
+  let html = "";
   if (record.type === "income") {
-    return '<span class="amt-income">+' + money(record.amount) + "</span>";
+    html = '<span class="amt-income">+' + money(record.amount) + "</span>";
+  } else if (record.type === "transfer") {
+    html = '<span class="amt-neutral">' + money(record.amount) + "</span>";
+  } else {
+    html = '<span class="amt-expense">-' + money(record.amount) + "</span>";
   }
-  if (record.type === "transfer") {
-    return '<span class="amt-neutral">' + money(record.amount) + "</span>";
+  // 一处覆盖移动端卡片与桌面表格：不计入的账仍可见，只加淡色标记
+  if (Number(record.exclude_from_stats || 0) === 1) {
+    html += '<span class="exclude-badge">不计入</span>';
   }
-  return '<span class="amt-expense">-' + money(record.amount) + "</span>";
+  return html;
 }
 
 function billsFilterRecords() {
@@ -13213,7 +13473,7 @@ function renderBillsSummary(list) {
     element.textContent = countText({ count: 0, filtered: filtered });
     return;
   }
-  const summary = summarize(list);
+  const summary = summarizeStats(list);
   element.innerHTML =
     countText({
       count: list.length,
@@ -13251,8 +13511,14 @@ function buildBillsTree() {
     }
     const month = year.months.get(monthKey);
     const amount = Number(record.amount || 0);
+    // 笔数照全量（不计入的账也要能在树里看到它属于哪个月）
     month.count += 1;
     year.count = (year.count || 0) + 1;
+    // X1 收口：年月树的收/支小计只算计入统计的账，否则同一屏会出现
+    // 「12 月 · 支 ¥284.90」（树）与「共 4 笔 · 支 ¥196.02」（右侧汇总）自相矛盾
+    if (Number(record.exclude_from_stats || 0) === 1) {
+      return;
+    }
     if (record.type === "income") {
       month.income += amount;
       year.income += amount;
@@ -13352,7 +13618,7 @@ function renderBillsTable() {
       const monthRecords = list.filter(function (item) {
         return dateKeyOf(item).slice(0, 7) === monthKey;
       });
-      const summary = summarize(monthRecords);
+      const summary = summarizeStats(monthRecords);
       const collapsed = isCollapsed(LS_BILLS_MONTH, monthKey);
       html +=
         '<tr class="bills-row-month' +
@@ -14238,7 +14504,7 @@ async function handleAiDuplicate(bubble, text, payload) {
   runAiStream(text, true);
 }
 
-async function runAiStream(text, force) {
+async function runAiStream(text, force, source) {
   const bubble = createBubble("ai");
   if (!bubble) {
     return;
@@ -14254,6 +14520,10 @@ async function runAiStream(text, force) {
     const body = { text: text };
     if (force) {
       body.force = true;
+    }
+    // v0.16.20 U5：语音入口显式标记 ai_voice；文字入口省略，由后端默认 ai_text
+    if (source) {
+      body.source = source;
     }
     const response = await fetch("/api/records/ai/stream", jsonOptions("POST", body));
     const contentType = String(response.headers.get("content-type") || "");
@@ -16414,9 +16684,11 @@ function mascotSvgHtml(size, options) {
     '<g class="mascot-face face-default" fill="#0A1420">' +
     '<g class="mascot-eyes"><circle cx="152.5" cy="168" r="15.5"/><circle cx="207.5" cy="168" r="15.5"/></g>' +
     '<g class="mascot-mouth">' +
-    '<path class="mascot-mouth-line" d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="' + mouth +
+    // v0.16.21：嘴巴上移，跟胸前 logo（y=216 起）拉开净距，避免缩到 FAB 尺寸后粘在一起。
+    // 原 d="M158 194 Q180 206 202 194" / jaw cy=200 → 嘴底 y≈209，离 logo 仅 7px。
+    '<path class="mascot-mouth-line" d="M158 188 Q180 199 202 188" fill="none" stroke="#0A1420" stroke-width="' + mouth +
     '" stroke-linecap="round" opacity="0.78"/>' +
-    '<g class="mascot-jaw"><ellipse cx="180" cy="200" rx="15" ry="9" fill="#0A1420" opacity="0"/></g>' +
+    '<g class="mascot-jaw"><ellipse cx="180" cy="193" rx="15" ry="8" fill="#0A1420" opacity="0"/></g>' +
     "</g>" +
     "</g>" +
     '<g class="mascot-chest-mark" aria-hidden="true">' +
@@ -16426,6 +16698,29 @@ function mascotSvgHtml(size, options) {
     "</g>" +
     "</svg>"
   );
+}
+
+/**
+ * v0.16.21（U2）：FAB 上的账小幽是 index.html 里的静态 SVG（聊天/气泡里的才是
+ * mascotSvgHtml() 动态生成），只改生成器根本改不到用户真正看到的那张脸。
+ * 这里在初始化时把静态脸上那一对旧坐标同步到同一套口径，避免嘴角仍贴着胸口 logo。
+ * 只认旧值，幂等；HTML 侧将来改成新坐标后这里自然变成空操作。
+ */
+function mascotSyncStaticFaceGeometry() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  const defaultFace = fab.querySelector(".mascot-face.face-default");
+  const mouth = defaultFace && defaultFace.querySelector("path");
+  if (mouth && mouth.getAttribute("d") === "M158 194 Q180 206 202 194") {
+    mouth.setAttribute("d", "M158 188 Q180 199 202 188");
+  }
+  const jaw = fab.querySelector(".mascot-face.face-talk .mascot-jaw ellipse");
+  if (jaw && jaw.getAttribute("cy") === "212") {
+    jaw.setAttribute("cy", "193");
+    jaw.setAttribute("ry", "8");
+  }
 }
 
 function mascotReadJson(key, fallback) {
@@ -18436,10 +18731,8 @@ function mascotOpenChat() {
   void panel.offsetWidth;
   panel.classList.add("is-open");
   mascotState.chatOpenedAt = Date.now();
-  const fab = $("fab");
-  if (fab) {
-    fab.classList.add("is-talking");
-  }
+  // v0.16.21：打开面板不再播放「说话」动画——只有助手真的在输出文字时才播放。
+  // 原来的 fab.classList.add("is-talking") 一开面板就加，空聊也会一直动，已移除。
   const input = $("mascot-chat-input");
   if (input) {
     window.setTimeout(function () {
@@ -18856,6 +19149,11 @@ async function mascotSendChat() {
     if (shell.avatar) {
       shell.avatar.classList.add("is-speaking");
     }
+    // v0.16.21：助手真的开始吐字了，FAB 才开始「说话」动画
+    const speakingFab = $("fab");
+    if (speakingFab) {
+      speakingFab.classList.add("is-talking");
+    }
   };
 
   const handlers = {
@@ -18941,6 +19239,12 @@ async function mascotSendChat() {
 
   if (shell.avatar) {
     shell.avatar.classList.remove("is-speaking");
+  }
+  // v0.16.21：输出结束/中断，停掉 FAB 说话动画（与 firstByte 的 add 配对）。
+  // 用 isCurrent() 挡住「重发新一轮」的竞态：旧轮收尾不能把新轮的说话动画关掉。
+  const doneFab = $("fab");
+  if (doneFab && isCurrent()) {
+    doneFab.classList.remove("is-talking");
   }
   if (shell.row) {
     shell.row.classList.remove("is-streaming");
@@ -19755,6 +20059,7 @@ function mascotWatchImport() {
 }
 
 function initMascot() {
+  mascotSyncStaticFaceGeometry();
   mascotState.safeInsets = mascotReadSafeInsets();
   mascotApplySettings();
   mascotRestorePos();

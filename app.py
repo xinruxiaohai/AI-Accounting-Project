@@ -1262,6 +1262,16 @@ def _parse_record(data):
         "to_account": to_account,
         "fee": fee,
     }
+    # v0.16.21：两个新字段一律收口成合法值再往下传。
+    # 非法 exclude_from_stats 落 0（正常计入）、非法 source 落 manual；
+    # 不因为前端传脏数据让「手动账单」误显示 AI 纠错，也不让统计被绕过。
+    payload["exclude_from_stats"] = 1 if data.get("exclude_from_stats") in (
+        1, True, "1", "true", "True", "on"
+    ) else 0
+    payload["source"] = (
+        data.get("source") if data.get("source") in database.RECORD_SOURCES
+        else database.DEFAULT_RECORD_SOURCE
+    )
     return payload, None
 
 
@@ -1303,6 +1313,8 @@ def create_record():
         payload["formula"],
         payload["to_account"],
         payload["fee"],
+        exclude_from_stats=payload["exclude_from_stats"],
+        source=payload["source"],
     )
     if error_message is not None:
         # 余额不足、账户不存在这类业务校验失败是「参数/状态不对」，400
@@ -1673,7 +1685,18 @@ def _apply_ai_correction(previous_record, parsed, text, source="ai"):
     return body, 200
 
 
-def _apply_ai_intent(parsed, text):
+def _ai_record_source(data, default="ai_text"):
+    """v0.16.21 AI 记账来源收口。
+
+    文字 / 语音都经 parse_intent 落库，服务端无法凭文本区分，故前端语音入口需在
+    请求体显式带 `"source": "ai_voice"`；只认白名单里的 AI 值，manual / 脏值一律
+    回落到 default（ai_text），避免把「AI 纠错」按钮误隐藏或伪造截图来源。
+    """
+    value = (data or {}).get("source")
+    return value if value in ("ai_text", "ai_voice", "ai_shot") else default
+
+
+def _apply_ai_intent(parsed, text, source="ai_text"):
     """把 AI 解析出的意图真正落库，返回 (响应体 dict, HTTP 状态码)。
 
     /api/records/ai 与 /api/records/ai/stream 共用这一份写库逻辑：
@@ -1759,6 +1782,7 @@ def _apply_ai_intent(parsed, text):
             "",
             parsed.get("to_account", ""),
             parsed.get("fee", 0),
+            source=_ai_record_source(None, source),
             **add_extra,
         )
         if error_message is not None:
@@ -1902,7 +1926,7 @@ def create_record_by_ai():
                 409,
             )
 
-    body, status = _apply_ai_intent(parsed, text)
+    body, status = _apply_ai_intent(parsed, text, _ai_record_source(data))
     if status < 400:
         body["confidence"] = parsed.get("confidence")
         body = _attach_auto_corrected(body, parsed)
@@ -2024,7 +2048,7 @@ def create_record_by_ai_stream():
             yield event({"status": "resolving_category", "msg": "正在匹配分类..."})
             yield event({"status": "saving", "msg": "正在保存账目..."})
 
-            body, status_code = _apply_ai_intent(parsed, text)
+            body, status_code = _apply_ai_intent(parsed, text, _ai_record_source(data))
             if status_code >= 400:
                 message = body.get("error", "保存失败")
                 yield event({"status": "error", "msg": message, "message": message})
@@ -2427,7 +2451,8 @@ def create_record_by_ai_image():
         return jsonify(error=error_message), 400
 
     text = parsed.get("note") or "截图记账"
-    body, status = _apply_ai_intent(parsed, text)
+    # 截图链路固定 ai_shot：客户端即使传了别的 source 也不采信，防止伪造来源
+    body, status = _apply_ai_intent(parsed, text, "ai_shot")
     if status >= 400:
         _remove_saved_image(image_path)
         return jsonify(body), status
@@ -3228,7 +3253,14 @@ def _mascot_budget_context(hint):
 # 作为最后一条 system 注入；prompt 只允许照抄这块里的数字，块外一律不许编。
 # 口径红线：不写新 SQL、不改统计口径、不碰 records 写路径；任何异常一律返回 None，
 # 整块不发（宁可只聊不答数，也绝不能 500 或把脏数据喂给模型）。
-_MASCOT_FACTS_MAX_CHARS = 600  # 与 ai_service.MASCOT_FACTS_MAX_CHARS 同一个口径
+# v0.16.21：事实块加「近 6 个月逐月收支」+「最近 5 笔」后 600 字装不下（实测约 800~950 字），
+# 上调到 1200；两条口径必须与 ai_service.MASCOT_FACTS_MAX_CHARS **完全一致**，
+# 否则这边拼好的行会被 ai_service 静默截断半句（模型读到半句比读不到更糟）。
+_MASCOT_FACTS_MAX_CHARS = 1200  # 与 ai_service.MASCOT_FACTS_MAX_CHARS 同一个口径
+# v0.16.21：跨月窗口与明细条数。之前事实块**只有本月**，用户问「前几个月呢」时模型手上
+# 一个跨月数字都没有，prompt 又禁止推算 → 只能回「这轮没拿到数据」，看起来像不会用数据。
+_MASCOT_MONTHS_WINDOW = 6   # 近 6 个月逐月收支（数据源：insight_api.month_compare_data）
+_MASCOT_RECENT_LIMIT = 5    # 最近 N 笔明细（原来是 3 笔）
 # v0.16.9 补：前端 localStorage 的月度预算（script.js readBudget()，默认 3000）不可能进
 # 数据库（budgets 表线上是空的），但它就印在用户首页那张卡上。不接收它，用户问「还有多少
 # 预算」时后端只能诚实说「还没设预算」，而屏幕上是 ¥3,000 / 4% → 第二次判「没有功能」。
@@ -3259,15 +3291,99 @@ def _mascot_budget_percent(used, limit):
     return int(round(float(used) / float(limit) * 100))
 
 
+def _mascot_money(value):
+    """金额人话格式：负数带负号、正数 ¥，一律两位小数（与事实块其它行同款）。"""
+    try:
+        amount = float(value or 0.0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    return ("-¥%.2f" % abs(amount)) if amount < 0 else ("¥%.2f" % amount)
+
+
+def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
+    """「近 N 个月逐月收支」事实行：**复用 insight_api.month_compare_data**，不写新 SQL。
+
+    为什么必须复用：该函数已经把「只算 income/expense」「排除 transfer」「排除软删」
+    「缺月补 0」「按年月升序」全部做对了，自己再写一版 SQL 就等于埋第二种统计口径，
+    早晚和「图表」页的数字对不上（用户一比就发现助手在瞎说）。
+
+    返回 (lines, latest)：
+      * lines  —— 可直接拼进事实块的行（不含标题），最多 window + 2 行；
+      * latest —— 最近一个有收支的月份 {"month","income","expense","net"}，本月空账时
+                  拿它给一句「最近有记账的月份是 X」，让「本月花了多少」不至于只会回"没记录"。
+    数据源异常 / 返回 None / 结构不对 → ([], None)，调用方整段不发（算不出就不发，绝不 500）。
+    """
+    try:
+        user_id = int(uid)
+    except (TypeError, ValueError):
+        user_id = uid
+    try:
+        data = insight_api.month_compare_data(user_id, period, window)
+    except Exception:
+        return [], None
+    if not isinstance(data, dict):
+        return [], None
+    months = data.get("months")
+    if not isinstance(months, list) or not months:
+        return [], None
+
+    lines = []
+    empty = []
+    latest = None
+    for item in months:
+        if not isinstance(item, dict):
+            continue
+        ym = str(item.get("month") or "")[:7]
+        if not ym:
+            continue
+        try:
+            income = float(item.get("income") or 0.0)
+            expense = float(item.get("expense") or 0.0)
+            net = float(item.get("net") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if income <= 0 and expense <= 0:
+            empty.append(ym)
+            continue
+        lines.append(
+            "- %s：支出 %s，收入 %s，结余 %s"
+            % (ym, _mascot_money(expense), _mascot_money(income), _mascot_money(net))
+        )
+        latest = {"month": ym, "income": income, "expense": expense, "net": net}
+
+    # 空月份：最多单列 2 行，剩下的折成一句——事实块是 prompt，刷屏反而稀释重点
+    for ym in empty[:2]:
+        lines.append("- %s：无记录" % ym)
+    if len(empty) > 2:
+        lines.append("- 另 %d 个月无记录" % (len(empty) - 2))
+
+    if not latest:
+        # 整个窗口都没账：只留一句，别把 6 行「无记录」塞进 prompt
+        return ["- 近 %d 个月都没有记账记录" % window], None
+
+    try:
+        total_income = float(data.get("totalIncome") or 0.0)
+        total_expense = float(data.get("totalExpense") or 0.0)
+    except (TypeError, ValueError):
+        total_income = total_expense = 0.0
+    lines.append(
+        "- %d 个月合计：支出 %s，收入 %s"
+        % (int(len(months)), _mascot_money(total_expense), _mascot_money(total_income))
+    )
+    return lines, latest
+
+
 def _mascot_facts(uid, monthly_budget=None):
     """拼「本轮可用事实」纯文本块；无数据时也返回事实（"- 本月还没有记账记录"）。
     数据源（全部只读）：
       * database.monthly_settlement("YYYY-MM", uid) → income/expense/net/count/categories
       * database.budget_status(uid, "YYYY-MM")     → total.has_budget/pct
-      * database.list_records()[:3]                → 最近 3 笔（按 id DESC，已有 ORDER BY）
+      * database.list_records()[:15]               → 最近 5 笔（按 id DESC + 日期兜底排序）
+      * insight_api.month_compare_data(uid, 本月, 6) → 近 6 个月逐月收支（v0.16.21 新增）
     monthly_budget：前端 localStorage 里的月度预算（首页卡片上那个数）。有效时它是**第一条**
     预算行（用户心里的"本月预算"就是它）；库里的预算另起一行、标签必须不同，绝不混成一行。
     金额一律 %.2f；异常（表缺失/字段缺失/数据层未就绪）→ 返回 None，绝不 500。
+    超长按**行**截断（不切半句），上限见 _MASCOT_FACTS_MAX_CHARS。
     """
     budget_override = _mascot_monthly_budget(monthly_budget)
     try:
@@ -3281,13 +3397,24 @@ def _mascot_facts(uid, monthly_budget=None):
         net = float(settlement.get("net") or 0.0)
         count = int(settlement.get("count") or 0)
 
+        # v0.16.21：跨月数据先算好——本月空账时要用 latest 给出「最近有记账的月份」，
+        # 否则用户问「本月花了多少」而本月确实没记，模型只能干巴巴回「没有记录」。
+        month_lines, latest_month = _mascot_months_facts(uid, period)
+
         lines = [
             "【本轮可用事实】以下由系统按当前账号实时统计，可直接引用，但不得改写、推算或新增其它数字：",
             "（用户问「本月花了多少/还有多少预算/最近记了什么」时，直接照抄下面相同口径的那条，"
             "不要回答「没拿到数据」）",
         ]
         if count <= 0:
-            lines.append("- 本月(%s)还没有记账记录" % period)
+            empty_line = "- 本月(%s)还没有记账记录" % period
+            if latest_month and latest_month.get("month") != period:
+                empty_line += "（最近有记账的月份是 %s：支出 %s，收入 %s）" % (
+                    latest_month["month"],
+                    _mascot_money(latest_month["expense"]),
+                    _mascot_money(latest_month["income"]),
+                )
+            lines.append(empty_line)
         else:
             net_text = ("-¥%.2f" % abs(net)) if net < 0 else ("¥%.2f" % net)
             lines.append(
@@ -3318,6 +3445,17 @@ def _mascot_facts(uid, monthly_budget=None):
                     + ("本月支出前三：" if len(top) >= 3 else "本月支出分类：")
                     + "、".join(top)
                 )
+
+        # ---------------- v0.16.21：近 6 个月逐月收支 ----------------
+        # 用户原话「还有这个助手完全不智能」→「前几个月呢」被答成「你去「预算」页看看」。
+        # 根因不是 prompt 不听话，而是事实块里**一个跨月数字都没有**，prompt 又禁止推算，
+        # 模型只能回「没拿到数据」。这里把跨月数字喂给它，「前几个月/这段时间」就有据可依。
+        if month_lines:
+            lines.append(
+                "【近 %d 个月收支】（跨月对比可直接引用本段：引用上面这些月份的数字**不算推算**，"
+                "用户问「前几个月/上个月/这段时间」时不要回「没拿到数据」）" % _MASCOT_MONTHS_WINDOW
+            )
+            lines.extend(month_lines)
 
         # 预算：总预算 / 已用 / 剩余三个数都给（都是本服务算出来的真实数），
         # 但不给「够不够/宽不宽裕」这类结论——那是模型该闭嘴的地方（甲令）。
@@ -3368,13 +3506,15 @@ def _mascot_facts(uid, monthly_budget=None):
         else:
             lines.append("- 本月总预算：这个月还没设预算")
 
-        # 最近 3 笔：list_records 已是本用户 + 未删除 + id DESC，切片即可（不新增 SQL）
+        # 最近 N 笔：list_records 已是本用户 + 未删除 + id DESC，多取几条再按日期排，
+        # 保证「最近」= 时间上最近 5 笔（v0.16.21：3 笔 → 5 笔，让「最近记了什么」
+        # 「这段时间都花哪了」有据可依）；这里只切片，不新增 SQL。
         try:
-            recent = list(database.list_records() or [])[:3]
+            recent = list(database.list_records() or [])[: _MASCOT_RECENT_LIMIT * 3]
             # 列表本来就按 id DESC，这里再按日期兜一层，保证「最近」= 时间上最近
             recent.sort(key=lambda item: str((item or {}).get("date") or ""), reverse=True)
             items = []
-            for record in recent:
+            for record in recent[:_MASCOT_RECENT_LIMIT]:
                 if not isinstance(record, dict):
                     continue
                 raw_date = str(record.get("date") or "")
@@ -3393,14 +3533,24 @@ def _mascot_facts(uid, monthly_budget=None):
                     )
                 )
             if items:
-                lines.append("- 最近 3 笔：" + "；".join(items))
+                lines.append("- 最近 %d 笔：" % _MASCOT_RECENT_LIMIT + "；".join(items))
         except Exception:
             pass
 
         block = "\n".join(lines).strip()
         if not block:
             return None
-        return block[:_MASCOT_FACTS_MAX_CHARS]
+        if len(block) > _MASCOT_FACTS_MAX_CHARS:
+            # 按行截断，绝不把某一行切成半句（半句金额比没有金额更能误导模型）
+            kept = []
+            used = 0
+            for line in block.split("\n"):
+                if used + len(line) + 1 > _MASCOT_FACTS_MAX_CHARS:
+                    break
+                kept.append(line)
+                used += len(line) + 1
+            block = "\n".join(kept).strip()
+        return block or None
     except Exception:
         # 事实块是「加分项」不是「必需品」：任何异常都静默降级成「本轮无事实」
         return None
@@ -3889,10 +4039,14 @@ def search_records_api():
 @app.route("/api/records/<int:record_id>", methods=["PUT"])
 def update_record(record_id):
     """整条覆盖式更新一条账目，并修正余额。前端编辑时会把表单里的全部字段一起发上来。"""
-    payload, error = _parse_record(request.get_json(silent=True))
+    raw = request.get_json(silent=True)
+    payload, error = _parse_record(raw)
     if error is not None:
         return error
 
+    # v0.16.21：整条覆盖更新只覆盖「本次明确传了」的两个新字段；
+    # 省略时传 None 让 DB 保留原值，避免编辑金额时把 AI 来源洗成 manual、
+    # 或把用户设过的「不计入」开关悄悄打开。前端切换开关时显式传 0/1 即可。
     updated, error_message = database.update_record(
         record_id,
         payload["amount"],
@@ -3905,6 +4059,9 @@ def update_record(record_id):
         payload["formula"],
         payload["to_account"],
         payload["fee"],
+        exclude_from_stats=payload["exclude_from_stats"]
+        if "exclude_from_stats" in (raw or {}) else None,
+        source=payload["source"] if "source" in (raw or {}) else None,
     )
     if error_message is not None:
         return jsonify(error=error_message), 400
@@ -6574,7 +6731,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.20"
+APP_VERSION_FALLBACK = "v0.16.21"
 
 
 def detect_version():

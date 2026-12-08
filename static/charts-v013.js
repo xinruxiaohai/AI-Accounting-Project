@@ -148,8 +148,11 @@
     // v0.15.5：收支对比柱状图 / 累计结余折线，各自一个 ECharts 实例
     compareChart: null,
     cumulativeChart: null,
-    // v0.15.4：分类占比环形图实例
+    // v0.15.4：分类占比图实例（v0.16.20+U3：饼图 / 环形图共用，形态见 categoryMode）
     categoryChart: null,
+    // U3（2026-12-08）：分类占比图形态。"pie"=标准实心饼图（默认，带分类标签+占比）；
+    // "donut"=原始环形图（中心显示本期合计）。用户疑问「饼图没实装」即指此卡，默认给真饼图。
+    categoryMode: "pie",
     // v0.16.20（F9）：资金流向桑基图 / 降级雷达图，共用同一个画布与实例
     sankeyChart: null,
     records: null,
@@ -291,7 +294,21 @@
     return raw.slice(0, 10);
   }
 
-  /** 把账目按当前周期分桶汇总 */
+  /**
+   * v0.16.21（X1 收口）：全站收支统计统一口径。
+   * 「不计入收支统计」（exclude_from_stats = 1）的账仍然留在账单明细里、也仍然动账户余额，
+   * 但不参与任何金额聚合：趋势 / 分类占比 / 汇总表 / 资金流向 / 近 6 个月对比 / 日均预测。
+   * 与后端口径同式（exclude_from_stats IS NULL OR exclude_from_stats = 0），
+   * 保证「账单页 · 首页 hero · 图表页 · 统计 API」四处一致。
+   * 注意：明细类渲染（账单列表、账单流水）不走这里，否则用户会以为账单丢了。
+   */
+  function countedRecords(records) {
+    return (records || []).filter(function (record) {
+      return Number((record && record.exclude_from_stats) || 0) !== 1;
+    });
+  }
+
+  /** 把账目按当前周期分桶汇总（只算计入统计的账，见 countedRecords） */
   function aggregate(records, range) {
     var buckets = range.buckets.map(function (bucket) {
       return {
@@ -306,7 +323,7 @@
     var startIso = isoDate(range.start);
     var endIso = isoDate(range.end);
 
-    records.forEach(function (record) {
+    countedRecords(records).forEach(function (record) {
       if (!record || (record.type !== "expense" && record.type !== "income")) {
         return;
       }
@@ -978,7 +995,7 @@
     for (i = 1; i <= meta.days; i += 1) {
       perDay.push({ day: i, amount: 0 });
     }
-    (pageState.records || []).forEach(function (record) {
+    countedRecords(pageState.records).forEach(function (record) {
       if (!record || record.type !== "expense") {
         return;
       }
@@ -1158,7 +1175,7 @@
     list.forEach(function (bucket) {
       lookup[bucket.key] = bucket;
     });
-    (pageState.records || []).forEach(function (record) {
+    countedRecords(pageState.records).forEach(function (record) {
       if (!record || (record.type !== "expense" && record.type !== "income")) {
         return;
       }
@@ -1552,7 +1569,8 @@
     var endIso = isoDate(range.end);
     var groups = {};
     var total = 0;
-    (records || []).forEach(function (record) {
+    // X1 收口：分类占比同样只算「计入统计」的账（与汇总表 / 后端分类统计同口径）
+    countedRecords(records).forEach(function (record) {
       if (!record || record.type !== "expense") { return; }
       var dateText = recordDateText(record);
       if (!dateText || dateText < startIso || dateText > endIso) { return; }
@@ -1600,24 +1618,64 @@
     return result;
   }
 
+  /**
+   * U3（2026-12-08）：分类占比 option。两种形态共用一个 ECharts 实例：
+   *   - pageState.categoryMode === "pie"（默认）：标准实心饼图，扇区标签「分类 ¥金额 (占比%)」；
+   *   - "donut"：原始环形图（中心「本期支出合计」），保留旧观感。
+   * 数据链路不变：仍吃 categorySlices() 的本地聚合结果（B4 category-rank 只供一句话洞察）。
+   * 窄屏（<=768）饼图隐藏扇区标签、改由底部滚动图例承接，避免长标签溢出画布。
+   */
   function categoryOption(result) {
     var palette = chartTokens();
     var textColor = palette.text || "#475569";
     var strongColor = palette.strong || "#1e293b";
     var surfaceColor = palette.surface || "#ffffff";
     var hasData = result.list.length > 0 && result.total > 0;
+    var isPie = pageState.categoryMode !== "donut";
+    var narrow = isNarrowScreen();
     var colors = categoryColors(result.list.length);
     var data = result.list.map(function (item, index) {
       return { name: item.name, value: item.value, itemStyle: { color: colors[index] } };
     });
+    // 扇区 / tooltip 文案：分类 + 金额 + 占比。params.percent 由 ECharts 给出，
+    // 测试或极端场景可能只给 name/value —— 这里始终用 value/total 自己算，口径唯一。
+    function slicePct(params) {
+      if (result.total > 0) {
+        return ((Number(params.value || 0) / result.total) * 100).toFixed(1);
+      }
+      return "0.0";
+    }
+    function labelText(params) {
+      return params.name + " ¥" + moneySafe(params.value).replace(/^¥/, "") + " (" + slicePct(params) + "%)";
+    }
+    var series = [
+      {
+        type: "pie",
+        name: "分类占比",
+        radius: isPie ? (narrow ? "62%" : "66%") : ["42%", "66%"],
+        center: ["50%", isPie ? "46%" : "50%"],
+        avoidLabelOverlap: true,
+        // 饼图（宽屏）显示「分类 ¥金额 (占比%)」；窄屏与环形图隐藏标签，靠图例 + tooltip
+        label: isPie && !narrow
+          ? { show: true, color: textColor, fontSize: 11, formatter: labelText }
+          : { show: false },
+        labelLine: isPie && !narrow ? { show: true, length: 10, length2: 8 } : { show: false },
+        itemStyle: { borderColor: surfaceColor, borderWidth: 2 },
+        emphasis: {
+          scale: true,
+          scaleSize: isPie ? 6 : 4,
+          label: isPie && !narrow ? { show: true, fontWeight: 700 } : { show: false },
+        },
+        data: data,
+      },
+    ];
     return {
       backgroundColor: "transparent",
       color: colors,
       tooltip: {
         trigger: "item",
         formatter: function (params) {
-          var pct = result.total > 0 ? ((params.value / result.total) * 100).toFixed(1) : "0.0";
-          return params.name + " · " + moneySafe(params.value) + " · " + pct + "%";
+          return params.name + " · " + moneySafe(params.value) + " · " + slicePct(params) + "%";
         },
       },
       // 图例移到底部、饼图居中：避免左右分栏时 graphic 文字定位偏移压到圆环
@@ -1635,31 +1693,26 @@
           }
         : { show: false },
       graphic: hasData
-        ? [
-            {
-              type: "text", left: "center", top: "42%",
-              style: { text: "本期支出合计", fill: textColor, fontSize: 11, textAlign: "center" },
-            },
-            {
-              type: "text", left: "center", top: "51%",
-              style: { text: moneySafe(result.total), fill: strongColor, fontSize: 16, fontWeight: 700, textAlign: "center" },
-            },
-          ]
+        ? isPie
+          ? [
+              // 实心饼图没有中心孔，合计放到图上方一行，信息不丢
+              {
+                type: "text", left: "center", top: 0,
+                style: { text: "本期支出合计 " + moneySafe(result.total), fill: strongColor, fontSize: 12, fontWeight: 700, textAlign: "center" },
+              },
+            ]
+          : [
+              {
+                type: "text", left: "center", top: "42%",
+                style: { text: "本期支出合计", fill: textColor, fontSize: 11, textAlign: "center" },
+              },
+              {
+                type: "text", left: "center", top: "51%",
+                style: { text: moneySafe(result.total), fill: strongColor, fontSize: 16, fontWeight: 700, textAlign: "center" },
+              },
+            ]
         : emptyGraphic("这段时间还没有支出记录", textColor),
-      series: [
-        {
-          type: "pie",
-          name: "分类占比",
-          radius: ["42%", "66%"],
-          center: ["50%", "50%"],
-          avoidLabelOverlap: true,
-          label: { show: false },
-          labelLine: { show: false },
-          itemStyle: { borderColor: surfaceColor, borderWidth: 2 },
-          emphasis: { scale: true, scaleSize: 4, label: { show: false } },
-          data: data,
-        },
-      ],
+      series: series,
     };
   }
 
@@ -1795,7 +1848,7 @@
     var expense = {};
     var incomeTotal = 0;
     var expenseTotal = 0;
-    (pageState.records || []).forEach(function (record) {
+    countedRecords(pageState.records).forEach(function (record) {
       if (!record) {
         return;
       }
@@ -2519,6 +2572,16 @@
     });
   }
 
+  /** U3：同步分类占比「饼图 / 环形」切换按钮的高亮与 aria-pressed */
+  function syncCategoryModeButtons() {
+    var buttons = document.querySelectorAll("[data-chart-category-mode]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      var active = button.getAttribute("data-chart-category-mode") === pageState.categoryMode;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
   function renderAll() {
     var records = pageState.records || [];
     var range = periodRange(pageState.period, pageState.anchor);
@@ -2541,6 +2604,7 @@
     watchPersona();
     syncPeriodButtons();
     syncSeriesButtons();
+    syncCategoryModeButtons();
     // B3-01：进页面 / 重绘时温和恢复上次选中的子菜单高亮（不强制滚动，避免打断阅读）
     syncSectionButtons(readStoredSection());
     // v0.16.20（F9）：记下本次渲染用的断点档位（resize 时据此判断要不要整页重绘）
@@ -2799,6 +2863,17 @@
       if (seriesButton) {
         pageState.series = seriesButton.getAttribute("data-chart-series");
         renderAll();
+        return;
+      }
+      // U3（2026-12-08）：分类占比「饼图 / 环形」切换，仅重绘该卡，不动其它图
+      var categoryModeButton = event.target.closest("[data-chart-category-mode]");
+      if (categoryModeButton) {
+        var mode = categoryModeButton.getAttribute("data-chart-category-mode");
+        if (mode !== pageState.categoryMode) {
+          pageState.categoryMode = mode === "donut" ? "donut" : "pie";
+          syncCategoryModeButtons();
+          renderCategory(periodRange(pageState.period, pageState.anchor));
+        }
         return;
       }
       var subnavButton = event.target.closest("[data-chart-section]");

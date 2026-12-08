@@ -9,9 +9,22 @@
  *   3. 到结束时间自动隐藏；隐藏时、服务器版本变化时、网络恢复时
  *      各触发一次全量数据刷新（页面自己暴露 window.__zhRefresh）；
  *   4. 每 60 秒再对一次时，后台改了通知不用刷新页面就能生效。
+ *
+ * v0.17.1（F11）· 顶部通知合并：
+ *   原先「停服公告」是一条独立的白色胶囊（#service-notice），与黄条上下叠放
+ *   共占 60px，用户反馈「占位置、不美观」。现在把它做成**内置常驻公告**，
+ *   永远排在有效通知的最前面，跟着这条黄条一起滚动；即使后台接口挂了、
+ *   或一条临时通知都没有，这条内置公告也照样显示（黄条常驻，不再隐藏）。
+ *   注意：state.notices 只存后台下发的原始数据（到期/轮询逻辑依赖它），
+ *   内置公告在 render() 里拼接，不污染后台数据结构。
  * ============================================================ */
 (function () {
   "use strict";
+
+  /* 内置常驻公告：不依赖任何接口，任何页面、任何登录态都会显示 */
+  var BUILTIN_NOTICES = [
+    { content: "《智汇账》暂停线上服务 · v0.17 预计 12/20 发布 · 客户端仍可离线使用 · 详情见公告页" }
+  ];
 
   var POLL_MS = 60000;
   var DESKTOP_SPEED = 68;   // px / 秒
@@ -74,6 +87,19 @@
   }
 
   /* ---------- 渲染 ---------- */
+
+  /* 真正要显示的列表 = 内置常驻公告 + 后台下发通知（内置的永远排最前面） */
+  function composeNotices(notices) {
+    var list = BUILTIN_NOTICES.map(function (item) {
+      return { content: item.content, builtin: true };
+    });
+    (notices || []).forEach(function (notice) {
+      if (notice && notice.content) {
+        list.push(notice);
+      }
+    });
+    return list;
+  }
 
   /* 每一组 = 所有生效通知 + 竖线分隔 + 组首/组尾的大段留白。
      留白放在 group 上而不是单条 item 上，复制多份做无缝循环时
@@ -144,6 +170,8 @@
     if (!track) {
       return;
     }
+    // 内置常驻公告永远在场：有后台通知就接在后面，没通知也照样显示
+    notices = composeNotices(notices);
     track.textContent = "";
 
     // 必须先显示再量宽度：#global-marquee[hidden] 是 display:none，
@@ -338,8 +366,10 @@
     checkVersion(data && data.version);
 
     if (!notices.length) {
-      hide();
+      // v0.17.1（F11）：后台没有生效的临时通知时，黄条不再整条藏起来——
+      // 里面还有内置常驻公告要显示，所以这里改成「只渲染内置公告」。
       window.clearTimeout(state.hideTimer);
+      render([]);
       // 「一旦获取不到生效的通知」就补一次全量刷新：
       //   * 由有变无（维护结束）→ 用户在离线期间盯着的旧数据要重拉；
       //   * 首屏本来就没有通知 → 同样对齐一次服务端最新账本。
@@ -382,6 +412,8 @@
     }
     state.booted = true;
     ensureNode();
+    // 先把内置常驻公告画出来（不等接口），避免首屏出现「黄条迟迟不出现」的空档
+    render([]);
     load();
     startPoll();
 
@@ -416,9 +448,8 @@
     // 手机 / 桌面切换时重新量宽度，滚动速度跟着变
     var query = window.matchMedia("(max-width: 640px)");
     var onChange = function () {
-      if (state.notices.length) {
-        render(state.notices);
-      }
+      // 内置公告常驻，任何情况下都要重量一次宽度（手机/桌面滚动速度不同）
+      render(state.notices);
     };
     if (query.addEventListener) {
       query.addEventListener("change", onChange);

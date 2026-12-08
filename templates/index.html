@@ -7,36 +7,36 @@
   <meta name="description" content="智汇账 · 您的 AI 资产管家：一分钟记清每一笔，预算、日历、图表与资产一屏掌握。">
   <meta name="theme-color" content="#2563eb">
   <!-- PWA：可从浏览器「安装」到桌面，离线也能打开基本界面 -->
-  <link rel="manifest" href="/manifest.json?v=0.16.20">
-  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.20">
+  <link rel="manifest" href="/manifest.json?v=0.16.21">
+  <link rel="icon" type="image/png" href="/static/images/logo-main.png?v=0.16.21">
   <!-- v0.13.7：苹果设备添加桌面固定用主 Logo（1024 源图，iOS 自行缩放）；v0.14.0 图标路径加版本号刷新缓存 -->
-  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.20">
+  <link rel="apple-touch-icon" href="/static/images/logo-main.png?v=0.16.21">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="智汇账">
   <!-- Bootstrap 5 已下载到 static/vendor，本地引用，断网也能用 -->
   <link rel="stylesheet" href="/static/vendor/bootstrap.min.css">
   <!-- 自己的样式放在 Bootstrap 之后，才能覆盖它 -->
-  <link rel="stylesheet" href="/static/style.css?v=0.16.20">
-  <link rel="stylesheet" href="/static/v0142.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/style.css?v=0.16.21">
+  <link rel="stylesheet" href="/static/v0142.css?v=0.16.21">
   <!-- v0.15：顶部临时通知跑马灯（首页 / 登录页 / 注册页共用，叠在 auth-gate 之上） -->
-  <link rel="stylesheet" href="/static/v0143.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/v0143.css?v=0.16.21">
   <!-- v0.15：手机号绑定 / 修改弹窗（磨砂玻璃） -->
-  <link rel="stylesheet" href="/static/v01432.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/v01432.css?v=0.16.21">
   <!-- v0.15：移动端 UI 优化末尾覆盖层（暖色强调 / 头像入口 / 筛选折叠） -->
-  <link rel="stylesheet" href="/static/v01435.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/v01435.css?v=0.16.21">
   <!-- v0.15.1：六套主题配色令牌 + 可访问性覆盖层（不 bump 版本串） -->
-  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/v0151-theme.css?v=0.16.21">
   <!-- v0.15.3 · Agent A：设置弹窗定尺（920×680）+ 侧边栏图标尺寸，只覆盖不重写 -->
-  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/settings-v0152.css?v=0.16.21">
   <!-- BIZ-V0151 业务专项覆盖层（月度结账 / 周期模板 / 报销进阶） -->
-  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/biz-v0151.css?v=0.16.21">
   <!-- v0.15.2：账户与分类实体图标 logo 呈现层（放在最后覆盖 object-fit） -->
-  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/entity-icons-v0152.css?v=0.16.21">
   <!-- v0.15.2 · Agent A：移动端页面栈（账户 → 全屏二级页），桌面端一条规则都不生效 -->
-  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.20">
-  <link rel="stylesheet" href="/static/voice-v017.css?v=0.16.20">
-  <link rel="stylesheet" href="/static/dashboard-v017.css?v=0.16.20">
+  <link rel="stylesheet" href="/static/mobile-stack-v0152.css?v=0.16.21">
+  <link rel="stylesheet" href="/static/voice-v017.css?v=0.16.21">
+  <link rel="stylesheet" href="/static/dashboard-v017.css?v=0.16.21">
   <!-- v0.15.5：图表页新增「收支对比 / 累计结余」两张卡片的局部样式。
        只作用于这两个 id，不改 style.css 里的既有规则；颜色一律取主题变量。 -->
   <style>
@@ -133,20 +133,10 @@
 <!-- 断网横幅：离线时红色常驻，恢复后绿色提示 2.5 秒自动收起 -->
 <div class="net-banner" id="net-banner" role="status" aria-live="polite"></div>
 
-<!-- v0.17：暂停线上服务公告，单行无缝滚动条。固定贴顶但不拦截操作；
-     两份相同文案首尾相接，CSS 动画平移 -50% 循环，完整正文见 docs/停服公告.md。 -->
-<div class="service-notice" id="service-notice" role="status" aria-live="polite"
-     aria-label="公告：《智汇账》暂停线上服务 · v0.17 预计 12/20 发布 · 客户端仍可离线使用 · 详情见公告页">
-  <div class="service-notice-bar">
-    <span class="service-notice-label">公告</span>
-    <div class="service-notice-viewport">
-      <div class="service-notice-track" aria-hidden="true">
-        <span class="service-notice-group">《智汇账》暂停线上服务 · v0.17 预计 12/20 发布 · 客户端仍可离线使用 · 详情见公告页</span>
-        <span class="service-notice-group">《智汇账》暂停线上服务 · v0.17 预计 12/20 发布 · 客户端仍可离线使用 · 详情见公告页</span>
-      </div>
-    </div>
-  </div>
-</div>
+<!-- v0.17.1（F11）：原先这里是一条独立的白色停服公告胶囊 #service-notice，
+     与上面的黄色通知条上下叠放共占 60px，用户反馈「占位置、不美观」。
+     现已删除，公告文案并入 #global-marquee（见 static/marquee-v0143.js 的
+     BUILTIN_NOTICES 内置常驻公告）。完整正文见 docs/停服公告.md。 -->
 
 <div class="app" id="app">
 
@@ -868,7 +858,7 @@
               </div>
             </div>
 
-            <!-- v0.16.20（F9）：消费人格展示卡（图表页顶部）
+            <!-- v0.16.21（F9）：消费人格展示卡（图表页顶部）
                  源节点 #v017-persona 由 dashboard-v017.js 写文案，本身嵌在首页预算卡里。
                  为了「不改 dashboard-v017.js、不动首页布局」，这里做的是**镜像展示**：
                  charts-v013.js 监听源节点的文字 / 类名 / hidden 变化，把同一个人格渲染成
@@ -890,7 +880,7 @@
               </div>
             </div>
 
-            <!-- v0.16.20（F9）：极值趋势 → 支出趋势与预测
+            <!-- v0.16.21（F9）：极值趋势 → 支出趋势与预测
                  月度维度下额外给：日均警戒线（markLine）+ 月底预测虚线（右轴累计口径） -->
             <div class="chart-card panel" id="chart-trend-card">
               <div class="chart-card-head">
@@ -906,7 +896,7 @@
               <div class="chart-canvas" id="chart-trend-main"></div>
             </div>
 
-            <!-- v0.16.20（F9）：收支对比 → 近 6 个月 收入 vs 支出
+            <!-- v0.16.21（F9）：收支对比 → 近 6 个月 收入 vs 支出
                  数据源优先 /api/insights/month-compare，失败时本地按 YYYY-MM 聚合兜底；
                  支出 > 收入的月份，柱子打警示红（国内「涨红」里超支语义）并标「超支」 -->
             <div class="chart-card panel" id="chart-compare-card">
@@ -919,19 +909,25 @@
               <div class="chart-canvas" id="chart-compare-main"></div>
             </div>
 
-            <!-- v0.15.4：分类占比（本期支出按一级分类聚合的环形图，颜色走 pieColors()） -->
+            <!-- v0.15.4：分类占比（本期支出按一级分类聚合，颜色走 pieColors()）
+                 U3（2026-12-08）：补「饼图 / 环形」切换——默认标准实心饼图（带分类标签+占比），
+                 可切回原环形图（中心合计）。用户疑问「饼图没实装」即指此卡。 -->
             <div class="chart-card panel" id="chart-category-card">
               <div class="chart-card-head">
                 <h3>分类占比</h3>
+                <div class="chart-series-switch" role="group" aria-label="切换饼图形态">
+                  <button class="chart-series-btn active" type="button" data-chart-category-mode="pie" aria-pressed="true">饼图</button>
+                  <button class="chart-series-btn" type="button" data-chart-category-mode="donut" aria-pressed="false">环形</button>
+                </div>
                 <span class="chart-summary-sub" id="chart-category-sub"></span>
                 <button class="chart-fullscreen-btn" type="button" aria-label="全屏查看" aria-pressed="false" data-chart-fullscreen="chart-category-card">⤢</button>
               </div>
-              <!-- v0.16.20（F9）：TOP1 分类 + 前三合计占比（数据源 /api/insights/category-rank，失败回退本地聚合） -->
+              <!-- v0.16.21（F9）：TOP1 分类 + 前三合计占比（数据源 /api/insights/category-rank，失败回退本地聚合） -->
               <p class="chart-insight-line" id="chart-category-note"></p>
               <div class="chart-canvas" id="chart-category-main"></div>
             </div>
 
-            <!-- v0.16.20（F9）：新增资金流向桑基卡（插在分类占比之后）
+            <!-- v0.16.21（F9）：新增资金流向桑基卡（插在分类占比之后）
                  数据源 /api/insights/sankey：收入分类 → 本月可用资金 → 支出分类 TOP；
                  后端 insufficient:true 或节点不足时，本卡自动降级为「消费均衡雷达」 -->
             <div class="chart-card panel" id="chart-sankey-card">
@@ -982,7 +978,7 @@
       <!-- ============ 我的 ============ -->
       <section class="page" id="page-profile">
         <div class="profile-grid">
-          <!-- v0.16.20（F10）：我的专属月度结单入口 —— 全宽英雄横幅。
+          <!-- v0.16.21（F10）：我的专属月度结单入口 —— 全宽英雄横幅。
                点开是 body 级全屏沉浸式深色弹窗（DOM 由 monthly-report-v020.js 自建，
                这里只留一个入口按钮，尽量减少对本文件的改动面）。
                有意不跟随主题：账单沉浸页固定深色，见 monthly-report-v020.css 顶部注释。 -->
@@ -1702,7 +1698,10 @@
           <div class="modal-content">
             <div class="modal-header">
               <h5 class="modal-title" id="contacts-modal-title">通讯录</h5>
-              <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+              <div class="contacts-head-actions">
+                <button type="button" class="btn btn-primary btn-sm" id="contacts-add-btn">+ 新增联系人</button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+              </div>
             </div>
             <div class="modal-body">
               <div class="contacts-body" id="contacts-body">
@@ -1760,6 +1759,16 @@
               </div>
               <!-- 公式实时计算结果显示在这里 -->
               <div class="formula-hint" id="amount-hint"></div>
+            </div>
+
+            <!-- 不计入收支统计：只影响统计/图表，账户余额照常变化；默认关闭 -->
+            <div class="col-12" id="exclude-stats-col">
+              <label class="exclude-switch" for="exclude-from-stats">
+                <input type="checkbox" id="exclude-from-stats">
+                <span class="exclude-switch-track"><span class="exclude-switch-dot"></span></span>
+                <span class="exclude-switch-text">不计入收支统计</span>
+              </label>
+              <div class="formula-hint exclude-switch-hint">仅影响统计与图表，账户余额照常变化</div>
             </div>
 
             <!-- v0.16.3（B3-04）：常用金额快捷行。点一下只做「填值」，
@@ -1903,6 +1912,17 @@
       <div class="modal-body">
         <!-- 内容由 script.js 按记录逐行填充 -->
         <div class="detail-grid" id="detail-body"></div>
+        <!-- 不计入收支统计：开关即改即存；明细与余额照常显示，只从统计口径剔除 -->
+        <div class="exclude-stats-block" id="exclude-stats-block">
+          <label class="exclude-switch" for="exclude-stats-toggle">
+            <input type="checkbox" id="exclude-stats-toggle">
+            <span class="exclude-switch-track"><span class="exclude-switch-dot"></span></span>
+            <span class="exclude-switch-text">不计入收支统计</span>
+          </label>
+          <div class="formula-hint exclude-switch-hint" id="exclude-stats-hint">
+            仅影响统计与图表，账户余额照常变化；明细仍会显示。
+          </div>
+        </div>
         <!-- 报销：只有支出账目显示，开关开启后展开报销人 / 金额 -->
         <div class="reimb-block" id="reimb-block" hidden>
           <label class="reimb-switch" for="reimb-toggle">
@@ -2047,7 +2067,7 @@
           <button type="button" class="settings-tab" data-settings-tab="account"
                   role="tab" aria-selected="false">账户与密码</button>
           <button type="button" class="settings-tab" data-settings-tab="help" role="tab" aria-selected="false">帮助与反馈</button>
-          <!-- v0.16.20（A2）：AI 功能开关。只做本地偏好（localStorage zhz_ai_prefs_v1），
+          <!-- v0.16.21（A2）：AI 功能开关。只做本地偏好（localStorage zhz_ai_prefs_v1），
                不改变记账 / 统计链路；具体生效由 static/ai-prefs-v019.js 统一接管。 -->
           <button type="button" class="settings-tab" data-settings-tab="ai" role="tab" aria-selected="false">AI 功能</button>
         </div>
@@ -2601,7 +2621,7 @@
           </div>
         </div>
 
-        <!-- ================= v0.16.20（A2）：AI 功能（1 总开关 + 5 细分开关 + 隐私承诺） =================
+        <!-- ================= v0.16.21（A2）：AI 功能（1 总开关 + 5 细分开关 + 隐私承诺） =================
              状态只存 localStorage["zhz_ai_prefs_v1"]，默认全开（不改变老用户行为）。
              真实生效点全部由 static/ai-prefs-v019.js 接管：入口隐藏 / 置灰 / 只读 + 点击拦截，
              不碰记账 CRUD、看板基础统计与预算环。 -->
@@ -3001,7 +3021,7 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
       </div>
       <div class="modal-body">
-        <!-- v0.16.20：语音可见状态条（聆听 / 已识别 / 降级 / 失败），由 voice-v017.js 驱动 -->
+        <!-- v0.16.21：语音可见状态条（聆听 / 已识别 / 降级 / 失败），由 voice-v017.js 驱动 -->
         <div class="voice-status" id="ai-voice-status" role="status" aria-live="polite" aria-atomic="true" hidden></div>
         <textarea class="form-control ai-textarea" id="ai-input" rows="4" maxlength="200"
                   placeholder="您可以输入：昨天买咖啡25 / 借给小王50 / 添加联系人老李..."></textarea>
@@ -3507,13 +3527,16 @@
                  C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 33 325 30 302 30 282
                  C 30 273 17 275 11 270 C 6 262 6 256 11 249 C 17 243 30 243 31 234
                  C 34 214 41 192 46 170 C 60 130 80.7 106.4 90.7 104 Z"/>
-        <!-- 四套表情，靠 #fab 状态类切换；坐标与 v0.16.6 收细后的线宽保持原样 -->
+        <!-- 四套表情，靠 #fab 状态类切换；坐标与 v0.16.6 收细后的线宽保持原样。
+             v0.16.21（U2）：默认嘴与说话下巴上移，和 script.js mascotSvgHtml() 的
+             M158 188 Q180 199 202 188 / cy=193 ry=8 对齐，避免首帧闪旧位置、也避免
+             缩到 FAB 尺寸后嘴角粘住胸口 logo（y=216）。 -->
         <g class="mascot-face face-default" fill="#0A1420">
           <g class="mascot-eyes">
             <circle cx="152.5" cy="168" r="15.5"/>
             <circle cx="207.5" cy="168" r="15.5"/>
           </g>
-          <path d="M158 194 Q180 206 202 194" fill="none" stroke="#0A1420" stroke-width="4.4"
+          <path d="M158 188 Q180 199 202 188" fill="none" stroke="#0A1420" stroke-width="4.4"
                 stroke-linecap="round" opacity="0.78"/>
         </g>
         <g class="mascot-face face-drag" fill="none" stroke="#0A1420" stroke-linecap="round"
@@ -3532,7 +3555,7 @@
         <g class="mascot-face face-talk">
           <circle cx="152.5" cy="168" r="15.5" fill="#0A1420"/>
           <circle cx="207.5" cy="168" r="15.5" fill="#0A1420"/>
-          <g class="mascot-jaw"><ellipse cx="180" cy="212" rx="14" ry="9" fill="#0A1420"/></g>
+          <g class="mascot-jaw"><ellipse cx="180" cy="193" rx="14" ry="8" fill="#0A1420"/></g>
         </g>
         <!-- 胸口品牌 Z+4：与大稿同一 symbol；小于 72px 时换成加粗 Z 保证可辨，
              不再是盾牌/绿点。类名 mascot-chest-compact 由 mascotApplySize() 按实时尺寸切换。 -->
@@ -3582,7 +3605,7 @@
   <div class="mascot-chat-body" id="mascot-chat-body" role="log" aria-live="polite">
     <p class="mascot-chat-empty" id="mascot-chat-empty">我是小幽，记账的事都可以问我</p>
   </div>
-  <!-- v0.16.20：聊天内语音可见状态条（与 AI 弹窗同一套文案与动效） -->
+  <!-- v0.16.21：聊天内语音可见状态条（与 AI 弹窗同一套文案与动效） -->
   <div class="voice-status voice-status--chat" id="mascot-chat-voice-status"
        role="status" aria-live="polite" aria-atomic="true" hidden></div>
   <form class="mascot-chat-foot" id="mascot-chat-form">
@@ -3602,7 +3625,7 @@
         <path d="m14.4 14.4 1.9-1.9a1.6 1.6 0 0 1 2.3 0L21 15"></path>
       </svg>
     </button>
-    <!-- v0.16.20：聊天框语音（与 #ai-voice-btn 同一套能力；识别文字只填框，不自动发送） -->
+    <!-- v0.16.21：聊天框语音（与 #ai-voice-btn 同一套能力；识别文字只填框，不自动发送） -->
     <button class="icon-btn mascot-chat-voice" type="button" id="mascot-chat-voice"
             style="flex:0 0 auto"
             aria-label="按住说话，松开识别" title="按住说话，松开识别">
@@ -3775,46 +3798,46 @@
 <script src="/static/vendor/echarts.min.js"></script>
 <!-- Sortable：分类 / 账户拖拽排序，本地引入 -->
 <script src="/static/vendor/sortable.min.js"></script>
-<script src="/static/auth-v012.js?v=0.16.20"></script>
-<script src="/static/access-guard.js?v=0.16.20"></script>
+<script src="/static/auth-v012.js?v=0.16.21"></script>
+<script src="/static/access-guard.js?v=0.16.21"></script>
 <!-- v0.16.10（G）：小幽灵 3D 待机渲染。文件缺失时浏览器静默跳过，script.js 自动回退 SVG。 -->
-<script src="/static/three.min.js?v=0.16.20"></script>
-<script src="/static/mascot3d.js?v=0.16.20"></script>
+<script src="/static/three.min.js?v=0.16.21"></script>
+<script src="/static/mascot3d.js?v=0.16.21"></script>
 <!-- v0.16.10（H）：应用内图片选择器，必须在 script.js 之前加载，拦截原生 input[type=file][accept*=image] -->
-<link rel="stylesheet" href="/static/photo-picker.css?v=0.16.20">
-<script src="/static/photo-picker.js?v=0.16.20"></script>
+<link rel="stylesheet" href="/static/photo-picker.css?v=0.16.21">
+<script src="/static/photo-picker.js?v=0.16.21"></script>
 <!-- 业务逻辑：切页、三栏看板、账单表格、记账弹窗、资产页、分类管理、日历、通知、主题 -->
-<script src="/static/script.js?v=0.16.20"></script>
+<script src="/static/script.js?v=0.16.21"></script>
 <!-- v0.15.2 · Agent A：包装 script.js 的 selectAccount，实现移动端页面栈（不改 script.js 本体） -->
-<script src="/static/mobile-stack-v0152.js?v=0.16.20" defer></script>
+<script src="/static/mobile-stack-v0152.js?v=0.16.21" defer></script>
   <!-- BIZ-V0151 业务专项：独立 JS，避免与 F 并行期的 script.js 冲突 -->
-  <script src="/static/biz-v0151.js?v=0.16.20"></script>
+  <script src="/static/biz-v0151.js?v=0.16.21"></script>
 <!-- v0.15：全局跑马灯。放在 script.js 之后，才能拿到 window.__zhRefresh -->
-<script src="/static/marquee-v0143.js?v=0.16.20" defer></script>
-<script src="/static/charts-v013.js?v=0.16.20"></script>
+<script src="/static/marquee-v0143.js?v=0.16.21" defer></script>
+<script src="/static/charts-v013.js?v=0.16.21"></script>
 <!-- v0.13.3：投资账户双视图看板（持仓 / 流水），依赖 script.js 的公共设施，必须放在它之后 -->
-<script src="/static/invest-v0133.js?v=0.16.20"></script>
+<script src="/static/invest-v0133.js?v=0.16.21"></script>
 <!-- v0.14.2：我的反馈对话流（依赖 script.js 的工单列表，必须放在它之后）；v0.15.3 起权限管理面板已从用户端移除 -->
-<script src="/static/user-feedback-v0142.js?v=0.16.20"></script>
+<script src="/static/user-feedback-v0142.js?v=0.16.21"></script>
 <!-- v0.15.4：设置页「最近登录设备」面板（按需加载，独立于 script.js） -->
-<script src="/static/login-devices-v0154.js?v=0.16.20"></script>
+<script src="/static/login-devices-v0154.js?v=0.16.21"></script>
 <!-- v0.15.4：移动端资产页 —— 顶栏搜索收成图标 + 点开浮层（只在 ≤575.98px 生效） -->
-<script src="/static/mobile-assets-v0154.js?v=0.16.20"></script>
+<script src="/static/mobile-assets-v0154.js?v=0.16.21"></script>
 <!-- v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义（独立文件，只在既有骨架上做增量） -->
-<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.20">
-<script src="/static/mutong-v0156.js?v=0.16.20" defer></script>
-<script src="/static/voice-v017.js?v=0.16.20" defer></script>
-<script src="/static/dashboard-v017.js?v=0.16.20" defer></script>
-<!-- v0.16.20（A2）：AI 功能设置开关。独立文件，必须在 script.js / dashboard-v017.js 之后，
+<link rel="stylesheet" href="/static/mutong-v0156.css?v=0.16.21">
+<script src="/static/mutong-v0156.js?v=0.16.21" defer></script>
+<script src="/static/voice-v017.js?v=0.16.21" defer></script>
+<script src="/static/dashboard-v017.js?v=0.16.21" defer></script>
+<!-- v0.16.21（A2）：AI 功能设置开关。独立文件，必须在 script.js / dashboard-v017.js 之后，
      只读它们的节点与全局函数，不反向修改业务代码。 -->
-<script src="/static/ai-prefs-v019.js?v=0.16.20" defer></script>
+<script src="/static/ai-prefs-v019.js?v=0.16.21" defer></script>
 
-<!-- v0.16.20（F10）：我的专属月度结单。
+<!-- v0.16.21（F10）：我的专属月度结单。
      html2canvas 走本地 vendor（1.4.1），导出 PNG 不依赖任何 CDN；
      样式与逻辑各自独立成文件，不碰 script.js / charts-v013.js。 -->
-<link rel="stylesheet" href="/static/monthly-report-v020.css?v=0.16.20">
-<script src="/static/vendor/html2canvas.min.js?v=0.16.20"></script>
-<script src="/static/monthly-report-v020.js?v=0.16.20" defer></script>
+<link rel="stylesheet" href="/static/monthly-report-v020.css?v=0.16.21">
+<script src="/static/vendor/html2canvas.min.js?v=0.16.21"></script>
+<script src="/static/monthly-report-v020.js?v=0.16.21" defer></script>
 
 </body>
 </html>
