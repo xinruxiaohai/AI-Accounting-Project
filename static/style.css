@@ -164,6 +164,124 @@ body {
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+/* ==================================================================
+ * 金额数字字体：Barlow（自托管，见 static/fonts/Barlow-*.woff2）
+ *
+ * 只作用于「金额 / 数字 / 时间」这类等宽数字元素，body 全局字体不动。
+ * Barlow 只包含拉丁字母与数字，中文没有字形，会自然回落到下面字体栈里的
+ * 系统中文字体（微软雅黑 / 苹方 / 冬青黑），所以挂上 Barlow 后中文观感完全不变。
+ * 等宽数字（tabular-nums）保证数字滚动时宽度不抖，Barlow 同样满足。
+ * ================================================================== */
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("fonts/Barlow-400.woff2?v=0.16.19.4") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("fonts/Barlow-600.woff2?v=0.16.19.4") format("woff2");
+}
+@font-face {
+  font-family: "Barlow";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("fonts/Barlow-700.woff2?v=0.16.19.4") format("woff2");
+}
+
+/* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
+.col-time,
+#record-list td.col-time,
+.col-amount,
+.cal-figures,
+.cal-sum,
+.year-line strong,
+.account-group-total,
+.account-card-balance,
+.hero-currency,
+.hero-month,
+.hero-number,
+.hero-meta strong,
+.budget-ring-text strong,
+.budget-line strong,
+.recent-day-total,
+.recent-time,
+.recent-amount,
+.cal-footer-net,
+.cal-footer-sub strong,
+.detail-val.is-amount,
+.notice-date,
+.debt-amount,
+.assets-hero-value,
+.assets-hero-sub strong,
+.asset-mini-value,
+.day-head-sub,
+.feed-month-sub,
+.feed-day-sub,
+.feed-time,
+.feed-amount,
+.feed-balance,
+.asset-stat-value,
+.account-row-balance,
+.stat-detail-amount,
+#asset-net,
+#asset-total,
+#hero-expense,
+#hero-income,
+#hero-net,
+.bills-tree-month-sub,
+.bills-summary,
+.bills-table .bills-col-date,
+.bills-table .bills-col-time,
+.bills-table .bills-col-amount,
+.bills-table .bills-col-balance,
+.feed-year-sub,
+.budget-main strong,
+.budget-sub strong,
+.ai-thumb-index,
+.account-balance-value,
+.search-pop-amount,
+.chart-metric-value,
+.chart-summary-table tbody td,
+.account-group-meta,
+.invest-hero-value,
+.invest-pl-line,
+.invest-holding-pl .invest-pl-amount,
+.invest-holding-pl .invest-pl-percent,
+.invest-summary-item strong,
+.invest-platform-value,
+.invest-holding-sub,
+.invest-holding-value,
+.invest-holding-cost,
+.invest-candidate-ticker,
+.bubble-card-value,
+.invest-confirm-value,
+.invest-hero-cash,
+.ticket-time,
+#page-assets .assets-hero-sub strong,
+#page-assets .asset-stat-value,
+#page-assets .accounts-panel .account-group-total,
+#page-assets .accounts-panel .account-row-balance,
+.bills-card-month .bills-month-sub,
+.io-account-mv,
+.io-account-pl,
+.io-holding-ticker,
+.io-holding-pl,
+.io-kv b,
+.mascot-activity-text,
+#mascot-size-text,
+.mascot-size-text {
+  font-family: "Barlow", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", sans-serif;
+}
+
+
+
 /* 整个应用：左右两栏，铺满一屏，不出现整页滚动条 */
 .app {
   display: flex;
@@ -12100,9 +12218,12 @@ body.has-avatar-lightbox {
   display: none;
 }
 
-/* 手机端底栏高度常量：FAB / 内容区留白都按它算，改一处即可 */
+/* 手机端底栏高度常量：FAB / 内容区留白都按它算，改一处即可。
+   v0.17 中央记账键：52px 的圆钮把底栏内容行从 46px 撑到 52px，
+   实高 = 1px 上边框 + 6 + 52 + 6 = 65px，所以常量从 58px 调到 65px
+   （FAB / 气泡 / 内容区留白全部读这个变量，改这一处即可保持避让一致）。 */
 :root {
-  --mtab-h: 58px;
+  --mtab-h: 65px;
 }
 
 /* 底部 Tab Bar 默认完全不参与布局；只有 ≤768px 的媒体查询里才 display: grid */
@@ -12413,7 +12534,10 @@ body.has-avatar-lightbox {
     bottom: 0;
     z-index: 1040;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    /* 5 个 tab + 1 个中央记账键。左侧 3  tab 用 2fr、右侧 2 个 tab 用 3fr，
+       中间第 4 列固定 52px 正好等于圆钮直径：3×2fr = 2×3fr，
+       左右两组等宽，圆钮中心因此严格落在视口 50%（不再偏右半个槽）。 */
+    grid-template-columns: repeat(3, minmax(0, 2fr)) 52px repeat(2, minmax(0, 3fr));
     padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
     background: var(--surface);
     border-top: 1px solid var(--line);
@@ -12450,6 +12574,52 @@ body.has-avatar-lightbox {
 
   .mtab-item:active {
     background: var(--surface-3);
+  }
+
+  /* ---------- 中央凸起记账键 ----------
+     不属于 .mtab-item（没有 data-page），不参与 switchPage 的高亮与切页；
+     只管一件事：点击唤出「记一笔」弹窗。 */
+  .mtab-add {
+    justify-self: center;
+    align-self: center;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--brand-blue) 0%, var(--brand-blue-ink) 100%);
+    color: #fff;
+    cursor: pointer;
+    /* 上移 16px 形成凸起：只是视觉位移，不改变行高（底栏仍是 --mtab-h = 65px） */
+    transform: translateY(-16px);
+    /* 外圈用底栏底色描 5px，凸起与底栏之间留一条缝，观感更像「嵌在导航里」 */
+    box-shadow: 0 10px 20px rgba(37, 99, 235, 0.34), 0 0 0 5px var(--surface);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mtab-add svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+  }
+
+  .mtab-add:hover {
+    transform: translateY(-17px);
+    box-shadow: 0 12px 22px rgba(37, 99, 235, 0.4), 0 0 0 5px var(--surface);
+  }
+
+  .mtab-add:active {
+    transform: translateY(-14px) scale(0.95);
+    filter: brightness(0.96);
+  }
+
+  .mtab-add:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 4px;
   }
 }
 
@@ -14917,7 +15087,7 @@ body.is-sidebar-collapsed #sidebar-toggle {
   }
   .mobile-tabbar {
     display: grid !important;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 2fr)) 52px repeat(2, minmax(0, 3fr));
     padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
   }
 

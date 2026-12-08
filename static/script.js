@@ -9268,6 +9268,16 @@ function bindEvents() {
     openRecordModal({});
   });
 
+  // v0.17 移动端底栏中央记账键：只唤出「记一笔」弹窗。
+  // 它不是 tab（没有 data-page，不参与 switchPage）；记账也不属于 AI 功能，
+  // 所以不受 AI 功能设置里的 master / text 开关控制。
+  var mtabAdd = $("mtab-add-record");
+  if (mtabAdd) {
+    mtabAdd.addEventListener("click", function () {
+      openRecordModal({});
+    });
+  }
+
   // 侧边栏
   document.querySelectorAll(".nav-item").forEach(function (item) {
     item.addEventListener("click", function (event) {
