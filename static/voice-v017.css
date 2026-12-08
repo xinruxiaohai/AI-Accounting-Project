@@ -1,4 +1,4 @@
-/* 智汇账 · v0.16.17 语音输入按钮 + AI 气泡打字光标（独立样式层） */
+/* 智汇账 · v0.16.18 语音输入按钮（按住说话）+ AI 气泡打字光标（独立样式层） */
 
 .ai-voice-row {
   display: flex;
@@ -24,6 +24,9 @@
   cursor: pointer;
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
   -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .ai-voice-btn svg {
@@ -50,9 +53,20 @@
   display: none !important;
 }
 
-.ai-voice-btn.is-working {
+.ai-voice-btn.is-pending {
+  opacity: 0.82;
+  cursor: wait;
+  border-color: var(--brand-blue, var(--accent, #2563eb));
+}
+
+.ai-voice-btn.is-working,
+.ai-voice-btn:disabled {
   opacity: 0.72;
   cursor: progress;
+}
+
+.ai-voice-btn .ai-voice-label {
+  white-space: nowrap;
 }
 
 .ai-voice-btn.is-recording {
@@ -84,6 +98,12 @@
 [data-theme="dark"] .ai-voice-btn.is-recording {
   background: rgba(239, 68, 68, 0.16);
   color: #ff8b8b;
+  border-color: rgba(255, 139, 139, 0.7);
+}
+
+[data-theme="dark"] .ai-voice-btn.is-pending {
+  border-color: var(--brand-blue, #7aa2ff);
+  color: var(--brand-blue, #7aa2ff);
 }
 
 /* 打字视觉：原逐字定时器在 script.js，这里只控制光标出现/消失的节奏 */
@@ -141,6 +161,11 @@
   .ai-voice-btn {
     height: 38px;
     padding: 0 14px;
+    touch-action: none;
+  }
+
+  .ai-voice-btn.is-recording {
+    transform: scale(1.03);
   }
 }
 

@@ -2240,6 +2240,72 @@ def create_record_by_ai_asr():
         )
 
 
+@app.route("/api/asr/xunfei", methods=["POST"])
+@login_required
+def create_record_by_xunfei_asr():
+    """讯飞 IAT 语音转写：multipart 字段 audio（16kHz WAV）-> 只回文字，绝不写库。
+
+    身份沿用全局 before_request JWT 守卫 + @login_required 二次确认；
+    未配置 / 依赖缺失 / 上游失败 / 超时 / 入参超限，一律 HTTP 200 返回
+    {"ok": false, "fallback": "web_speech", "reason": "..."}，由前端无缝切 Web Speech。
+    任何异常文案都是固定短句，不带堆栈、签名或密钥；日志只记元数据，不记音频与转写正文。
+    """
+    started = time.perf_counter()
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+    size = 0
+    ext = "none"
+    ok = False
+
+    def _fallback(reason):
+        return jsonify({"ok": False, "fallback": "web_speech", "reason": reason}), 200
+
+    try:
+        upload = request.files.get("audio")
+        if upload is None:
+            return _fallback("未提供音频文件")
+
+        filename = upload.filename or ""
+        candidate_ext = os.path.splitext(os.path.basename(filename))[1].lower().lstrip(".")
+        if re.fullmatch(r"[a-z0-9]{1,8}", candidate_ext):
+            ext = candidate_ext
+
+        raw = upload.read(ASR_MAX_BYTES + 1)
+        size = len(raw)
+        if not raw:
+            return _fallback("音频内容为空")
+        if size > ASR_MAX_BYTES:
+            return _fallback("音频超过 2MB 限制")
+        if size / ASR_BYTES_PER_SECOND > ASR_MAX_SECONDS:
+            return _fallback("音频超过 30 秒限制")
+
+        if not ai_service.is_xunfei_configured():
+            return _fallback("讯飞 ASR 未配置或依赖缺失")
+        try:
+            text = ai_service.transcribe_audio_xunfei(raw)
+        except Exception:
+            # 不回显 exc 文案：上游消息可能带 URL / 签名 / 密钥片段
+            return _fallback("语音识别服务暂时不可用")
+        if not text or not text.strip():
+            return _fallback("未识别到语音内容")
+        ok = True
+        return jsonify({"ok": True, "text": text.strip()}), 200
+    except Exception:
+        # 增强功能绝不把主链路打成 500
+        return _fallback("语音识别服务暂时不可用")
+    finally:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        app.logger.info(
+            "[asr-xunfei] uid=%s bytes=%s ext=%s ms=%s ok=%s",
+            uid,
+            size,
+            ext,
+            elapsed_ms,
+            ok,
+        )
+
+
 @app.route("/api/records/ai/image", methods=["POST"])
 def create_record_by_ai_image():
     """截图记账：前端上传的【原图 Base64】-> 视觉模型识别 -> 服务端压缩 -> 压缩图落盘 + 账目入库。
@@ -6495,7 +6561,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.17"
+APP_VERSION_FALLBACK = "v0.16.18"
 
 
 def detect_version():

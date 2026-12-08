@@ -24,15 +24,19 @@ from __future__ import annotations
 
 import base64
 import difflib
+import hashlib
+import hmac
 import json
 import os
 import queue
 import re
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
+from email.utils import formatdate
 from typing import Any, Optional
 
 from dotenv import load_dotenv
@@ -65,6 +69,19 @@ ASR_FORMAT_MAP = {
     ".amr": "amr",
     ".m4a": "m4a",
 }
+# v0.16.18 X2：讯飞实时语音转写 IAT（WebSocket v2）+ 前端 16kHz WAV。
+XUNFEI_APP_ID_ENV = "XUNFEI_APP_ID"
+XUNFEI_API_KEY_ENV = "XUNFEI_API_KEY"
+XUNFEI_API_SECRET_ENV = "XUNFEI_API_SECRET"
+XUNFEI_IAT_HOST = "iat-api.xfyun.cn"
+XUNFEI_IAT_PATH = "/v2/iat"
+XUNFEI_IAT_WS_URL = "wss://" + XUNFEI_IAT_HOST + XUNFEI_IAT_PATH
+# 契约草稿写 intypeasengreent；讯飞 IAT 常见可值 intp60srt / intent，
+# 这里用官方示例常用的 intp60srt。若上游报引擎不支持，改这一个常量即可。
+XUNFEI_ENGINE_TYPE = "intp60srt"
+XUNFEI_FRAME_BYTES = 6400       # 每帧约 6.4KB，与 40ms 间隔配套
+XUNFEI_FRAME_INTERVAL = 0.04    # 40ms 间隔，模拟真实语音流
+XUNFEI_WS_TIMEOUT = 15.0        # 握手 / 单次 recv 超时（秒）
 REQUEST_TIMEOUT = 20.0
 # 视觉模型要先把图片编码进上下文，明显比纯文本慢，单独给更长的超时
 VISION_TIMEOUT = 45.0
@@ -688,6 +705,174 @@ def transcribe_audio(audio_bytes: bytes, filename: str = "") -> str:
     if not text:
         raise AIServiceUpstreamError("未识别到语音内容")
     return text
+
+
+# ---------------- v0.16.18 X2：讯飞 IAT WebSocket v2 转写（优雅降级） ----------------
+
+def _xunfei_auth_params(api_key: str, api_secret: str, date_value: Optional[str] = None) -> dict:
+    """按讯飞官方 WebSocket v2 规则生成握手参数（纯计算，不发网络、不打印密钥）。
+
+    官方签名串是三行，第三行是 `GET /v2/iat HTTP/1.1`，**没有** `request-line:` 前缀；
+    网上旧教程多写了一行前缀，会导致 401。date 必须是 UTC RFC1123 且带 GMT。
+    `date_value` 仅供离线自测复现官方示例，正常调用留空。
+    """
+    date = date_value or formatdate(usegmt=True)
+    signature_origin = (
+        "host: " + XUNFEI_IAT_HOST + "\n"
+        + "date: " + date + "\n"
+        + "GET " + XUNFEI_IAT_PATH + " HTTP/1.1"
+    )
+    signature = base64.b64encode(
+        hmac.new(
+            api_secret.encode("utf-8"),
+            signature_origin.encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+    ).decode("ascii")
+    authorization_origin = (
+        'api_key="%s",algorithm="hmac-sha256",headers="host date request-line",signature="%s"'
+        % (api_key, signature)
+    )
+    authorization = base64.b64encode(authorization_origin.encode("utf-8")).decode("ascii")
+    return {
+        "authorization": authorization,
+        "date": date,
+        "host": XUNFEI_IAT_HOST,
+    }
+
+
+def _xunfei_ws_url(api_key: str, api_secret: str) -> str:
+    """拼出带鉴权查询参数的 IAT WebSocket URL。"""
+    params = _xunfei_auth_params(api_key, api_secret)
+    return XUNFEI_IAT_WS_URL + "?" + urllib.parse.urlencode(params)
+
+
+def is_xunfei_configured() -> bool:
+    """三项凭证齐全且非空、websocket-client 可导入才走讯飞；否则走 Web Speech。
+
+    不发网络请求、不打印任何密钥；.env.example 的占位符也视作未配置，
+    避免用户直接复制示例文件后反复打上游 401。
+    """
+    names = (XUNFEI_APP_ID_ENV, XUNFEI_API_KEY_ENV, XUNFEI_API_SECRET_ENV)
+    values = [os.getenv(name, "").strip() for name in names]
+    if not all(values):
+        return False
+    if any(v in {"your_app_id", "your_api_key", "your_api_secret"} for v in values):
+        return False
+    try:
+        import websocket  # noqa: F401  仅探测依赖是否存在，不在此处建连接
+    except Exception:
+        return False
+    return True
+
+
+def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
+    """把一段 16kHz/16bit/mono WAV 交给讯飞 IAT，成功只返回转写文字。
+
+    失败统一抛 AIServiceError（上游/握手/超时/解析失败抛子类 AIServiceUpstreamError），
+    由 app.py 映射成 200 fallback JSON。这里不写库、不记日志、不碰任何用户数据。
+    """
+    if not isinstance(wav_bytes, (bytes, bytearray)) or not wav_bytes:
+        raise AIServiceError("音频内容为空")
+    if len(wav_bytes) > ASR_MAX_BYTES:
+        raise AIServiceError("音频超过 2MB 限制")
+
+    app_id = os.getenv(XUNFEI_APP_ID_ENV, "").strip()
+    api_key = os.getenv(XUNFEI_API_KEY_ENV, "").strip()
+    api_secret = os.getenv(XUNFEI_API_SECRET_ENV, "").strip()
+    if not (app_id and api_key and api_secret):
+        raise AIServiceError("讯飞 ASR 未配置")
+    try:
+        import websocket
+    except Exception as exc:
+        raise AIServiceError("讯飞 ASR 依赖缺失") from exc
+
+    url = _xunfei_ws_url(api_key, api_secret)
+    ws = None
+    try:
+        ws = websocket.create_connection(url, timeout=XUNFEI_WS_TIMEOUT)
+        payload = bytes(wav_bytes)
+        first = payload[:XUNFEI_FRAME_BYTES]
+        ws.send(
+            json.dumps(
+                {
+                    "common": {"app_id": app_id},
+                    "business": {
+                        "engine_type": XUNFEI_ENGINE_TYPE,
+                        "aue": "raw",
+                        "audio_format": "wav",
+                        "sample_rate": 16000,
+                    },
+                    "data": {
+                        "status": 0,
+                        "format": "wav",
+                        "audio": base64.b64encode(first).decode("ascii"),
+                    },
+                },
+                ensure_ascii=False,
+            )
+        )
+        offset = len(first)
+        while offset < len(payload):
+            chunk = payload[offset:offset + XUNFEI_FRAME_BYTES]
+            offset += len(chunk)
+            time.sleep(XUNFEI_FRAME_INTERVAL)
+            ws.send(
+                json.dumps(
+                    {
+                        "data": {
+                            "status": 1,
+                            "format": "wav",
+                            "audio": base64.b64encode(chunk).decode("ascii"),
+                        }
+                    },
+                    ensure_ascii=False,
+                )
+            )
+        time.sleep(XUNFEI_FRAME_INTERVAL)
+        ws.send(
+            json.dumps({"data": {"status": 2, "format": "wav", "audio": ""}})
+        )
+
+        pieces: list[str] = []
+        while True:
+            raw = ws.recv()
+            if not raw:
+                continue
+            message = json.loads(raw)
+            if not isinstance(message, dict):
+                raise AIServiceUpstreamError("语音识别服务返回异常")
+            if message.get("code", 0) not in (0, "0"):
+                # 不把上游 err_msg / URL / 签名透给前端，避免泄露密钥与诊断信息
+                raise AIServiceUpstreamError("语音识别服务暂时不可用")
+            data = message.get("data")
+            if not isinstance(data, dict):
+                continue
+            result = data.get("result")
+            if isinstance(result, dict):
+                for segment in result.get("ws") or []:
+                    if not isinstance(segment, dict):
+                        continue
+                    for word in segment.get("cw") or []:
+                        if isinstance(word, dict) and isinstance(word.get("w"), str):
+                            pieces.append(word["w"])
+            if data.get("status") == 2:
+                break
+        text = "".join(pieces).strip()
+        if not text:
+            raise AIServiceUpstreamError("未识别到语音内容")
+        return text
+    except AIServiceError:
+        raise
+    except Exception as exc:
+        # websocket 握手失败 / 超时 / JSON 解析失败都收口成固定短句
+        raise AIServiceUpstreamError("语音识别服务暂时不可用") from exc
+    finally:
+        if ws is not None:
+            try:
+                ws.close()
+            except Exception:
+                pass
 
 
 def _compact_name(value: Any) -> str:
