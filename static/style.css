@@ -17747,8 +17747,11 @@ body.mascot-off #fab .fab-chat-entry {
   z-index: 1090;
   display: flex;
   flex-direction: column;
-  width: 320px;
-  max-height: 460px;
+  /* v0.16.19（A2）：320×208.5 太小，桌面放大到 420×520（高度上限 min(72vh,640px)），
+     正文区吃掉全部增量，头部与输入区高度不变。 */
+  width: 420px;
+  height: min(72vh, 520px);
+  max-height: min(72vh, 640px);
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
@@ -18002,6 +18005,9 @@ body.mascot-off #fab .fab-chat-entry {
 @media (max-width: 768px) {
   .mascot-chat {
     border-radius: 14px;
+    width: min(94vw, 420px);
+    height: min(70vh, 560px);
+    max-height: min(70vh, 560px);
   }
 
   .mascot-msg-bubble {
@@ -18756,5 +18762,324 @@ body.has-global-marquee .service-notice {
 @media (prefers-reduced-motion: reduce) {
   .service-notice-track {
     animation-duration: 120s !important;
+  }
+}
+
+/* v0.16.19（A2）：手机上 4 个设置主 tab 要能一屏放下（390px 时原 3 tab 的间距会溢出 47px） */
+@media (max-width: 575.98px) {
+  #settings-modal .settings-tab {
+    padding: 8px 9px;
+    font-size: 13px;
+  }
+}
+
+/* =====================================================================
+ * v0.16.19（A2）：聊天框语音按钮 + 语音可见状态条
+ * 1) 语音按钮与 #ai-voice-btn 同一套图标语义，录音中变红脉冲
+ * 2) 状态条四态：聆听（脉冲）/ 已识别（绿）/ 降级（琥珀）/ 失败（红）
+ * 3) 全部走主题变量，深浅色与五套皮肤自动跟随
+ * ===================================================================== */
+
+.mascot-chat-voice {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  color: var(--text-muted);
+}
+
+.mascot-chat-voice:hover {
+  color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.mascot-chat-voice.is-recording {
+  color: var(--color-expense-strong, #b91c1c);
+  background: var(--color-expense-soft, #fef2f2);
+}
+
+.mascot-chat-voice.is-recording svg {
+  animation: voiceMicPulse 1.1s ease-in-out infinite;
+}
+
+.mascot-chat-voice.is-working {
+  color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.mascot-chat-voice[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.voice-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.5;
+  word-break: break-word;
+  transition: opacity 0.3s ease;
+}
+
+.voice-status[hidden] {
+  display: none;
+}
+
+.voice-status.is-fade {
+  opacity: 0;
+}
+
+.voice-status.is-listening {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.voice-status.is-listening::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-blue);
+  animation: voicePulse 1s ease-in-out infinite;
+}
+
+.voice-status.is-working {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+.voice-status.is-working::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--brand-blue);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: voiceSpin 0.8s linear infinite;
+}
+
+.voice-status.is-ok {
+  border-color: var(--color-income, #047857);
+  background: var(--color-income-soft, #ecfdf5);
+  color: var(--color-income-strong, #065f46);
+}
+
+.voice-status.is-warn {
+  border-color: var(--warn, #d97706);
+  background: rgba(217, 119, 6, 0.12);
+  color: var(--warn, #d97706);
+}
+
+.voice-status.is-error {
+  border-color: var(--color-expense, #dc2626);
+  background: var(--color-expense-soft, #fef2f2);
+  color: var(--color-expense-strong, #b91c1c);
+}
+
+.voice-status--chat {
+  margin: 0;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: var(--surface);
+}
+
+/* AI 弹窗原有间距：状态条出现时不要把输入框挤得太紧 */
+#ai-voice-status {
+  margin-bottom: 8px;
+}
+
+@keyframes voicePulse {
+  0%, 100% { transform: scale(0.72); opacity: 0.45; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+
+@keyframes voiceSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes voiceMicPulse {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-status.is-listening::before,
+  .voice-status.is-working::before,
+  .mascot-chat-voice.is-recording svg {
+    animation: none;
+  }
+}
+
+/* =====================================================================
+ * v0.16.19（A2）：设置 →「AI 功能」标签页
+ * 1) 开关行沿用 .mascot-switch 的轨道 / 圆点，只补布局与禁用态
+ * 2) 隐私承诺块：比正文小一号，深浅色都走 CSS 变量
+ * 3) 被 AI 偏好关掉的入口统一 .zhz-ai-off（置灰但不 display:none，保留可发现性）
+ * ===================================================================== */
+
+#settings-pane-ai .ai-prefs-group {
+  gap: 0;
+}
+
+.ai-pref-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line);
+  cursor: pointer;
+}
+
+.ai-pref-row:last-of-type {
+  border-bottom: 0;
+}
+
+.ai-pref-row .mascot-switch-track {
+  margin-top: 2px;
+}
+
+.ai-pref-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-pref-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--text-main);
+}
+
+.ai-pref-copy small {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.ai-pref-row.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ai-pref-row.is-disabled .mascot-switch-track {
+  filter: grayscale(1);
+}
+
+.ai-prefs-master-note {
+  margin: 2px 0 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--color-expense-strong, #b91c1c);
+  background: var(--color-expense-soft, #fef2f2);
+}
+
+.ai-privacy-note {
+  margin-top: 18px;
+  padding: 13px 15px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.ai-privacy-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+.ai-privacy-title svg {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--brand-blue, #2563eb);
+}
+
+.ai-privacy-note ul {
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.ai-privacy-note li {
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.ai-privacy-note li + li {
+  margin-top: 2px;
+}
+
+/* AI 偏好关闭后的入口：置灰 + 不可点，但不改变布局 */
+.zhz-ai-off {
+  opacity: 0.45 !important;
+  filter: grayscale(0.6);
+  cursor: not-allowed !important;
+}
+
+.fab-action.zhz-ai-off .fab-action-label {
+  opacity: 0.8;
+}
+
+.zhz-ai-off-input {
+  background: var(--surface-2) !important;
+  cursor: not-allowed !important;
+}
+
+/* v0.16.19（A2）· 紧凑排布 + 桌面两列：6 个开关 + 隐私承诺在 680px 弹窗内一屏可见 */
+#settings-pane-ai .ai-pref-row {
+  padding: 6px 0;
+}
+
+#settings-pane-ai .ai-pref-copy small {
+  line-height: 1.45;
+}
+
+#settings-pane-ai .ai-prefs-master-note {
+  margin: 0 0 6px;
+}
+
+#settings-pane-ai .ai-privacy-note {
+  margin-top: 10px;
+  padding: 11px 13px 12px;
+}
+
+#settings-pane-ai .ai-privacy-note li {
+  line-height: 1.6;
+}
+
+@media (min-width: 768px) {
+  #settings-modal #settings-pane-ai .ai-prefs-group {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 22px;
+    row-gap: 0;
+    align-items: start;
+  }
+
+  #settings-modal #settings-pane-ai .ai-prefs-group > .settings-label,
+  #settings-modal #settings-pane-ai .ai-prefs-master-note,
+  #settings-modal #settings-pane-ai .ai-pref-row:nth-of-type(1),
+  #settings-modal #settings-pane-ai .ai-pref-row:nth-of-type(6) {
+    grid-column: 1 / -1;
   }
 }
