@@ -118,6 +118,22 @@ MAX_CATEGORY_LEVEL = 2
 RECORD_TYPES = ("expense", "income", "transfer")
 DEFAULT_TYPE = "expense"
 
+# v0.16.21 账目来源白名单：manual=手动记账，ai_text/ai_voice/ai_shot=AI 文字/语音/截图。
+# 前端据此决定是否显示「AI 纠错」按钮（manual 一律隐藏）；非法值一律落 manual，
+# 与 ACCOUNT_TYPES 一样**不加 CHECK 约束**，避免「新库带约束 / 老库无约束」双形态。
+RECORD_SOURCES = ("manual", "ai_text", "ai_voice", "ai_shot")
+DEFAULT_RECORD_SOURCE = "manual"
+
+
+def _normalize_record_source(value):
+    """来源白名单收口：任何非法 / 空值都落 manual，绝不把脏字符串写进库。"""
+    return value if value in RECORD_SOURCES else DEFAULT_RECORD_SOURCE
+
+
+def _normalize_exclude_flag(value):
+    """exclude_from_stats 收口：只要不是显式真值就当 0（正常计入统计）。"""
+    return 1 if value in (1, True, "1", "true", "True", "on") else 0
+
 # 转账记录没有分类概念，category 固定存这个名字，列表里就显示成「转账」
 TRANSFER_CATEGORY = "转账"
 
@@ -2384,6 +2400,52 @@ def _ensure_record_fingerprint_schema(conn):
         print("[v0.15.2] records 已补列 %s" % column_name, flush=True)
 
 
+def _migrate_v01621_record_flags(conn):
+    """v0.16.21 幂等补列：records.exclude_from_stats / records.source。
+
+    只做 ALTER TABLE ADD COLUMN，绝不 CREATE/DROP/改既有表结构：
+      * exclude_from_stats INTEGER —— 1 表示「不计入收支统计」，0 正常计入。
+        **只影响统计查询，余额照算**：_balance_effects / _apply_balance 绝不过滤。
+      * source TEXT —— 账目来源（manual / ai_text / ai_voice / ai_shot），
+        供前端决定是否显示「AI 纠错」按钮；老数据一律 manual（保守降级）。
+
+    SQLite：NOT NULL DEFAULT 一行搞定，已有行自动填默认值，零数据改动；
+    MySQL：8.0 不接受 TEXT 字面量默认值，故补可空 VARCHAR 后显式回填，
+          回填只写 NULL/空串的行，不动任何已有值。两引擎结果一致。
+    重复执行时 PRAGMA 检测到列已存在直接跳过，天然幂等。
+    """
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(records)")]
+    mysql = sqlalchemy_db.is_mysql_runtime()
+
+    if "exclude_from_stats" not in columns:
+        if mysql:
+            conn.execute("ALTER TABLE records ADD COLUMN exclude_from_stats INTEGER")
+            conn.execute(
+                "UPDATE records SET exclude_from_stats = 0 "
+                "WHERE exclude_from_stats IS NULL"
+            )
+        else:
+            conn.execute(
+                "ALTER TABLE records ADD COLUMN exclude_from_stats "
+                "INTEGER NOT NULL DEFAULT 0"
+            )
+        print("[v0.16.21] records 已补列 exclude_from_stats", flush=True)
+
+    if "source" not in columns:
+        if mysql:
+            conn.execute("ALTER TABLE records ADD COLUMN source VARCHAR(16)")
+            conn.execute(
+                "UPDATE records SET source = 'manual' "
+                "WHERE source IS NULL OR source = ''"
+            )
+        else:
+            conn.execute(
+                "ALTER TABLE records ADD COLUMN source "
+                "TEXT NOT NULL DEFAULT 'manual'"
+            )
+        print("[v0.16.21] records 已补列 source", flush=True)
+
+
 def _ensure_v0142_schema(conn):
     """v0.14.2 幂等扩容：只 ADD COLUMN + CREATE 全新表，绝不改任何既有表结构。
 
@@ -2566,6 +2628,9 @@ def _init_db_mysql_schema_guard():
             # 注意 invoices / fixed_deposits 都不在 _MYSQL_REQUIRED_TABLES 里（由本函数现建），
             # 所以漏挂时不会 fail-fast，只会静默缺表——改这里务必同步补上。
             _migrate_invoice_mysql(conn)
+            # v0.16.21：records 两列只做幂等 ADD COLUMN（MySQL 退化可空 + 回填），
+            # 既有表结构/索引零改动；必须排在发票之后、通知播报之前。
+            _migrate_v01621_record_flags(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -3050,6 +3115,11 @@ def init_db():
         # 只建 invoices，records / accounts 等既有表零改动。
         with conn:
             _migrate_invoice(conn)
+
+        # v0.16.21：账目「不计入收支」+ 来源标记。只 ADD COLUMN，独占事务段
+        # （SQLite DDL 会隐式提交），必须在第二段 DML 之前完成，否则 INSERT 会缺列。
+        with conn:
+            _migrate_v01621_record_flags(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
@@ -5202,6 +5272,8 @@ def add_record(
     reimbursed_amount=0,
     total_reimbursement=0,
     image_path="",
+    exclude_from_stats=0,
+    source=DEFAULT_RECORD_SOURCE,
 ):
     """插入一笔账并联动余额，返回 (新 id, 错误信息)。
 
@@ -5225,8 +5297,8 @@ def add_record(
                        (user_id, amount, category, category_id, note, date, account, type,
                         formula, to_account, fee, is_reimbursable,
                         reimbursement_contact_id, reimbursed_amount, total_reimbursement,
-                        image_path, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
+                        image_path, exclude_from_stats, source, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
                 """,
                 (
                     _uid(),
@@ -5245,6 +5317,8 @@ def add_record(
                     round(float(reimbursed_amount), 2),
                     round(float(total_reimbursement), 2),
                     image_path or "",
+                    _normalize_exclude_flag(exclude_from_stats),
+                    _normalize_record_source(source),
                 ),
             )
             _apply_effects(
@@ -5289,6 +5363,8 @@ def update_record(
     formula="",
     to_account="",
     fee=0,
+    exclude_from_stats=None,
+    source=None,
 ):
     """按 id 整条覆盖更新，并修正余额，返回 (是否更新到, 错误信息)。
 
@@ -5323,11 +5399,22 @@ def update_record(
                 if problem is not None:
                     raise RecordError(problem)
 
+            # v0.16.21：两个新字段传 None 表示「本次不修改」（保留原值），
+            # 这样 AI 纠错等内部 update_record 调用不会误把 ai_* 打成 manual。
+            exclude_value = (
+                None if exclude_from_stats is None
+                else _normalize_exclude_flag(exclude_from_stats)
+            )
+            source_value = (
+                None if source is None else _normalize_record_source(source)
+            )
             conn.execute(
                 """
                 UPDATE records
                    SET amount = ?, category = ?, category_id = ?, note = ?, date = ?,
-                       account = ?, type = ?, formula = ?, to_account = ?, fee = ?
+                       account = ?, type = ?, formula = ?, to_account = ?, fee = ?,
+                       exclude_from_stats = COALESCE(?, exclude_from_stats),
+                       source = COALESCE(?, source)
                  WHERE id = ? AND user_id = ?
                 """,
                 (
@@ -5341,6 +5428,8 @@ def update_record(
                     formula,
                     to_account,
                     fee,
+                    exclude_value,
+                    source_value,
                     record_id,
                     _uid(),
                 ),
@@ -5432,6 +5521,7 @@ _RECORD_SELECT = (
     "       r.account, r.type, r.formula, r.to_account, r.fee, "
     "       r.is_reimbursable, r.reimbursement_contact_id, r.reimbursed_amount, "
     "       r.total_reimbursement, r.deleted_at, r.image_path, "
+    "       r.exclude_from_stats, r.source, "
     "       p.name AS category_parent, c.parent_id AS category_parent_id, "
     "       ct.name AS reimbursement_contact_name "
     "  FROM records r "
@@ -5803,14 +5893,18 @@ def get_statistics(user_id=None):
     uid = _resolve_user_id(user_id)
     conn = get_conn()
     try:
+        # v0.16.21：收支统计一律排除「不计入」的账；余额仍取 accounts 全量，
+        # 所以钱照动、统计不记，两个口径互不干扰。
         income_total = conn.execute(
             "SELECT COALESCE(SUM(amount), 0) AS total FROM records "
-            "WHERE user_id = ? AND type = 'income' AND deleted_at IS NULL",
+            "WHERE user_id = ? AND type = 'income' AND deleted_at IS NULL "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (uid,),
         ).fetchone()["total"]
         expense_total = conn.execute(
             "SELECT COALESCE(SUM(amount), 0) AS total FROM records "
-            "WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL",
+            "WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (uid,),
         ).fetchone()["total"]
         balance_total = conn.execute(
@@ -5823,7 +5917,8 @@ def get_statistics(user_id=None):
             "  COALESCE(SUM(reimbursed_amount), 0) AS done "
             "FROM records "
             "WHERE user_id = ? AND type = 'expense' AND is_reimbursable = 1 "
-            "  AND deleted_at IS NULL",
+            "  AND deleted_at IS NULL "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (uid,),
         ).fetchone()
     finally:
@@ -5858,6 +5953,7 @@ def recent_7_days(user_id=None):
             "  FROM records "
             " WHERE user_id = ? AND deleted_at IS NULL "
             "   AND type IN ('income', 'expense') AND date >= ? AND date <= ? "
+            "   AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             " GROUP BY date, type",
             (uid, start, end),
         ).fetchall()
@@ -9292,20 +9388,23 @@ def monthly_settlement(month, user_id=None):
             "  COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END),0) AS expense, "
             "  SUM(CASE WHEN type IN ('income','expense') THEN 1 ELSE 0 END) AS cnt "
             "FROM records WHERE user_id = ? AND deleted_at IS NULL "
-            "  AND type IN ('income','expense') AND date >= ? AND date < ?",
+            "  AND type IN ('income','expense') AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (uid, start, end),
         ).fetchone()
         cat_rows = conn.execute(
             "SELECT COALESCE(category,'未分类') AS name, SUM(amount) AS amt, COUNT(*) AS cnt "
             "FROM records WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' "
-            "  AND date >= ? AND date < ? GROUP BY COALESCE(category,'未分类') "
-            "ORDER BY amt DESC",
+            "  AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
+            "GROUP BY COALESCE(category,'未分类') ORDER BY amt DESC",
             (uid, start, end),
         ).fetchall()
         month_rows = conn.execute(
             "SELECT DISTINCT substr(date,1,7) AS ym FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL AND type IN ('income','expense') "
-            "  AND date IS NOT NULL AND date <> '' ORDER BY ym DESC",
+            "  AND date IS NOT NULL AND date <> '' "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) ORDER BY ym DESC",
             (uid,),
         ).fetchall()
     finally:
@@ -11212,7 +11311,8 @@ def budget_status(user_id=None, period=None):
                 conn.execute(
                     "SELECT COALESCE(SUM(amount), 0) AS used FROM records "
                     " WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL "
-                    "   AND date LIKE ?",
+                    "   AND date LIKE ? "
+                    "   AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
                     (uid, prefix),
                 ).fetchone()["used"]
                 or 0
@@ -11228,6 +11328,7 @@ def budget_status(user_id=None, period=None):
             "       COALESCE(SUM(amount), 0) AS used "
             "  FROM records "
             " WHERE user_id = ? AND type = 'expense' AND deleted_at IS NULL AND date LIKE ? "
+            "   AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             " GROUP BY COALESCE(category_id, 0), COALESCE(category, '')",
             (uid, prefix),
         ).fetchall():

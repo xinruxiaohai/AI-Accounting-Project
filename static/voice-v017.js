@@ -842,7 +842,7 @@
         delete field.dataset.voiceFilled;
         field.value = "";
         window.__v017VoiceGuardHit = (window.__v017VoiceGuardHit || 0) + 1;
-        window.runAiStream(text);
+        window.runAiStream(text, false, "ai_voice");
       }, true);
     }
   }

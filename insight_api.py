@@ -298,6 +298,7 @@ def _month_trend_impl(user_id, month_key):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' "
             "  AND date IS NOT NULL AND date <> '' AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "GROUP BY substr(date, 1, 10) ORDER BY d ASC",
             (user_id, start, end),
         ).fetchall()
@@ -411,6 +412,7 @@ def _month_compare_impl(user_id, month_key, count=6):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL "
             "  AND type IN ('income', 'expense') AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "GROUP BY substr(date, 1, 7)",
             (user_id, start, end),
         ).fetchall()
@@ -516,6 +518,7 @@ def _sankey_impl(user_id, month_key, top_n=TOP_N):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL "
             "  AND type IN ('income', 'expense') AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "GROUP BY type, COALESCE(category, ''), COALESCE(account, '')",
             (user_id, start, end),
         ).fetchall()
@@ -671,6 +674,7 @@ def _category_rank_impl(user_id, month_key, limit=TOP_N):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' "
             "  AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "GROUP BY COALESCE(category, '') ORDER BY amount DESC",
             (user_id, start, end),
         ).fetchall()
@@ -852,7 +856,8 @@ def _monthly_report_impl(user_id, month_key):
             "  SUM(CASE WHEN type IN ('income', 'expense') THEN 1 ELSE 0 END) AS cnt "
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL "
-            "  AND type IN ('income', 'expense') AND date >= ? AND date < ?",
+            "  AND type IN ('income', 'expense') AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (user_id, start, end),
         ).fetchone()
 
@@ -862,6 +867,7 @@ def _monthly_report_impl(user_id, month_key):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' "
             "  AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "ORDER BY amount DESC, id DESC LIMIT 1",
             (user_id, start, end),
         ).fetchone()
@@ -872,6 +878,7 @@ def _monthly_report_impl(user_id, month_key):
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL AND type = 'expense' "
             "  AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "GROUP BY COALESCE(category, '') ORDER BY amount DESC",
             (user_id, start, end),
         ).fetchall()
@@ -883,7 +890,8 @@ def _monthly_report_impl(user_id, month_key):
             "  SUM(CASE WHEN type IN ('income', 'expense') THEN 1 ELSE 0 END) AS cnt "
             "FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL "
-            "  AND type IN ('income', 'expense') AND date >= ? AND date < ?",
+            "  AND type IN ('income', 'expense') AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (user_id, prev_start, prev_end),
         ).fetchone()
 
@@ -891,7 +899,8 @@ def _monthly_report_impl(user_id, month_key):
             "SELECT DISTINCT substr(date, 1, 10) AS d FROM records "
             "WHERE user_id = ? AND deleted_at IS NULL "
             "  AND type IN ('income', 'expense') "
-            "  AND date IS NOT NULL AND date <> '' AND date >= ? AND date < ?",
+            "  AND date IS NOT NULL AND date <> '' AND date >= ? AND date < ? "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0)",
             (user_id, start, end),
         ).fetchall()
 
@@ -904,6 +913,7 @@ def _monthly_report_impl(user_id, month_key):
             "WHERE user_id = ? AND deleted_at IS NULL "
             "  AND type IN ('income', 'expense') "
             "  AND date IS NOT NULL AND date <> '' "
+            "  AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             "ORDER BY ym DESC",
             (user_id,),
         ).fetchall()
