@@ -13561,15 +13561,20 @@ function mascotPlaceBubbles() {
   const pad = 10;
   const gap = 12;
   const mobile = vw <= 768;
+  // v0.16.19.1（用户反馈「气泡离账小幽太远」）：根因不在宽度取值，而在对齐——
+  // .bubble-stack 固定 328px 宽、align-items:flex-start 让气泡在栈内左对齐，
+  // 于是 left = rect.left - 12 - 328 只让「栈」贴球，短句气泡右边缘离球 12 + (328-160) ≈ 180px。
+  // 现在保持栈宽不变（长文本换行依赖它），改为按「贴球那一侧」对齐气泡（见下方 align），
+  // 气泡边缘就会真正落在离球 12px 处。
   const w = Math.min(stack.offsetWidth || 328, vw - pad * 2);
   const h = Math.min(stack.offsetHeight || 60, vh - pad * 2);
   const ballCx = rect.left + rect.width / 2;
   const alignBottom = rect.top + rect.height - h;
 
-  const leftSide = { left: rect.left - gap - w, top: alignBottom };
-  const above = { left: ballCx - w / 2, top: rect.top - gap - h };
-  const rightSide = { left: rect.left + rect.width + gap, top: alignBottom };
-  const below = { left: ballCx - w / 2, top: rect.top + rect.height + gap };
+  const leftSide = { left: rect.left - gap - w, top: alignBottom, dir: "left" };
+  const above = { left: ballCx - w / 2, top: rect.top - gap - h, dir: "above" };
+  const rightSide = { left: rect.left + rect.width + gap, top: alignBottom, dir: "right" };
+  const below = { left: ballCx - w / 2, top: rect.top + rect.height + gap, dir: "below" };
   const order = mobile ? [above, below, leftSide, rightSide] : [leftSide, above, rightSide, below];
 
   // v0.16.14：候选先夹进视口再判「是否压住幽灵」。手机上球贴在右侧时，
@@ -13586,16 +13591,32 @@ function mascotPlaceBubbles() {
   };
 
   let picked = null;
+  let pickedDir = "left";
   for (let i = 0; i < order.length; i += 1) {
     const c = clampIn(order[i]);
     if (!coversBall(c)) {
       picked = c;
+      pickedDir = order[i].dir;
       break;
     }
   }
   if (!picked) {
     // 四个方向都会被幽灵压住（极大气泡 / 极小视口）：取球左上方并夹进视口
     picked = clampIn({ left: rect.left - gap - w, top: rect.top - gap - h });
+    pickedDir = "left";
+  }
+  // v0.16.19.1：栈内多条气泡宽度不等（短句 143px / 长句 328px），
+  // 若仍按 CSS 的 flex-start 左对齐，窄气泡会离球更远（差 w - 自身宽）。
+  // 这里按「贴球的那一侧」对齐：球在右→右缘对齐；球在左→左缘对齐；上下→居中。
+  // 只换对齐、不换宽度（flex-start/end/center 都不改变气泡自适应宽度，不会来回抖）。
+  let align = "flex-end";
+  if (pickedDir === "right") {
+    align = "flex-start";
+  } else if (pickedDir === "above" || pickedDir === "below") {
+    align = "center";
+  }
+  if (stack.style.alignItems !== align) {
+    stack.style.setProperty("align-items", align);
   }
   const left = Math.round(picked.left);
   const top = Math.round(picked.top);
