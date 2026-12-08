@@ -596,6 +596,11 @@
       c.state.pointing = true;
       c.state.pointerId = event && typeof event.pointerId === "number" ? event.pointerId : null;
       c.setButtonState("pending");
+      // v0.16.19.5：指针捕获。状态条/布局变化即使把按钮挤动，指针事件仍归本按钮，
+      // 不会再因 pointerleave 被误判成「松手」而取消录音（AI 弹窗上半部按不住的根因）。
+      if (event && typeof event.pointerId === "number" && c.button.setPointerCapture) {
+        try { c.button.setPointerCapture(event.pointerId); } catch (ignored) { /* 不支持则忽略 */ }
+      }
       if (canWav()) {
         c.startWavCapture();
       } else if (canSpeech()) {
@@ -617,6 +622,11 @@
       }
       c.state.pointing = false;
       c.state.pointerId = null;
+      // v0.16.19.5：释放指针捕获（与 pointerdown 时的 setPointerCapture 配对）
+      if (c.button && c.button.releasePointerCapture && event &&
+          typeof event.pointerId === "number") {
+        try { c.button.releasePointerCapture(event.pointerId); } catch (ignored) { /* 已自动释放 */ }
+      }
       if (c.state.capture) {
         c.stopCaptureAndSend();
         return;
@@ -686,17 +696,44 @@
       return;
     }
     bound = true;
+    // v0.16.19.5：记录「当前正按住」的控制器与指针 id。
+    // 用户在按钮内按下后小幅滑出（仍在 12px 容差内）再松开时，pointerup 的
+    // target 已不在按钮上，controllerFor() 找不到控制器，会导致录音既不结束
+    // 也不发送（卡在"正在聆听"）。这里按 pointerId 兜底结束本次录音。
+    var activeController = null;
+    var activePointerId = null;
+    function noteActive(c, event) {
+      activeController = c;
+      activePointerId = event && typeof event.pointerId === "number" ? event.pointerId : null;
+    }
+    function clearActive() {
+      activeController = null;
+      activePointerId = null;
+    }
+    function endByTargetOrActive(event) {
+      var c = controllerFor(event.target);
+      if (c) {
+        c.onPointerEnd(event);
+        return;
+      }
+      if (activeController && (activePointerId === null || event.pointerId === activePointerId)) {
+        activeController.onPointerEnd(event);
+      }
+    }
     document.addEventListener("pointerdown", function (event) {
       var c = controllerFor(event.target);
-      if (c) { c.onPointerDown(event); }
+      if (c) {
+        noteActive(c, event);
+        c.onPointerDown(event);
+      }
     }, true);
     document.addEventListener("pointerup", function (event) {
-      var c = controllerFor(event.target);
-      if (c) { c.onPointerEnd(event); }
+      endByTargetOrActive(event);
+      clearActive();
     }, true);
     document.addEventListener("pointercancel", function (event) {
-      var c = controllerFor(event.target);
-      if (c) { c.onPointerEnd(event); }
+      endByTargetOrActive(event);
+      clearActive();
     }, true);
     window.addEventListener("pagehide", function () {
       controllers.slice().forEach(function (c) { c.reset(); });
@@ -718,7 +755,20 @@
     bindDocument();
 
     var btn = c.button;
+    // v0.16.19.5：pointerleave 加移动阈值。布局抖动（状态条撑高把按钮下推）
+    // 会让指针“看似离开”，实际用户仍按着。只有真正移出按钮 12px 才判定放手；
+    // 配合上面的 setPointerCapture，双保险保证按住期间不误取消。
+    var LEAVE_TOLERANCE = 12;
     btn.addEventListener("pointerleave", function (event) {
+      if (!c.state.pointing) { return; }
+      var r = btn.getBoundingClientRect();
+      var x = event.clientX;
+      var y = event.clientY;
+      var outside = x < r.left - LEAVE_TOLERANCE || x > r.right + LEAVE_TOLERANCE ||
+                    y < r.top - LEAVE_TOLERANCE || y > r.bottom + LEAVE_TOLERANCE;
+      // 捕获生效时浏览器不该再派 pointerleave；万一派了且指针仍在容差内，就不取消。
+      if (!outside && c.state.capture) { return; }
+      if (!outside) { return; }
       c.onPointerEnd(event);
     }, false);
     btn.addEventListener("keydown", function (event) {
