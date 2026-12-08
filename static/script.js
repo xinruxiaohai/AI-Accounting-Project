@@ -17938,7 +17938,9 @@ function mascotPlaceChat() {
   }
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const width = Math.min(mascotIsMobile() ? vw - 32 : 320, vw - 24);
+  const mobile = mascotIsMobile();
+  // v0.16.19（A2）：面板 320×208.5 太小。桌面 420 宽、520 高；手机 min(94vw,420)×min(70vh,560)。
+  const width = Math.min(mobile ? Math.min(vw - 24, Math.round(vw * 0.94)) : 420, 420, vw - 24);
   const rect = mascotFabRect();
   if (!rect) {
     return;
@@ -17947,7 +17949,8 @@ function mascotPlaceChat() {
   const spaceAbove = rect.top - gap - 8;
   const spaceBelow = vh - rect.bottom - gap - 8;
   const preferAbove = spaceAbove >= 320 || spaceAbove >= spaceBelow;
-  const maxHeight = Math.max(220, Math.min(460, preferAbove ? spaceAbove : spaceBelow));
+  const desiredHeight = mobile ? Math.min(vh * 0.70, 560) : Math.min(vh * 0.72, 640);
+  const maxHeight = Math.max(220, Math.min(desiredHeight, preferAbove ? spaceAbove : spaceBelow));
   let left = rect.left + rect.width / 2 - width / 2;
   left = Math.min(Math.max(8, left), Math.max(8, vw - width - 8));
 
