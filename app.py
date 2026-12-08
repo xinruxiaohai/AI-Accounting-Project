@@ -2284,8 +2284,13 @@ def create_record_by_xunfei_asr():
             return _fallback("讯飞 ASR 未配置或依赖缺失")
         try:
             text = ai_service.transcribe_audio_xunfei(raw)
+        except ai_service.AIServiceError as exc:
+            # ai_service 已把上游 code/message 脱敏后拼进 reason（凭证串替换为 ***）。
+            # 只透出这一个短句，便于用户判断是 key 错、额度用尽还是参数错；
+            # 堆栈、签名、URL、音频与转写正文一律不出现。
+            return _fallback(str(exc) or "语音识别服务暂时不可用")
         except Exception:
-            # 不回显 exc 文案：上游消息可能带 URL / 签名 / 密钥片段
+            # 非预期异常：不回显 exc 文案，避免带出 URL / 签名 / 密钥片段
             return _fallback("语音识别服务暂时不可用")
         if not text or not text.strip():
             return _fallback("未识别到语音内容")
@@ -6561,7 +6566,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.19"
+APP_VERSION_FALLBACK = "v0.16.19.1"
 
 
 def detect_version():
