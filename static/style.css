@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.21") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.21.1") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.21") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.21.1") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.21") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.21.1") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
@@ -19711,4 +19711,23 @@ html #page-charts #chart-cumulative-card .chart-canvas {
     padding: 0 5px;
     font-size: 9px;
   }
+}
+
+/* ==================================================================
+ * Y1（2026-12-09）P2-1：小头像「嘴 → 胸前 logo」净距补到 ≥2px
+ * ------------------------------------------------------------------
+ * W1 实测：FAB 大图 4.62px 达标；但 24px/20px 小头像只有 1.36/1.14px。
+ * 根因是嘴底部（可见微笑线 bbox 底，SVG 坐标 y≈193.5）到 logo 顶（y=216）
+ * 固定 22.5 用户单位，随渲染尺寸线性缩小：22.5×20/396≈1.14px。
+ * 只挪小头像的 .mascot-chest-mark（logo + 兜底 Z），不动 FAB 主按钮：
+ * FAB 用的是 index.html 里的静态 .fab-mascot，不在这三个容器里，4.62px 保持原样。
+ * 下移 20 用户单位：22.5+20=42.5 → 20px 档 2.15px、24px 档 2.58px，均 ≥2px。
+ * （只挪 8 单位按同一口径算仅 1.54px，不达标，故取 20。）
+ * CSS 的 px 在 SVG 子元素上等于用户坐标单位；纯 translate 不涉及 transform-origin。
+ * 覆盖三处小头像生成路径：气泡 24px / 聊天面板头 24px / 消息行 20px。
+ * ================================================================== */
+.bubble-avatar .mascot-chest-mark,
+.mascot-chat-avatar .mascot-chest-mark,
+.mascot-msg-avatar .mascot-chest-mark {
+  transform: translateY(20px);
 }

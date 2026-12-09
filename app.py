@@ -3308,7 +3308,9 @@ def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
     早晚和「图表」页的数字对不上（用户一比就发现助手在瞎说）。
 
     返回 (lines, latest)：
-      * lines  —— 可直接拼进事实块的行（不含标题），最多 window + 2 行；
+      * lines  —— 可直接拼进事实块的行（不含标题）；首行是「有记账记录的月份：区间」，
+                  末行是「N 个月合计（完整窗口区间，含 M 个无记录月份）」，
+                  两行范围口径**必须同时出现**，避免模型把合计读成只有有数据那几个月。
       * latest —— 最近一个有收支的月份 {"month","income","expense","net"}，本月空账时
                   拿它给一句「最近有记账的月份是 X」，让「本月花了多少」不至于只会回"没记录"。
     数据源异常 / 返回 None / 结构不对 → ([], None)，调用方整段不发（算不出就不发，绝不 500）。
@@ -3330,12 +3332,18 @@ def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
     lines = []
     empty = []
     latest = None
+    # Y1 P2-2：月份范围必须写死在 facts 里，不能让模型自己从逐月行里猜。
+    # 典型歧义：窗口 7~12 月，12 月无记录；逐月行只到 11 月，但合计含 6 个月，
+    # 模型就会说「7 月到 11 月总支出 ¥X」——数字对、范围表述却对不上合计口径。
+    nonempty_months = []
+    window_months = []
     for item in months:
         if not isinstance(item, dict):
             continue
         ym = str(item.get("month") or "")[:7]
         if not ym:
             continue
+        window_months.append(ym)
         try:
             income = float(item.get("income") or 0.0)
             expense = float(item.get("expense") or 0.0)
@@ -3345,6 +3353,7 @@ def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
         if income <= 0 and expense <= 0:
             empty.append(ym)
             continue
+        nonempty_months.append(ym)
         lines.append(
             "- %s：支出 %s，收入 %s，结余 %s"
             % (ym, _mascot_money(expense), _mascot_money(income), _mascot_money(net))
@@ -3361,14 +3370,41 @@ def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
         # 整个窗口都没账：只留一句，别把 6 行「无记录」塞进 prompt
         return ["- 近 %d 个月都没有记账记录" % window], None
 
+    def _ym_range(yms):
+        """月份列表 → 人话区间；单月只写一个月，空列表写「无」。"""
+        if not yms:
+            return "无"
+        return yms[0] if yms[0] == yms[-1] else "%s ~ %s" % (yms[0], yms[-1])
+
+    # P2-2 核心：有数据的月份范围单独一行，放在逐月明细**前面**，模型第一眼就能看到；
+    # 合计那行另外标出它覆盖的完整窗口，避免被读成「7~11 月合计」。
+    lines.insert(
+        0,
+        "- 有记账记录的月份：%s（共 %d 个月）"
+        % (_ym_range(nonempty_months), len(nonempty_months)),
+    )
+    if empty:
+        # 让「7~11 月」+「6 个月合计」这组表述在逻辑上自洽：空月金额为 0，
+        # 所以按有数据月份说范围、照抄窗口合计数字并不矛盾。
+        lines.insert(
+            1,
+            "- 无记录月份（%s）收支均为 0，不改变下方合计金额"
+            % "、".join(empty),
+        )
     try:
         total_income = float(data.get("totalIncome") or 0.0)
         total_expense = float(data.get("totalExpense") or 0.0)
     except (TypeError, ValueError):
         total_income = total_expense = 0.0
     lines.append(
-        "- %d 个月合计：支出 %s，收入 %s"
-        % (int(len(months)), _mascot_money(total_expense), _mascot_money(total_income))
+        "- %d 个月合计（%s，含 %d 个无记录月份）：支出 %s，收入 %s"
+        % (
+            int(len(months)),
+            _ym_range(window_months),
+            len(empty),
+            _mascot_money(total_expense),
+            _mascot_money(total_income),
+        )
     )
     return lines, latest
 
@@ -6731,7 +6767,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.21"
+APP_VERSION_FALLBACK = "v0.16.21.1"
 
 
 def detect_version():
