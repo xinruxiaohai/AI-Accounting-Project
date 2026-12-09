@@ -33,6 +33,13 @@
     family: "亲情账户"
   };
 
+  // 余额提示三态：普通账户计入净资产，不能显示成亲情账户的「不计入」文案（N1 兜底验收发现的误导）
+  function balanceHint(kind) {
+    if (kind === "credit") return "填欠款正数，保存后按负债计入净资产";
+    if (kind === "family") return "亲情账户余额仅作记账参考，不计入净资产";
+    return "该余额会计入净资产";
+  }
+
   var state = {
     accounts: [],
     groupNames: DEFAULT_GROUP_NAMES.slice(),
@@ -472,6 +479,9 @@
         if (balanceLabel && balanceLabel.parentNode) {
           var label = balanceLabel.parentNode.querySelector("label");
           if (label) label.textContent = state.kind === "credit" ? "欠款金额" : "余额";
+          // 提示文字同步跟随三态，避免切到普通账户仍显示亲情文案
+          var hint = balanceLabel.parentNode.querySelector(".amf-row-hint");
+          if (hint) hint.textContent = balanceHint(state.kind);
         }
         renderKindFields();
         restoreDraft();
@@ -568,7 +578,7 @@
           '<input type="text" id="amf-currency" value="CNY" readonly aria-label="币种 CNY"></div>' +
         '<div class="amf-row"><label for="amf-balance">' + (state.kind === "credit" ? "欠款金额" : "余额") + "</label>" +
           '<input type="number" id="amf-balance" step="0.01" value="' + esc(balance) + '">' +
-          '<span class="amf-row-hint">' + (state.kind === "credit" ? "填欠款正数，保存后按负债计入净资产" : "亲情账户余额仅作记账参考，不计入净资产") + "</span></div>" +
+          '<span class="amf-row-hint">' + balanceHint(state.kind) + "</span></div>" +
         '<div class="amf-kind-wrap"><span class="amf-label">账户类型</span>' +
           '<div class="amf-kind-grid">' + kindButtons + "</div></div>" +
       '</div>' +
