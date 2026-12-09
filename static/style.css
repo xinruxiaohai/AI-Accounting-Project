@@ -4293,13 +4293,20 @@ body {
 }
 
 /* ---- 3. 资产页：净资产大卡 + 四张统计小卡 ---- */
+/* v0.16.26（T1）团队约定：卡片皮肤只写**长写属性**（background-color / background-image），
+   不写 `background` 简写 —— 简写一旦带上 !important 就会把 background-image 一起重置，
+   而封面体系（cover-picker / ZhzCoverStore）是用**行内** background-image 写封面的，
+   行内非 important 永远输给 author important，结果是「封面能选、选完看不见」。
+   这条 .assets-hero 原先就是简写（本次拆开，行为不变：图像照旧、颜色仍是 transparent）。
+   同坑历史：结单卡 style.css:19854/19575、gold-v024.css、invest-return-v024.css，均已按此约定改成。 */
 .assets-hero {
   position: relative;
   overflow: hidden;
   border-radius: 18px;
   padding: 26px 28px;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 52%, #7c3aed 100%);
+  background-color: transparent;
+  background-image: linear-gradient(135deg, #2563eb 0%, #4f46e5 52%, #7c3aed 100%);
   box-shadow: 0 18px 36px -20px rgba(37, 99, 235, 0.65);
 }
 
@@ -4825,7 +4832,9 @@ body {
   padding: 20px 20px 18px;
   border-radius: 18px;
   color: #fff;
-  background: linear-gradient(135deg, #2563eb, #4f46e5 55%, #7c3aed);
+  /* v0.16.26（T1）：简写 → 长写（见上方团队约定注释）。行为不变。 */
+  background-color: transparent;
+  background-image: linear-gradient(135deg, #2563eb, #4f46e5 55%, #7c3aed);
   background-size: cover;
   background-position: center;
   overflow: hidden;
@@ -4952,7 +4961,9 @@ body {
 }
 
 [data-theme="dark"] .assets-hero {
-  background: linear-gradient(135deg, #1e3a8a, #33377a 55%, #4b3a80);
+  /* v0.16.26（T1）：简写 → 长写（同上约定）；深色观感与改前逐像素一致 */
+  background-color: transparent;
+  background-image: linear-gradient(135deg, #1e3a8a, #33377a 55%, #4b3a80);
   filter: saturate(0.78);
 }
 
@@ -19573,11 +19584,12 @@ html #page-charts #chart-cumulative-card .chart-canvas {
  *      同款 2px 顶部彩条 + 渐变标题文字 + 青→紫→粉按钮 + 粉色底光。
  *      从外到内是同一套视觉语言，而非两张皮。 */
 #page-profile .mr-entry-card {
-  background:
-    radial-gradient(120% 160% at 0% 0%, rgba(56, 189, 248, 0.22), transparent 60%),
-    radial-gradient(120% 160% at 100% 0%, rgba(167, 139, 250, 0.22), transparent 62%),
-    radial-gradient(70% 120% at 60% 120%, rgba(244, 114, 182, 0.16), transparent 62%),
-    linear-gradient(135deg, #131b29 0%, #0e1520 55%, #0a0f17 100%) !important;
+  /* v0.16.26（T1）：U6 已把这张卡统一成 var(--surface) 浅色卡（见下方 U6「入口卡改浅色」那条），
+     本条的深色渐变**图像层**是全站唯一还会压住封面 inline background-image 的
+     !important 声明（任何 author !important 都赢过 inline）。
+     这里保留 U1 的深色**底色**语义、只把图像层去掉，让封面图重新可见；
+     不套封面时最终生效的仍是 U6 的 var(--surface)，与其余卡一致（零视觉差异）。 */
+  background-color: #0e1520 !important;
 }
 #page-profile .mr-entry-card::before {
   content: "";
@@ -19850,9 +19862,20 @@ html #page-charts #chart-cumulative-card .chart-canvas {
  * 因此可覆盖 U1 的深色底 / ::before 彩条 / 渐变标题 / 渐变按钮。
  * ========================================================================== */
 
-/* 1) 入口卡改浅色：与其他 .profile-grid .panel 同为 var(--surface) */
+/* 1) 入口卡改浅色：与其他 .profile-grid .panel 同为 var(--surface)
+ *
+ * v0.16.26（T1）修正：这里原本是 `background: var(--surface) !important`。
+ * `background` 是**简写**属性，带 !important 时会把 background-image /
+ * -position / -size / -repeat 一起重置为默认值；而封面选择器
+ * （cover-picker-v023.js → ZhzCoverStore.applyCard）是用 **inline style**
+ * 写 background-image 的，inline 非 important 永远输给 author !important
+ * ⇒ 封面图被这行简写抹掉，「我的月度结单」成为全站唯一套封面无效的卡
+ * （实测：inline 上确实有 linear-gradient 遮罩 + url/渐变封面，
+ *   computed background-image 却是 none）。
+ * 改成只设 background-color（单独设不会重置 image），其余仍是 U6 定的
+ * --surface 浅色基线：不套封面时与其他 .profile-grid .panel 完全一致。 */
 #page-profile .profile-grid > .panel.mr-entry-card {
-  background: var(--surface) !important;
+  background-color: var(--surface) !important;
   padding: 14px 16px !important;
 }
 /* 撤掉 U1 的青→紫→粉 2px 顶部彩条 */
@@ -20038,5 +20061,387 @@ body:has(.modal.show) {
   .fab-action:focus-visible::after {
     display: none !important;
     content: none !important;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.26（T1）视觉一致性收尾 · 末尾追加块（不改上方任何既有行）
+ * --------------------------------------------------------------------------
+ * 本块只解决三件事，全部追加在文件末尾，靠「后置 + 更高特异性」生效：
+ *   1) 「我的月度结单」入口卡套封面后的可读性（可见性本体见 U6「入口卡改浅色」那条修正）
+ *   2) 资产页净资产卡：蓝紫渐变 → 全站暖米琥珀（深色主题保持原深色观感）
+ *   3) .fab-chat-entry 手机端触摸热区 ≥40×40（视觉仍 18px）
+ * 约定：所有涉及背景图的规则一律走 `:not(.zhz-cover-applied)`——
+ *       封面是 inline background-image，任何 author 侧 background 简写/!important
+ *       都会把它压掉，这是 U6/结单卡踩过的同一个坑（见 U6 那条的注释）。
+ * ========================================================================== */
+
+/* ---------- 1. 月度结单入口卡：套封面后的文字可读性 ---------- */
+/* 封面图自带 0.62 深青遮罩（cover-picker-v023.js 的 SCRIM），最坏合成亮度 ~0.144，
+   白字对比度 >5:1。这里只补配色，不声明任何 background。 */
+#page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied {
+  /* U6 的 1px var(--line) 描边 + shadow-sm 叠在深色封面上会露出浅色轮廓，
+     与 W1「封面卡去白边」的做法保持一致（W1 的选择器没有 ID，压不过 U6 的 (1,3,0)） */
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+/* ⚠️ 必须压过 mobile-layout-v025.css:1091 的
+      `[data-theme="dark"] #page-profile .profile-grid > .panel > .export-head > h3{color:#E2E8F0!important}`
+   （1,4,1）：那条在本文件之后加载，同特异性下它赢。这里补 html + .export-head 抬到 (1,5,2)。 */
+html #page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied h3,
+html #page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied > .export-head > h3 {
+  color: #fff !important;
+  -webkit-text-fill-color: #fff !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+#page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied .export-badge {
+  background: rgba(255, 255, 255, 0.2) !important;
+  color: #fff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+#page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied .debts-hint {
+  color: rgba(255, 255, 255, 0.92) !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+/* 按钮保持浅底（#page-profile … .btn 的 surface-2 !important 仍在），深色封面上是最亮的
+   可点元素，反而强化了「打开月度结单」这个主操作，故不改。 */
+/* 手机端每张卡左上/居中的 40px 线性图标由 M1 用
+   `#page-profile .profile-grid > .panel::before { background: var(--m1-icon) }` 画，
+   图标墨色是 #221F1A（深色主题下靠 invert(1) 反白）。套深色封面时这条不会自动反白，
+   实测「我的月度结单」的图标在封面里糊成一块黑 —— 这里只在该卡套封面时反白。 */
+@media (max-width: 820px) {
+  #page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied::before {
+    filter: invert(1) brightness(1.1) !important;
+    opacity: 0.9 !important;
+  }
+}
+
+/* ---------- 2. 资产页净资产卡：暖米琥珀（浅色主题默认） ---------- */
+/* 竞品规范：页面底 #F0E0C8→#F8E4C1、卡片 #F8E8C8→#F8D090；与首页 hero 同族，
+   消除「首页暖、资产页冷」的割裂。深色主题仍走 [data-theme="dark"] 的深蓝卡（下面
+   :not() 守卫直接跳过），已套封面的卡由 inline background-image 覆盖，完全不受影响。
+   ⚠️ 选择器必须带 #page-assets：style.css:15330/15337 的手机端规则是
+      `#page-assets .assets-hero-label { color: rgba(255,255,255,.72) }`（1,1,0），
+      纯类选择器堆再多 (0,n,0) 也压不过 ID 列 —— 手机端会变成暖底白字，实测踩过。
+   文字：暖底改深墨（#3b2c14 / #63492a），实测对比度 value 10.6:1、label 6.6:1（≥4.5）。 */
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) {
+  background-image: linear-gradient(135deg, #f8e8c8 0%, #f8e0a8 55%, #f8d090 100%);
+  color: #3b2c14;
+}
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .assets-hero-label {
+  color: #63492a;
+}
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .assets-hero-value {
+  color: #3b2c14;
+}
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .assets-hero-sub,
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .assets-hero-sub strong {
+  color: #63492a;
+}
+/* 右上角装饰圆：蓝紫底上是「白色 12% 高光」，暖底上同样的白 12% 会脏成灰，
+   换成更暖的高光，保留「一道光」的体积感。 */
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied)::after {
+  background: rgba(255, 255, 255, 0.5);
+}
+/* 卡内两枚图标按钮：原来是「白色 18% 底 + 白图标」，在暖底上既看不见底也看不见图标，
+   改深墨图标 + 白 62% 底，图标对比度 ~4.6:1（≥3:1 图形基线）。 */
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .hero-icon-btn {
+  background: rgba(255, 255, 255, 0.62);
+  color: #63492a;
+}
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) .hero-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* ---------- 3. 聊天入口 .fab-chat-entry：手机端触摸热区 ≥40×40 ---------- */
+/* 视觉尺寸仍保持 18px（沿 45° 外推到球体右上角空白区，避开耳尖 —— 这是 v0.16.6 定下的
+   布局基线，不放大以免压住幽灵）。热区靠 ::before 撑开：伪元素是按钮的子盒子，
+   落在它上面的触摸会冒泡给按钮，所以「看得见的 18px，点得到的 44px」。
+   计算口径：::before 的包含块是按钮的 padding box = 18 - 2×2(border) = 14px，
+            inset:-15px ⇒ 14 + 30 = 44px（F12 原为 -13 ⇒ 恰好 40px，贴在下限没有余量）。 */
+@media (max-width: 768px) {
+  .fab-chat-entry::before {
+    inset: -15px;
+  }
+}
+
+/* ---------- 4. 「我的月度结单」卡封面入口（v0.16.26 · T1 扩权新增） ---------- */
+/* 机制：cover-picker-v023.js 已把 "monthly-report-entry-card" 登记进 CARD_NAMES，
+   并在 document 捕获阶段拦下 #mr-cover-btn（preventDefault + stopPropagation），
+   所以点击不会顺带触发这张卡的整卡点击（data-card-action="open-monthly-report-btn"）。
+   样式写在本文件而不是 cover-picker-v023.css：那个文件的入口样式是写死
+   `#home-cover-btn.zhz-cover-trigger` 的，我没有改它的授权。
+
+   ⚠️ 选择器必须带卡片 ID：style.css:19981 有一条
+      `#page-profile .profile-grid > .panel[data-card-action] button { position: relative; z-index: 1 }`
+      = (1,3,1)，纯 `#mr-cover-btn.zhz-cover-trigger`（1,1,0）会被它按成「文档流里的相对定位」，
+      量出来是 30×18、还压在标题上（实测踩过）。这里抬到 (2,3,1)。 */
+/* 卡片自身没有定位上下文（.panel 不是 relative；U1 的绝对定位 ::before 早被 content:none 干掉）。
+   补一个 position: relative —— 只建定位上下文，不改 grid 子项的盒尺寸与布局。
+   不给它的话，absolute 按钮会去找更外层的有定位祖先，桌面实测直接飘到卡片右上角之外。 */
+#page-profile .profile-grid > .panel.mr-entry-card {
+  position: relative;
+}
+
+#page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong, rgba(15, 23, 42, 0.16));
+  border-radius: 50%;
+  background: var(--surface-2, rgba(15, 23, 42, 0.05));
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+  transition: background 0.16s, transform 0.16s, border-color 0.16s;
+}
+#page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger:hover {
+  background: rgba(15, 23, 42, 0.1);
+  transform: translateY(-1px);
+}
+#page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+#page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+/* 深色主题 / 已套封面（卡底变深）→ 按钮翻成白系，与首页卡那枚同一观感 */
+[data-theme="dark"] #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger,
+[data-mode="dark"] #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger,
+#page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied #mr-cover-btn.zhz-cover-trigger {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(9, 14, 30, 0.32);
+  color: #fff;
+}
+[data-theme="dark"] #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger:hover,
+#page-profile .profile-grid > .panel.mr-entry-card.zhz-cover-applied #mr-cover-btn.zhz-cover-trigger:hover {
+  background: rgba(9, 14, 30, 0.5);
+}
+
+/* 手机端：这一格只有 85.5×88（4 列栅格），放不下「装饰图标 + 40×40 触控按钮」两个 40px 图形。
+   做法：把「图标槽」直接让给真功能按钮 —— 撤掉这张卡的装饰图标，按钮站进同一个槽位
+   （40×40、居中，与其它卡的图标同尺寸同位置），触控目标达标且不与标题抢空间。
+   M1 的图标规则在 mobile-layout-v025.css:223，同特异性 (1,3,1) 且后加载 ⇒ 这里补 html 抬到 (1,3,2)。 */
+@media (max-width: 820px) {
+  html #page-profile .profile-grid > .panel.mr-entry-card::before {
+    content: none !important;
+    display: none !important;
+  }
+  #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger {
+    /* relative 而不是 static：文档流里的位置与 static 完全一致（仍站在图标槽里），
+       但能当 ::after 的定位父级 —— 用 ::after 把热区从 40×40 方到 46×46，
+       补掉 12px 圆角在四个角上「量到 rect 但点不到」的 3px。 */
+    position: relative;
+    top: auto;
+    right: auto;
+    align-self: center;
+    flex: 0 0 auto;
+    margin: 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border-color: rgba(34, 31, 26, 0.12);
+    background: rgba(15, 23, 42, 0.05);
+    color: #6b5b3e;
+  }
+  #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger svg {
+    width: 18px;
+    height: 18px;
+  }
+  /* 圆角矩形在命中测试里是「圆角形状」：rect 四角那点落在圆弧外，点不到（实测 (x+1,y+1)
+     命中的是卡片本身）。这里补一层**不可见方角**热区，把可点范围从「40×40 圆角」变成
+     「44×44 方角」，四个角都能点到；不写 border-radius 是刻意的（写了又会把角切掉）。 */
+  #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 0;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.mr-entry-card #mr-cover-btn.zhz-cover-trigger {
+    background: rgba(255, 255, 255, 0.14);
+    color: #9aa9bd;
+  }
+}
+
+/* ---------- 5. 黄金 / 投资收益 入口卡的「官方封面库」按钮（v0.16.26 · T1 扩权新增） ---------- */
+/* 背景：这两张卡是 JS 动态注入的（gold-v024.js / invest-return-v024.js）。
+   黄金原来只有小窗里的「封面」label（自定义上传），投资收益连设置入口都没有 ——
+   用户要的是「官方 8 款 + 自定义上传」都能直接点。CARD_NAMES 里两张卡 A2 已注册，
+   这里只补卡面按钮 + 样式。两条卡片各绑了整卡点击（黄金走 data-card-action 委托、
+   投资收益直接 addEventListener），所以拦截必须在 cover-picker-v023.js 的
+   document 捕获阶段做（preventDefault + stopPropagation），与 #home-cover-btn 同款。
+   这两张卡的 CSS 文件不在本轮授权内，样式统一写在本文件末尾。 */
+#page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+#page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line-strong, rgba(15, 23, 42, 0.16));
+  border-radius: 50%;
+  background: var(--surface-2, rgba(15, 23, 42, 0.05));
+  color: var(--text-muted, #64748b);
+  cursor: pointer;
+  transition: background 0.16s, transform 0.16s, border-color 0.16s;
+}
+#page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn:hover,
+#page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn:hover {
+  background: rgba(15, 23, 42, 0.1);
+  transform: translateY(-1px);
+}
+#page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn:focus-visible,
+#page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+#page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn svg,
+#page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn svg {
+  width: 16px;
+  height: 16px;
+}
+/* 黄金卡：它是我页栅格的最后一张（1920×1080 下 y956~1076），右上角正好落在
+   吉祥物的固定位后面 —— 实测 .fab-ball 的 rect 是 (1813,970) 94×97，把右上角整块吃掉，
+   点按钮命中的是 fab-mascot-wrap（不是按钮）。所以这张卡的按钮右移 96px：
+   卡片右边界距吉祥物左边界 83px，96 - 30(按钮) 后按钮右缘落在 1800 < 1813，互不遮挡。
+   吉祥物被关掉时只是离右边远一点，不影响可用性。 */
+#page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn {
+  right: 96px;
+}
+/* 套封面后标题必须转白：这两张卡在 mobile-layout-v025.css 里被
+   `#page-profile .profile-grid > .panel > .export-head > h3 { color:#221F1A !important }`(1,4,1)
+   按死成深墨 —— 桌面靠各自 CSS 的 .zhz-cover-applied 规则赢，手机端赢不了（后加载 + 他们那条更低特异性，
+   但 M1 那条比黄金卡自己的 (1,2,1) 高）。这里补 html + .export-head 抬到 (1,5,2)。 */
+html #page-profile .profile-grid > .panel.gold-entry-card.zhz-cover-applied > .export-head > h3,
+html #page-profile .profile-grid > .panel.invest-return-card.zhz-cover-applied > .export-head > h3,
+html #page-profile .profile-grid > .panel.gold-entry-card.zhz-cover-applied h3,
+html #page-profile .profile-grid > .panel.invest-return-card.zhz-cover-applied h3 {
+  color: #fff !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+
+/* 投资收益卡：.irr-head 是 justify-content:space-between（标题左、周期胶囊右），
+   44px 的右侧留白把胶囊推到按钮左边，避免压住「近30天」。 */
+#page-profile .invest-return-card .irr-head {
+  padding-right: 44px;
+}
+/* 深色主题 / 已套封面（卡底变深）→ 按钮翻白系，与首页卡那枚同一观感 */
+[data-theme="dark"] #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+[data-mode="dark"] #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+[data-theme="dark"] #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn,
+[data-mode="dark"] #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn,
+#page-profile .profile-grid > .panel.gold-entry-card.zhz-cover-applied #gold-cover-picker-btn,
+#page-profile .profile-grid > .panel.invest-return-card.zhz-cover-applied #ir-cover-picker-btn {
+  border-color: rgba(255, 255, 255, 0.34);
+  background: rgba(9, 14, 30, 0.32);
+  color: #fff;
+}
+[data-theme="dark"] #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn:hover,
+#page-profile .profile-grid > .panel.gold-entry-card.zhz-cover-applied #gold-cover-picker-btn:hover,
+[data-theme="dark"] #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn:hover,
+#page-profile .profile-grid > .panel.invest-return-card.zhz-cover-applied #ir-cover-picker-btn:hover {
+  background: rgba(9, 14, 30, 0.5);
+}
+
+/* 手机端：这两张卡也是 85.5×88 的小格（4 列栅格），装饰图标与 40×40 按钮放不下 ——
+   与结单卡同一处理：让装饰图标让位，按钮站进图标槽（40×40、居中），可点区域 44×44 方角。
+   M1 的图标规则是 `#page-profile .profile-grid > .panel::before`(1,2,1)，
+   这里是 (1,3,2)/(1,4,2)，同 !important 下按特异性取胜。 */
+@media (max-width: 820px) {
+  html #page-profile .profile-grid > .panel.gold-entry-card::before,
+  html #page-profile .profile-grid > .panel.invest-return-card::before {
+    content: none !important;
+    display: none !important;
+  }
+  #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+  #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn {
+    position: relative;
+    top: auto;
+    right: auto;
+    align-self: center;
+    flex: 0 0 auto;
+    margin: 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border-color: rgba(34, 31, 26, 0.12);
+    background: rgba(15, 23, 42, 0.05);
+    color: #6b5b3e;
+  }
+  #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn svg,
+  #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+  /* 圆角在命中测试里会切掉四角 3px：补不可见方角热区（与结单卡同写法） */
+  #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn::after,
+  #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 0;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.gold-entry-card #gold-cover-picker-btn,
+  [data-theme="dark"] #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.invest-return-card #ir-cover-picker-btn {
+    background: rgba(255, 255, 255, 0.14);
+    color: #9aa9bd;
+  }
+  /* 手机端 .irr-head 的 44px 右留白没必要（胶囊本来就被隐藏），收回以免挤标题 */
+  #page-profile .invest-return-card .irr-head {
+    padding-right: 0;
+  }
+}
+
+/* ---------- 6. 投资收益小窗的「封面」上传按钮（v0.16.26 · T1） ---------- */
+/* 与 gold-v024.css 里 .gold-cover-btn 完全同一观感（min-height 30 / 12px / 8px 圆角）。
+   黄金那份样式在 gold-v024.css 里，我对其的授权只有 background 简写那两条，
+   所以投资收益的样式写在本文件末尾，不去动那个文件。 */
+.irr-cover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.irr-cover-btn:hover {
+  color: var(--text-main);
+  border-color: var(--brand-blue);
+}
+
+/* v0.16.26（T1）：手机端 40px 触控 —— 投资收益小窗的「封面」上传按钮。
+   与 gold-v024.css 里 .gold-cover-btn 的手机端尺寸**同步**（两边都 40px，桌面都 30px），
+   保证两个小窗的封面按钮同尺寸同观感；宽度自适应，不挤压「刷新」与「×」。 */
+@media (max-width: 768px) {
+  .irr-cover-btn {
+    min-height: 40px;
+    padding: 0 12px;
   }
 }
