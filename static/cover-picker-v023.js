@@ -1,4 +1,4 @@
-/* 智汇账 · v0.16.23（C1）卡片封面选择器
+/* 智汇账 · v0.16.23.1（C1）卡片封面选择器
  * ------------------------------------------------------------------
  * 独立文件：只读 window.ZhzCoverStore（script.js 在允许的 10820-10890 区域暴露），
  * 不改任何业务脚本的其它区域，不引外链图片，离线可用。
@@ -86,7 +86,10 @@
 
   var CARD_NAMES = {
     "home-hero-card": "本月支出主卡",
-    "assets-hero": "总净资产卡"
+    "assets-hero": "总净资产卡",
+    // v0.16.24（A2）：黄金 / 投资收益入口卡接入官方封面库，key 仍由 store 按 uid + cardId 隔离
+    "gold-entry-card": "黄金",
+    "invest-return-card": "投资收益"
   };
 
   var store = null;
