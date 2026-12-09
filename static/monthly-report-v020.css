@@ -1,5 +1,5 @@
 /* =========================================================================
- * v0.16.21.1（F10）· 我的专属月度结单（对标支付宝年度账单）
+ * v0.16.22（F10）· 我的专属月度结单（对标支付宝年度账单）
  *
  * 设计决策（有意为之，不是漏改主题）：
  *   这个全屏弹窗**固定深色**，不跟随 data-theme / 系统主题切换。
@@ -113,9 +113,11 @@
   outline-offset: 2px;
 }
 
-/* ==================== 2. 全屏弹窗骨架 ==================== */
+/* ==================== 2. Modal 小窗骨架 ==================== */
 
-/* z-index 500000：高于移动端底栏 / 顶栏（100~1500）与 .funny-toast（200000），
+/* v0.16.22（U7）：从「全屏沉浸式」改为与我的页其他台账一致的 Bootstrap 风格
+   小窗口 —— 自身只当半透明遮罩，真正的卡片是居中的 .mr-sheet（≤720px）。
+   z-index 500000：高于移动端底栏 / 顶栏（100~1500）与 .funny-toast（200000），
    低于登录遮罩链条（1000002），保证未登录时登录框仍然盖得住它。 */
 #zhz-monthly-report {
   position: fixed;
@@ -125,18 +127,17 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 28px 16px 40px;
-  background:
-    radial-gradient(90% 60% at 8% -10%, rgba(56, 189, 248, 0.20), transparent 62%),
-    radial-gradient(80% 60% at 100% 0%, rgba(167, 139, 250, 0.18), transparent 60%),
-    radial-gradient(70% 50% at 50% 110%, rgba(244, 114, 182, 0.14), transparent 65%),
-    #0d1117;
+  padding: 24px 16px;
+  background: rgba(8, 12, 20, 0.62);
   color: #e6edf7;
   -webkit-font-smoothing: antialiased;
 }
 
 #zhz-monthly-report.is-open {
-  display: block;
+  display: flex;
+  /* flex-start + 卡片 margin:auto = 安全居中：内容超过视口时顶部不会被裁掉 */
+  align-items: flex-start;
+  justify-content: center;
 }
 
 /* 入场：整页淡入 + 卡片轻微上浮。尊重 prefers-reduced-motion（见文件末尾）。 */
@@ -157,16 +158,36 @@
 
 .mr-sheet {
   position: relative;
-  width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
+  box-sizing: border-box;
+  /* v0.16.22 全局规约：小窗口尺寸固定，信息多就内滚、信息少留白，
+     窗口 rect 不随内容变化，避免「一会儿大一会儿小」的割裂感。 */
+  width: min(720px, 92vw);
+  height: min(78vh, 780px);
+  margin: auto;
   padding: 26px 26px 22px;
-  border-radius: 26px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 16px;
   border: 1px solid rgba(148, 163, 184, 0.18);
   background: linear-gradient(168deg, #131b29 0%, #0e1520 52%, #0a0f17 100%);
   box-shadow:
-    0 40px 90px -50px rgba(0, 0, 0, 0.95),
+    0 24px 70px -30px rgba(0, 0, 0, 0.92),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.42) transparent;
+}
+
+/* 小窗内滚动条：默认深色下太亮会像一条白线 */
+.mr-sheet::-webkit-scrollbar {
+  width: 8px;
+}
+.mr-sheet::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.36);
+}
+.mr-sheet::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 /* 顶部发光带 */
@@ -175,7 +196,7 @@
   position: absolute;
   inset: 0 0 auto;
   height: 2px;
-  border-radius: 26px 26px 0 0;
+  border-radius: 16px 16px 0 0;
   background: linear-gradient(92deg, transparent, #38bdf8, #a78bfa, #f472b6, transparent);
   opacity: 0.85;
   pointer-events: none;
@@ -745,10 +766,15 @@
   text-shadow: none;
 }
 
-/* 所有发光 / 模糊 / 动画都会让 html2canvas 出偏差，导出瞬间统一关掉 */
+/* 所有发光 / 模糊 / 动画都会让 html2canvas 出偏差，导出瞬间统一关掉。
+   同时临时解开小窗的高度上限与内部滚动：html2canvas 只量元素的可视盒，
+   不解锁的话导出的图会被 88vh 截断，用户拿到的是「半张结单」。 */
 #zhz-monthly-report.is-exporting .mr-sheet {
   animation: none;
   box-shadow: none;
+  /* 仅在导出的几十毫秒内展开到完整内容，窗口常态 rect 恒定不变 */
+  height: auto;
+  overflow: visible;
 }
 
 #zhz-monthly-report.is-exporting .mr-sheet::before {
@@ -792,7 +818,9 @@
    「本月没账单，先看 X 月」这种临时提示也不进图 —— 它是给当下这位用户看的，
    分享出去的图里留着会让人莫名其妙。 */
 #zhz-monthly-report.is-exporting .mr-foot,
-#zhz-monthly-report.is-exporting .mr-hint {
+#zhz-monthly-report.is-exporting .mr-hint,
+#zhz-monthly-report.is-exporting .mr-goal-edit,
+#zhz-monthly-report.is-exporting .mr-head-goal {
   display: none;
 }
 
@@ -825,12 +853,16 @@
 
 @media (max-width: 560px) {
   #zhz-monthly-report {
-    padding: 14px 10px 28px;
+    /* 390 宽下四周各留 10px：仍是一张「小窗卡」，不是贴边全屏 */
+    padding: 14px 10px 20px;
   }
 
   .mr-sheet {
+    /* 手机同样是固定 rect：左右各 12px 留白，高度 86vh 封顶 760px */
+    width: calc(100vw - 24px);
+    height: min(86vh, 760px);
     padding: 20px 16px 16px;
-    border-radius: 20px;
+    border-radius: 16px;
   }
 
   .mr-head {
@@ -914,12 +946,12 @@
 
 /* ==================== 13. 内嵌 toast（导出成功/失败提示） ==================== */
 
-/* 独立于全局 funny-toast，跟着弹窗走：盖在弹窗之上（z 500001） */
+/* 独立于全局 funny-toast，跟着弹窗走：盖在结单弹窗与目标设置弹窗之上 */
 .mr-toast {
   position: fixed;
   left: 50%;
   top: 18px;
-  z-index: 500001;
+  z-index: 500300;
   transform: translate(-50%, -14px);
   max-width: min(520px, calc(100vw - 28px));
   padding: 10px 16px;
@@ -953,5 +985,206 @@
 @media (prefers-reduced-motion: reduce) {
   .mr-toast {
     transition: none;
+  }
+}
+
+/* ==================== 14. 目标区 + 目标设置小窗（v0.16.22） ==================== */
+
+/* 目标区只在后端 goalLine 非空时渲染；标题用中性文案，不再提首付 */
+.mr-goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.mr-goal-edit {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.42);
+  background: rgba(125, 211, 252, 0.10);
+  color: #a5f3fc;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.mr-goal-edit:hover {
+  background: rgba(125, 211, 252, 0.20);
+}
+
+.mr-goal-edit:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+/* 打开目标设置的小入口：固定在头部，未设目标时也能进来创建第一个目标 */
+.mr-head-goal {
+  flex: none;
+}
+
+/* 目标设置弹窗：z 高于结单弹窗（500000），低于登录遮罩（1000002） */
+#zhz-goal-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 500200;
+  display: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 16px;
+  background: rgba(8, 12, 20, 0.62);
+  color: #e6edf7;
+}
+
+#zhz-goal-modal.is-open {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.mr-goal-card {
+  box-sizing: border-box;
+  /* 与结单小窗同一套固定尺寸规约 */
+  width: min(720px, 92vw);
+  height: min(78vh, 780px);
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: linear-gradient(168deg, #131b29 0%, #0e1520 52%, #0a0f17 100%);
+  box-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.92),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.mr-goal-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.mr-goal-modal-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #eaf2ff;
+}
+
+.mr-goal-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 2px;
+}
+
+.mr-goal-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.mr-goal-tab {
+  flex: 1 1 0;
+  min-height: 38px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.10);
+  color: #cbd5e1;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mr-goal-tab.is-active {
+  border-color: rgba(125, 211, 252, 0.55);
+  background: rgba(56, 189, 248, 0.18);
+  color: #e0f2fe;
+}
+
+.mr-goal-tab:focus-visible,
+.mr-goal-input:focus-visible {
+  outline: 2px solid #7dd3fc;
+  outline-offset: 2px;
+}
+
+.mr-goal-field {
+  display: block;
+  margin-bottom: 16px;
+}
+
+.mr-goal-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9fb0c6;
+}
+
+.mr-goal-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.30);
+  background: rgba(13, 17, 23, 0.72);
+  color: #eaf2ff;
+  font-size: 14px;
+}
+
+.mr-goal-input::placeholder {
+  color: #7c8ba3;
+}
+
+.mr-goal-tip {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #8395ad;
+}
+
+.mr-goal-status {
+  margin: 14px 0 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.10);
+  border: 1px solid rgba(248, 113, 113, 0.32);
+}
+
+.mr-goal-status[hidden] {
+  display: none;
+}
+
+.mr-goal-modal-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.mr-goal-modal-foot .mr-btn {
+  flex: 1 1 130px;
+}
+
+@media (max-width: 560px) {
+  #zhz-goal-modal {
+    /* 左右各 12px，与结单小窗的「10px overlay + 2px 居中余量」对齐 */
+    padding: 14px 12px 20px;
+  }
+
+  .mr-goal-card {
+    width: calc(100vw - 24px);
+    height: min(86vh, 760px);
+    padding: 18px 16px 16px;
   }
 }

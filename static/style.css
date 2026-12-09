@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.21.1") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.22") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.21.1") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.22") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.21.1") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.22") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
@@ -19730,4 +19730,244 @@ html #page-charts #chart-cumulative-card .chart-canvas {
 .mascot-chat-avatar .mascot-chest-mark,
 .mascot-msg-avatar .mascot-chest-mark {
   transform: translateY(20px);
+}
+
+/* ==================================================================
+ * U9（2026-12-09）借贷管理：汇总卡即切换器 + 默认借出/借入分组
+ * 删掉了原「全部 / 借出 / 借入」chip 行，只保留状态筛选行。
+ * 仅作用于 #debt-summary 内的三张卡，不影响发票台账 .inv-summary 别名。
+ * ================================================================== */
+#debt-summary .debt-mgr-switch {
+  position: relative;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+#debt-summary .debt-mgr-switch:hover {
+  background: var(--surface-3);
+}
+
+#debt-summary .debt-mgr-switch:focus-visible {
+  outline: 2px solid rgba(249, 115, 22, 0.7);
+  outline-offset: 2px;
+}
+
+#debt-summary .debt-mgr-switch.is-active {
+  background: rgba(249, 115, 22, 0.10);
+  border-color: rgba(249, 115, 22, 0.55);
+  box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.16);
+}
+
+#debt-summary .debt-mgr-switch.is-active::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ea580c;
+}
+
+[data-theme="dark"] #debt-summary .debt-mgr-switch.is-active {
+  background: rgba(249, 115, 22, 0.16);
+  border-color: rgba(249, 115, 22, 0.6);
+}
+
+[data-theme="dark"] #debt-summary .debt-mgr-switch.is-active::after {
+  background: #fb923c;
+}
+
+.debt-group {
+  margin-bottom: 14px;
+}
+
+.debt-group:last-child {
+  margin-bottom: 0;
+}
+
+.debt-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.debt-group-title::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: #f97316;
+}
+
+.debt-group-count {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.debt-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.debt-group-empty {
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  font-size: 12.5px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 768px) {
+  .debt-group-title {
+    font-size: 13px;
+  }
+  .debt-group-count {
+    font-size: 11.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #debt-summary .debt-mgr-switch {
+    transition: none;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.22（U6）我的页卡片统一 —— 末尾追加覆盖，不动上方任何规则
+ * --------------------------------------------------------------------------
+ * 用户两条反馈：①入口卡描述多导致第一行虚高 → 精简描述 + 全卡等高；
+ * ②月度结单入口卡深色渐变 + 青紫粉彩条与其他浅色卡割裂 → 改浅色 .panel 同款。
+ * 下面规则选择器优先级均高于 U1 的 #page-profile .mr-entry-card，且位于其后，
+ * 因此可覆盖 U1 的深色底 / ::before 彩条 / 渐变标题 / 渐变按钮。
+ * ========================================================================== */
+
+/* 1) 入口卡改浅色：与其他 .profile-grid .panel 同为 var(--surface) */
+#page-profile .profile-grid > .panel.mr-entry-card {
+  background: var(--surface) !important;
+  padding: 14px 16px !important;
+}
+/* 撤掉 U1 的青→紫→粉 2px 顶部彩条 */
+#page-profile .profile-grid > .panel.mr-entry-card::before {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+}
+/* 撤掉 U7 monthly-report-v020.css 的右上角紫色柔光球 + 青色描边 + 深色投影。
+ * monthly-report-v020.css 在本文件之后加载（index.html:3824），同权重下会盖过本文件，
+ * 故全部用 !important 强杀，使入口卡与其余 .panel 完全一致。 */
+#page-profile .profile-grid > .panel.mr-entry-card::after {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+}
+#page-profile .profile-grid > .panel.mr-entry-card {
+  border-color: var(--line) !important;
+  box-shadow: var(--shadow-sm) !important;
+}
+/* 撤掉渐变标题（防御性：当前 DOM 已移除 mr-entry-title 类） */
+#page-profile .profile-grid > .panel.mr-entry-card h3 {
+  background: none !important;
+  color: var(--text-strong) !important;
+  -webkit-text-fill-color: currentColor !important;
+}
+/* 撤掉渐变按钮（防御性：当前 DOM 按钮已改为 .btn.btn-light.btn-sm） */
+#page-profile .profile-grid > .panel.mr-entry-card .btn {
+  background-color: var(--surface-2) !important;
+  background-image: none !important;
+  color: var(--text-main) !important;
+}
+
+/* 2) 全卡等高：描述已压到 1 行，统一固定行高消除第一行虚高。
+ *    保留 U1 的 grid-auto-rows:min-content（避免历史 1fr 把卡撑到 205px）；
+ *    固定 height 同时吃掉「我的账本」46px 头像头与普通卡 20px 头的差值。 */
+#page-profile .profile-grid {
+  grid-auto-rows: min-content !important;
+}
+#page-profile .profile-grid > .panel {
+  height: 120px !important;
+  min-height: 120px !important;
+}
+@media (max-width: 820px) {
+  #page-profile .profile-grid > .panel {
+    height: 128px !important;
+    min-height: 128px !important;
+    padding: 12px 13px !important;
+  }
+}
+
+/* ==================================================================
+ * U9（2026-12-09）借贷弹窗固定 rect —— v0.16.22 共同红线
+ * 桌面 width:min(720px,92vw) / height:min(78vh,780px)
+ * 手机 width:calc(100vw - 24px) / height:min(86vh,760px)
+ * 列表条数变化只在 .modal-body 内部滚动，窗口宽高恒定。
+ * 用 ID 选择器覆盖 Bootstrap .modal-dialog-centered / -scrollable 的
+ * min-height:calc(100% - 1rem) 与 max-height:calc(100vh - 3.5rem)。
+ * ================================================================== */
+#debt-manager-modal .modal-dialog {
+  width: min(720px, 92vw) !important;
+  max-width: none !important;
+  height: min(78vh, 780px) !important;
+  min-height: 0 !important;
+  max-height: none !important;
+  margin: 1.75rem auto;
+}
+
+#debt-manager-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  height: 100% !important;
+  max-height: none !important;
+  overflow: hidden;
+}
+
+#debt-manager-modal .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 768px) {
+  #debt-manager-modal .modal-dialog {
+    width: calc(100vw - 24px) !important;
+    height: min(86vh, 760px) !important;
+    margin: 12px auto;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.22（U6 追加）我的页整卡可点击 —— 指针与悬停反馈
+ * 只作用于带 data-card-action 的可跳转卡；「我的账本」无该属性保持纯展示。
+ * 全部走主题变量，深浅色自动跟随；hover 抬升 2px + 描边高亮，不改变卡片高度。
+ * ========================================================================== */
+#page-profile .profile-grid > .panel[data-card-action] {
+  cursor: pointer !important;
+}
+#page-profile .profile-grid > .panel[data-card-action]:hover {
+  transform: translateY(-2px);
+  border-color: var(--brand-blue, #2563eb) !important;
+  box-shadow: 0 10px 24px -14px rgba(37, 99, 235, 0.55) !important;
+}
+#page-profile .profile-grid > .panel[data-card-action]:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb) !important;
+  outline-offset: 2px;
+}
+/* 键盘聚焦卡片时也给与 hover 相同的抬升反馈（去掉 transform 避免测量位移） */
+#page-profile .profile-grid > .panel[data-card-action]:focus-visible {
+  border-color: var(--brand-blue, #2563eb) !important;
+}
+/* 次按钮自身必须保持独立可点：确保按钮层级在卡片之上、指针为手型 */
+#page-profile .profile-grid > .panel[data-card-action] button {
+  position: relative;
+  z-index: 1;
+  cursor: pointer;
 }

@@ -1,7 +1,7 @@
 /*
  * v0.16.20（F10）· 我的专属月度结单（对标支付宝年度账单）
  *
- * 定位：从「我的」页入口打开的全屏沉浸式深色结单页，一页看完这个月：
+ * 定位：从「我的」页入口打开的居中 modal 小窗（≤720px，半透明遮罩），一页看完这个月：
  *   记了几笔 → 钱花在哪 → 最大一笔 → 近 6 月走势 → 与上月对比 → 一句幽默总结，
  *   底部一键导出 PNG（html2canvas，本地 vendor，不走 CDN）。
  *
@@ -31,10 +31,6 @@
   var OVERLAY_ID = "zhz-monthly-report";
   var SHEET_ID = "mr-sheet";
   var MONTH_TITLE_ID = "mr-title";
-
-  /* 首付文案的固定「玩笑基准」。故意写死 100 万并在界面上标注玩梗，
-     绝不去猜 / 编造用户真实的攒钱目标（契约模块三的硬要求）。 */
-  var DOWN_PAY_JOKE = 1000000;
 
   /* 消费人格：按本月支出占比最高的分类给一个俏皮头衔 */
   var PERSONA = {
@@ -78,6 +74,14 @@
   var toastTimer = null;
   var lastExport = null;
   var scrollLockPrev = null;
+  var modalOpenAdded = false; // body.modal-open 是否由本弹窗加上（避免误删别的 Bootstrap 模态的锁）
+
+  /* 目标设置小窗（叠在结单小窗之上，结构独立，避免与 .mr-sheet 的导出/滚动互相干扰） */
+  var goalOverlay = null;
+  var goalCard = null;
+  var goalType = "savings";
+  var goalBusy = false;
+  var goalReturnFocus = null;
 
   /* ==================== 基础工具 ==================== */
 
@@ -709,6 +713,9 @@
             '<button class="mr-icon-btn" type="button" data-mr="next" aria-label="下一个月" title="下一个月">›</button>' +
           '</div>' +
           '<span class="mr-month-static" data-mr="month-static" aria-hidden="true"></span>' +
+          /* 未设目标时目标区整块不渲染，这里保留一个常驻入口让用户能创建第一个目标 */
+          '<button class="mr-goal-edit mr-head-goal" type="button" data-mr="goal-settings" ' +
+            'aria-label="设置攒钱或省钱目标">🎯 目标</button>' +
           '<button class="mr-close-btn" type="button" data-mr="close" aria-label="关闭月度结单">✕</button>' +
         '</div>' +
         '<p class="mr-hint" data-mr="hint" hidden></p>' +
@@ -734,7 +741,7 @@
       var target = event.target;
       var holder = target && target.closest ? target.closest("[data-mr]") : null;
       if (!holder) {
-        // 点弹窗外的深色背景也关掉，符合沉浸页的直觉
+        // 标准 Bootstrap modal 行为：点半透明遮罩关闭
         if (event.target === overlay) {
           close();
         }
@@ -749,6 +756,8 @@
         close();
       } else if (action === "export") {
         exportPng();
+      } else if (action === "goal-settings") {
+        openGoalSettings();
       }
     });
 
@@ -765,9 +774,302 @@
       return;
     }
     if (event.key === "Escape") {
+      /* 目标设置小窗叠在上层时，Esc 只关它，不能连带把结单也关掉 */
+      if (goalOverlay && goalOverlay.classList.contains("is-open")) {
+        return;
+      }
       event.preventDefault();
       close();
     }
+  }
+
+  /* ==================== 目标设置小窗（/api/goals） ==================== */
+
+  var GOAL_OVERLAY_ID = "zhz-goal-modal";
+
+  function goalTipText(type) {
+    return type === "expense"
+      ? "省钱目标是本月支出上限：花得比上限少算达成，超了会如实告诉你超出多少。"
+      : "攒钱目标看本月结余离目标还差多少；结余为负也会如实显示。";
+  }
+
+  function ensureGoalDom() {
+    if (goalOverlay) {
+      return goalOverlay;
+    }
+    goalOverlay = document.createElement("div");
+    goalOverlay.id = GOAL_OVERLAY_ID;
+    goalOverlay.setAttribute("role", "dialog");
+    goalOverlay.setAttribute("aria-modal", "true");
+    goalOverlay.setAttribute("aria-label", "设置攒钱或省钱目标");
+    goalOverlay.innerHTML =
+      '<div class="mr-goal-card">' +
+        '<div class="mr-goal-modal-head">' +
+          '<h3 class="mr-goal-modal-title">攒钱 / 省钱目标设置</h3>' +
+          '<button class="mr-close-btn" type="button" data-goal="close" aria-label="关闭目标设置">✕</button>' +
+        "</div>" +
+        '<div class="mr-goal-modal-body">' +
+          '<div class="mr-goal-tabs" role="tablist">' +
+            '<button class="mr-goal-tab is-active" type="button" role="tab" data-goal="tab" ' +
+              'data-type="savings" aria-selected="true">攒钱目标</button>' +
+            '<button class="mr-goal-tab" type="button" role="tab" data-goal="tab" ' +
+              'data-type="expense" aria-selected="false">省钱目标</button>' +
+          "</div>" +
+          '<label class="mr-goal-field">' +
+            '<span class="mr-goal-label">目标名称（可选，最多 30 字）</span>' +
+            '<input class="mr-goal-input" type="text" data-goal="name" maxlength="30" ' +
+              'placeholder="例如：旅行基金 / 每月省钱">' +
+          "</label>" +
+          '<label class="mr-goal-field">' +
+            '<span class="mr-goal-label">目标金额（元）</span>' +
+            '<input class="mr-goal-input" type="number" data-goal="amount" min="0.01" ' +
+              'max="99999999.99" step="0.01" inputmode="decimal" placeholder="例如：100000">' +
+          "</label>" +
+          '<p class="mr-goal-tip" data-goal="tip">' + esc(goalTipText("savings")) + "</p>" +
+          '<p class="mr-goal-status" data-goal="status" role="status" aria-live="polite" hidden></p>' +
+        "</div>" +
+        '<div class="mr-goal-modal-foot">' +
+          '<button class="mr-btn mr-btn-primary" type="button" data-goal="save">保存目标</button>' +
+          '<button class="mr-btn mr-btn-ghost" type="button" data-goal="delete">删除目标</button>' +
+          '<button class="mr-btn mr-btn-ghost" type="button" data-goal="close">取消</button>' +
+        "</div>" +
+      "</div>";
+    document.body.appendChild(goalOverlay);
+    goalCard = goalOverlay.querySelector(".mr-goal-card");
+
+    goalOverlay.addEventListener("click", function (event) {
+      if (event.target === goalOverlay) {
+        closeGoalSettings();
+        return;
+      }
+      var holder = event.target && event.target.closest ? event.target.closest("[data-goal]") : null;
+      if (!holder) {
+        return;
+      }
+      var action = holder.getAttribute("data-goal");
+      if (action === "close") {
+        closeGoalSettings();
+      } else if (action === "tab") {
+        switchGoalType(holder.getAttribute("data-type"));
+      } else if (action === "save") {
+        saveGoal();
+      } else if (action === "delete") {
+        deleteGoal();
+      }
+    });
+    document.addEventListener("keydown", onGoalKeydown);
+    return goalOverlay;
+  }
+
+  function goalEl(name) {
+    return goalOverlay ? goalOverlay.querySelector('[data-goal="' + name + '"]') : null;
+  }
+
+  function setGoalStatus(text) {
+    var node = goalEl("status");
+    if (!node) {
+      return;
+    }
+    node.hidden = !text;
+    node.textContent = text || "";
+  }
+
+  function setGoalBusy(busy) {
+    goalBusy = !!busy;
+    ["save", "delete"].forEach(function (name) {
+      var node = goalEl(name);
+      if (node) {
+        node.disabled = goalBusy;
+      }
+    });
+  }
+
+  function switchGoalType(type) {
+    if (type !== "savings" && type !== "expense") {
+      return;
+    }
+    goalType = type;
+    var tabs = goalOverlay.querySelectorAll('[data-goal="tab"]');
+    for (var i = 0; i < tabs.length; i += 1) {
+      var active = tabs[i].getAttribute("data-type") === type;
+      tabs[i].classList.toggle("is-active", active);
+      tabs[i].setAttribute("aria-selected", active ? "true" : "false");
+    }
+    var tip = goalEl("tip");
+    if (tip) {
+      tip.textContent = goalTipText(type);
+    }
+    var amount = goalEl("amount");
+    if (amount) {
+      amount.placeholder = type === "expense" ? "例如：3000" : "例如：100000";
+    }
+  }
+
+  /* 请求头不用手拼 Bearer：auth-v012.js 已全局包装 window.fetch，会自动补 JWT。
+     uid 只由服务端从 JWT 取，body 里绝不传。 */
+  function goalApi(path, method, body) {
+    var init = { method: method || "GET", cache: "no-store" };
+    if (body !== undefined) {
+      init.headers = { "Content-Type": "application/json" };
+      init.body = JSON.stringify(body);
+    }
+    return window.fetch(path, init).then(function (response) {
+      return response.text().then(function (raw) {
+        var data = null;
+        try {
+          data = raw ? JSON.parse(raw) : null;
+        } catch (error) {
+          data = null;
+        }
+        if (!response.ok || (data && data.ok === false)) {
+          var message = (data && (data.error || data.message)) ||
+            ("请求失败（HTTP " + response.status + "）");
+          var failure = new Error(message);
+          failure.status = response.status;
+          throw failure;
+        }
+        return data || {};
+      });
+    });
+  }
+
+  function openGoalSettings() {
+    ensureGoalDom();
+    goalReturnFocus = document.activeElement;
+    /* 结单小窗已经持锁时不重复锁；单独打开目标窗时才锁 body */
+    if (!state.opened) {
+      lockScroll();
+    }
+    goalOverlay.classList.add("is-open");
+    setGoalStatus("");
+    setGoalBusy(true);
+    switchGoalType("savings");
+    var nameEl = goalEl("name");
+    var amountEl = goalEl("amount");
+    if (nameEl) {
+      nameEl.value = "";
+    }
+    if (amountEl) {
+      amountEl.value = "";
+    }
+    goalApi("/api/goals", "GET")
+      .then(function (data) {
+        var goal = data.goal || null;
+        if (goal) {
+          switchGoalType(goal.type === "expense" ? "expense" : "savings");
+          if (nameEl) {
+            nameEl.value = goal.name || "";
+          }
+          if (amountEl) {
+            amountEl.value = goal.targetAmount == null ? "" : String(goal.targetAmount);
+          }
+        }
+        setGoalStatus("");
+      })
+      .catch(function (error) {
+        setGoalStatus("读取目标失败：" + ((error && error.message) || "请稍后再试"));
+      })
+      .then(function () {
+        setGoalBusy(false);
+        if (nameEl && nameEl.focus) {
+          setTimeout(function () {
+            try {
+              nameEl.focus({ preventScroll: true });
+            } catch (error) {
+              nameEl.focus();
+            }
+          }, 40);
+        }
+      });
+  }
+
+  function closeGoalSettings() {
+    if (!goalOverlay || !goalOverlay.classList.contains("is-open")) {
+      return;
+    }
+    goalOverlay.classList.remove("is-open");
+    setGoalStatus("");
+    if (!state.opened) {
+      unlockScroll();
+    }
+    if (goalReturnFocus && goalReturnFocus.focus) {
+      try {
+        goalReturnFocus.focus({ preventScroll: true });
+      } catch (error) {
+        goalReturnFocus.focus();
+      }
+    }
+    goalReturnFocus = null;
+  }
+
+  function onGoalKeydown(event) {
+    if (!goalOverlay || !goalOverlay.classList.contains("is-open")) {
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeGoalSettings();
+    }
+  }
+
+  function refreshAfterGoalChange() {
+    if (!state.opened) {
+      return Promise.resolve();
+    }
+    return pickMonth(state.month, { force: true });
+  }
+
+  function saveGoal() {
+    if (goalBusy) {
+      return;
+    }
+    var nameEl = goalEl("name");
+    var amountEl = goalEl("amount");
+    var name = nameEl ? String(nameEl.value || "").trim() : "";
+    var raw = amountEl ? String(amountEl.value || "").trim() : "";
+    var amount = Number(raw);
+    if (!raw || !isFinite(amount) || amount < 0.01 || amount > 99999999.99) {
+      setGoalStatus("请输入 0.01 ~ 99999999.99 之间的金额。");
+      return;
+    }
+    if (name.length > 30) {
+      setGoalStatus("目标名称最多 30 个字。");
+      return;
+    }
+    setGoalStatus("");
+    setGoalBusy(true);
+    goalApi("/api/goals", "PUT", { type: goalType, name: name, targetAmount: amount })
+      .then(function () {
+        closeGoalSettings();
+        toast("目标已保存，结单已更新", "ok");
+        return refreshAfterGoalChange();
+      })
+      .catch(function (error) {
+        setGoalStatus("保存失败：" + ((error && error.message) || "请稍后再试"));
+      })
+      .then(function () {
+        setGoalBusy(false);
+      });
+  }
+
+  function deleteGoal() {
+    if (goalBusy) {
+      return;
+    }
+    setGoalStatus("");
+    setGoalBusy(true);
+    goalApi("/api/goals", "DELETE")
+      .then(function () {
+        closeGoalSettings();
+        toast("目标已删除", "ok");
+        return refreshAfterGoalChange();
+      })
+      .catch(function (error) {
+        setGoalStatus("删除失败：" + ((error && error.message) || "请稍后再试"));
+      })
+      .then(function () {
+        setGoalBusy(false);
+      });
   }
 
   function makeToast() {
@@ -821,15 +1123,6 @@
       .replace(/<[^>]*>/g, "")
       .replace(/\s+/g, " ")
       .trim();
-  }
-
-  /* 按「100 万玩笑基准」算本月结余能顶掉百分之几 */
-  function sharePct(data) {
-    var net = num(data.net);
-    if (net <= 0) {
-      return 0;
-    }
-    return Math.min(100, (net / DOWN_PAY_JOKE) * 100);
   }
 
   /* 空态标题：优先用后端 humor.emptyLine（"这个月还没记账哦。"），没有就用我自己的语气。
@@ -943,30 +1236,13 @@
       "</span>。";
   }
 
-  function downPayLine(data) {
-    var net = num(data.net);
-    if (net > 0) {
-      var pct = (net / DOWN_PAY_JOKE) * 100;
-      var left = Math.max(0, 100 - pct);
-      var shown = left >= 99.95 ? "99.9" : left.toFixed(1);
-      return "按 100 万首付算，这个月的结余能顶掉 <span class=\"mr-strong\">" +
-        pct.toFixed(1) + "%</span>，距离存够买房首付，还差 <span class=\"mr-strong\">" +
-        shown + "%</span>。";
-    }
-    if (net < 0) {
-      return "这个月支出比收入多了 <span class=\"mr-strong-warm\">" +
-        esc(money(-net)) + "</span>，首付的事……先从这个月少喝两杯奶茶开始？";
-    }
-    return "这个月收支正好打平，距离存够买房首付还差 <span class=\"mr-strong\">100%</span>——但至少一分没超支。";
-  }
-
   function renderReport(data) {
     var persona = personaOf(data.categories);
     var topCat = data.categories[0];
     var humor = data.humor || {};
 
     /* 文案口径（v0.16.20 与 B4 联调后统一）：
-     *   「记了几笔 / 花在哪 / 最大一笔 / 首付」四句，**优先直接用后端 humor.* 拼好的中文**
+     *   「记了几笔 / 花在哪 / 最大一笔 / 目标」四句，**优先直接用后端 humor.* 拼好的中文**
      *   （含千分位与「」书名号），前端不再重复拼一遍，省得两套文案打架；
      *   后端没给（或接口降级到兜底链路）时，才用本模块自己的句子兜底。 */
     var lineCount = humor.countLine ||
@@ -1004,7 +1280,9 @@
       lineDiverse = "";
     }
     var lineBiggest = humor.biggestLine || stripTags(biggestLine(data.biggest));
-    var lineGoal = humor.goalLine || stripTags(downPayLine(data));
+    /* 目标文案只认后端：未设目标时 humor.goalLine 是空串，整块目标区不渲染。
+       绝不再用前端硬编码句子兜底，否则会出现用户没设目标却被按头「买房」的情况。 */
+    var lineGoal = String(humor.goalLine || "").trim();
 
     var html = "";
     html += '<div class="mr-hero">' +
@@ -1062,17 +1340,16 @@
         "</div>";
     }
 
-    /* 5. 幽默总结 */
-    html += '<div class="mr-section">' +
-      '<h3 class="mr-section-title">关于首付这件事</h3>' +
-      '<p class="mr-line mr-line-lead">' + esc(lineGoal) + "</p>" +
-      '<p class="mr-foot-note" style="margin-top:8px;text-align:left">' +
-        (humor.goalLine
-          ? "另外按 100 万首付的玩笑基准算：这个月结余能顶掉 " + num(sharePct(data)).toFixed(1) +
-            "%，还差 " + num(100 - sharePct(data)).toFixed(1) + "%。"
-          : "100 万这个基准纯属玩梗，不代表你的真实攒钱目标 —— 你的目标你说了算。") +
-      "</p>" +
-      "</div>";
+    /* 5. 攒钱 / 省钱目标：只有后端给了 goalLine 才渲染这一块 */
+    if (lineGoal) {
+      html += '<div class="mr-section mr-goal-section">' +
+        '<div class="mr-goal-head">' +
+          '<h3 class="mr-section-title">攒钱 / 省钱目标</h3>' +
+          '<button class="mr-goal-edit" type="button" data-mr="goal-settings">设置目标</button>' +
+        "</div>" +
+        '<p class="mr-line mr-line-lead">' + esc(lineGoal) + "</p>" +
+        "</div>";
+    }
 
     bodyEl.innerHTML = html;
     exportBtn.disabled = false;
@@ -1216,6 +1493,12 @@
     };
     document.body.style.overflow = "hidden";
     document.documentElement.style.overflow = "hidden";
+    /* 与投资/借贷/定存等 Bootstrap 台账一致：给 body 挂 modal-open。
+       只在原本没有时挂、关闭时也只摘自己挂的那一份，避免误伤同时打开的其他模态。 */
+    if (!document.body.classList.contains("modal-open")) {
+      document.body.classList.add("modal-open");
+      modalOpenAdded = true;
+    }
   }
 
   function unlockScroll() {
@@ -1225,6 +1508,10 @@
     document.body.style.overflow = scrollLockPrev.body || "";
     document.documentElement.style.overflow = scrollLockPrev.html || "";
     scrollLockPrev = null;
+    if (modalOpenAdded) {
+      document.body.classList.remove("modal-open");
+      modalOpenAdded = false;
+    }
   }
 
   function open(options) {
@@ -1233,6 +1520,10 @@
     overlay.classList.add("is-open");
     if (overlay.scrollTop) {
       overlay.scrollTop = 0;
+    }
+    /* 小窗内容是内部滚动的，重新打开必须回到顶部，不能接着上次的半截看 */
+    if (sheet && sheet.scrollTop) {
+      sheet.scrollTop = 0;
     }
     lockScroll();
     var startMonth = (options && options.month) || todayMonth();
@@ -1339,6 +1630,10 @@
       overlay.classList.toggle("is-flat", !!flat);
       if (overlay.scrollTop) {
         overlay.scrollTop = 0;
+      }
+      /* 导出时 .is-exporting 会解开 max-height，先把内部滚动归零再量尺寸 */
+      if (sheet && sheet.scrollTop) {
+        sheet.scrollTop = 0;
       }
       return nextFrame()
         .then(function () {
@@ -1463,7 +1758,7 @@
 
   /* 给自测 / 未来的调用方留的只读 + 受控入口（不污染业务全局命名空间） */
   window.__zhzMonthlyReport = {
-    version: "0.16.21.1",
+    version: "0.16.22",
     open: open,
     close: close,
     setMonth: function (ym) {

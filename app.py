@@ -6767,7 +6767,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.21.1"
+APP_VERSION_FALLBACK = "v0.16.22"
 
 
 def detect_version():
@@ -8229,6 +8229,72 @@ def phase2_save_home_cards():
     saved = _p2_db.save_home_cards(_p2_uid(), cards)
     _p2_touch_records()
     return jsonify(cards=saved if saved is not None else cards)
+
+
+# ---------------- 攒钱 / 省钱目标（uid 隔离，复用 app_settings，零 DDL） ----------------
+
+
+@app.route("/api/goals", methods=["GET"])
+@login_required
+def user_get_goal():
+    """读当前用户目标；没设过返回 goal:null（结单据此隐藏目标区）。
+
+    uid 只从 g.current_user 取，body / query 里塞的 uid 一律无视。
+    """
+    return jsonify(ok=True, goal=database.get_user_goal(g.current_user["id"]))
+
+
+@app.route("/api/goals", methods=["PUT"])
+@login_required
+def user_put_goal():
+    """设置 / 覆盖目标：type ∈ {savings,expense}、targetAmount>0、name≤30 字可空。
+
+    body 里即使传了 uid 也不读——身份唯一来源是 JWT 解析出的 g.current_user。
+    写成功后 bump 缓存代际号，让 /api/insights/monthly-report 立即反映新目标。
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="请求体必须是 JSON 对象"), 400
+    gtype = data.get("type")
+    if gtype not in database.USER_GOAL_TYPES:
+        return jsonify(
+            ok=False,
+            error="type 只能是 " + " / ".join(database.USER_GOAL_TYPES),
+        ), 400
+    amount, error = _p2_number(
+        data.get("targetAmount"),
+        "targetAmount",
+        minimum=database.USER_GOAL_AMOUNT_MIN,
+        maximum=database.USER_GOAL_AMOUNT_MAX,
+    )
+    if error:
+        return jsonify(ok=False, error=error), 400
+    name, error = _p2_text(
+        data.get("name", ""),
+        "name",
+        max_len=database.USER_GOAL_NAME_MAX,
+        required=False,
+    )
+    if error:
+        return jsonify(ok=False, error=error), 400
+    try:
+        goal = database.set_user_goal(
+            g.current_user["id"],
+            {"type": gtype, "name": name, "targetAmount": amount},
+        )
+    except database.RecordError as exc:
+        return jsonify(ok=False, error=str(exc)), 400
+    _p2_touch_records()
+    return jsonify(ok=True, goal=goal)
+
+
+@app.route("/api/goals", methods=["DELETE"])
+@login_required
+def user_delete_goal():
+    """清除当前用户目标（幂等：没设过也返回 ok:true）。"""
+    removed = database.delete_user_goal(g.current_user["id"])
+    _p2_touch_records()
+    return jsonify(ok=True, deleted=bool(removed))
 
 
 if __name__ == "__main__":
