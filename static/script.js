@@ -123,6 +123,34 @@ function formatAmountText(value) {
   return money(value);
 }
 
+/**
+ * v0.16.26（T2）：货币符号只能出现一次。
+ *
+ * 首页 hero 主数字左边有一个**独立的** <span class="hero-currency">¥</span>，
+ * 而 money() 的输出本身自带「¥」——两段叠在一起就渲染成「¥ ¥0.00」，
+ * 这就是用户看到的重复货币符号。其余核心数字（hero-income / hero-net / asset-net…）
+ * 的「¥」写在 <strong> 的文本里、由 textContent 整体覆盖，只会有一次，不能跟着改。
+ *
+ * 所以这里维护一份「外部已有货币符号」的节点名单：名单内的节点只输出数字正文。
+ */
+const EXTERNAL_CURRENCY_IDS = ["hero-expense"];
+
+/** 该节点是否由外部（HTML 里的 .hero-currency）负责显示「¥」 */
+function hasExternalCurrency(element) {
+  return Boolean(element && EXTERNAL_CURRENCY_IDS.indexOf(element.id) !== -1);
+}
+
+/** 按节点口径输出金额文本：有外部货币符号的去掉 money() 前缀的「¥」 */
+function amountTextFor(element, value) {
+  const text = formatAmountText(value);
+  return hasExternalCurrency(element) ? text.replace("¥", "") : text;
+}
+
+/** 与 amountTextFor 同口径的遮罩文案（隐藏金额时也不能叠两个「¥」） */
+function amountMaskFor(element) {
+  return hasExternalCurrency(element) ? "••••" : "¥••••";
+}
+
 const REDUCED_MOTION_QUERY =
   window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -150,7 +178,7 @@ function animateNumber(element, from, to, duration) {
   const start = Number(from);
   const end = Number(to);
   if (!Number.isFinite(start) || !Number.isFinite(end) || prefersReducedMotion()) {
-    element.textContent = formatAmountText(end);
+    element.textContent = amountTextFor(element, end);
     return;
   }
   const token = (countUpTokens.get(element) || 0) + 1;
@@ -168,11 +196,11 @@ function animateNumber(element, from, to, duration) {
     // 数字滚动首帧闪出一个负值（终值为正时尤其明显）。上下界都要钳。
     const progress = Math.max(0, Math.min(1, (now - startedAt) / total));
     const eased = 1 - Math.pow(1 - progress, 3); // easeOutCubic：起步轻快、收尾平稳
-    element.textContent = formatAmountText(start + (end - start) * eased);
+    element.textContent = amountTextFor(element, start + (end - start) * eased);
     if (progress < 1) {
       window.requestAnimationFrame(frame);
     } else {
-      element.textContent = formatAmountText(end);
+      element.textContent = amountTextFor(element, end);
     }
   }
   window.requestAnimationFrame(frame);
@@ -193,7 +221,7 @@ function setAmountAnimated(key, element, value) {
     return;
   }
   if (state.amountHidden) {
-    element.textContent = "¥••••";
+    element.textContent = amountMaskFor(element);
     lastAmountValues.delete(key);
     return;
   }
@@ -201,7 +229,7 @@ function setAmountAnimated(key, element, value) {
   const previous = lastAmountValues.get(key);
   lastAmountValues.set(key, next);
   if (next === 0) {
-    element.textContent = formatAmountText(0);
+    element.textContent = amountTextFor(element, 0);
     return;
   }
   // 首次出现（刷新 / 新渲染）= 从 0 滚到目标值，打开页面就能看到滚动
@@ -210,7 +238,7 @@ function setAmountAnimated(key, element, value) {
     return;
   }
   if (previous === next) {
-    element.textContent = formatAmountText(next);
+    element.textContent = amountTextFor(element, next);
     return;
   }
   animateNumber(element, previous, next, COUNT_UP_DURATION);
@@ -7309,6 +7337,13 @@ function playPageEnterAnimation(pageName) {
       pageEnterTimers.delete(pageEl);
     }, 300)
   );
+  // v0.16.26（T2）：切页后球底下换了一整屏内容 —— 等入场动画（250ms）跑完再判一次静止态避让。
+  // 放在这里而不是 switchPage：不改切页主流程，且只在手机生效。
+  window.setTimeout(function () {
+    if (fabScrollFadeActive()) {
+      mascotUpdateYield();
+    }
+  }, 320);
 }
 
 /* v0.13.9-FIX：页面级骨架屏已废弃，彻底移除遮罩逻辑，仅保留组件级 sk-shimmer / skeletonRowsHtml，
@@ -7871,6 +7906,187 @@ function toggleFab() {
     closeFab();
   } else {
     openFab();
+  }
+}
+
+/* ==================== v0.16.26（T2）：滚动时悬浮球淡出让位 ==================== */
+
+/**
+ * 用户反馈（独立验收 M2 实测）：手机端**滚动途中**吉祥物 + 记账键会压住金额——
+ * assets 页压 ¥412,357.26、bills 页压 +¥900.00、charts 页压整行数据。
+ * 根因不是 padding（M1 已给每页尾部补了 161px，只解决「滚到底」），
+ * 而是 .fab 走 position:fixed：内容在滚、球不动，永远钉在同一个屏幕位置。
+ *
+ * 做法：滚动进行中把 #fab 淡到 0 并放开点击，松手 500ms 后淡回。
+ * 全程只写 opacity / pointer-events 两个属性，
+ * 绝不碰 M1 用 !important 内联锁死的 left / top / right / bottom 与样式表里的 transform。
+ *
+ * 三条护栏（少一条就出事故）：
+ *  1) 只在 <=768px 生效 —— 桌面 1920 悬浮球本来就挨不到金额，改它只有副作用；
+ *  2) 菜单展开 / 聊天面板打开 / 正在拖拽或抚摸时一律不淡出，否则用户下一步点不到；
+ *  3) 淡出期间 pointer-events:none，手指划过那个位置直接落到下面的金额上。
+ */
+const FAB_SCROLL_FADE_MEDIA = "(max-width: 768px)";
+/** 停止滚动后多久淡回：太短会在惯性滚动里一顿一顿地闪，太长又像卡住了 */
+const FAB_SCROLL_FADE_RESTORE_MS = 500;
+
+/**
+ * 一起淡出的悬浮件：
+ *  - fab：吉祥物本体 + 四入口 + 聊天胶囊（都在 #fab 里）
+ *  - mtab-add-record：右下角记账键（用户原话「吉祥物/记账键压住金额」里的记账键）
+ */
+const FAB_SCROLL_FADE_TARGETS = ["fab", "mtab-add-record"];
+
+const fabScrollFadeState = {
+  timer: 0,
+  hidden: false,
+  applied: 0, // 真正触发过淡出的次数（验收用）
+  held: 0, // 因为交互而被护栏拦下的次数（验收用）
+  skippedDesktop: 0, // 桌面端滚动被跳过的次数（验收用）
+};
+
+function fabScrollFadeActive() {
+  return Boolean(window.matchMedia && window.matchMedia(FAB_SCROLL_FADE_MEDIA).matches);
+}
+
+/** 写 / 撤淡出状态；只动 opacity 与 pointer-events，不碰定位 */
+function fabScrollFadeWrite(hidden) {
+  const targets = [];
+  for (let i = 0; i < FAB_SCROLL_FADE_TARGETS.length; i += 1) {
+    const el = $(FAB_SCROLL_FADE_TARGETS[i]);
+    if (el) {
+      targets.push(el);
+    }
+  }
+  if (!targets.length) {
+    return false;
+  }
+  targets.forEach(function (el) {
+    if (hidden) {
+      el.style.setProperty("opacity", "0");
+      // 透明之后不能再吃点击，否则金额虽然看见了却点不动
+      el.style.setProperty("pointer-events", "none");
+    } else {
+      el.style.removeProperty("opacity");
+      el.style.removeProperty("pointer-events");
+    }
+  });
+  fabScrollFadeState.hidden = hidden;
+  return true;
+}
+
+/** 此刻是否必须让悬浮球保持可见可点（交互优先级高于让位） */
+function fabScrollFadeHold() {
+  const fab = $("fab");
+  if (!fab) {
+    return true;
+  }
+  if (fab.classList.contains("is-open")) {
+    return true; // 四入口展开中：用户下一步就是点它，淡掉等于把菜单吃掉
+  }
+  if (fab.classList.contains("is-dragging")) {
+    return true; // 手指正拖着球
+  }
+  if (fab.classList.contains("is-petting")) {
+    return true; // 抚摸动画中
+  }
+  if (mascotIsChatOpen()) {
+    return true; // 聊天面板开着，悬浮胶囊还要能点
+  }
+  if (document.body.classList.contains("mascot-off")) {
+    return true; // 用户关掉了账小幽，别再自作主张改它的样式
+  }
+  return false;
+}
+
+function fabScrollFadeRestore() {
+  window.clearTimeout(fabScrollFadeState.timer);
+  fabScrollFadeState.timer = 0;
+  fabScrollFadeWrite(false);
+  // v0.16.26（T2）：停手后悬浮件回来，这时才知道它落点压着什么 —— 重算静止态避让
+  if (fabScrollFadeActive()) {
+    mascotUpdateYield();
+  }
+}
+
+function fabScrollFadeOnScroll() {
+  if (!fabScrollFadeActive()) {
+    fabScrollFadeState.skippedDesktop += 1;
+    // 桌面 / 窗口被拉宽：必须保证不留下 opacity:0 的残影
+    if (fabScrollFadeState.hidden) {
+      fabScrollFadeRestore();
+    }
+    return;
+  }
+  // 每收到一次滚动就重置淡回计时，等价于「滚动停止后再淡回」
+  window.clearTimeout(fabScrollFadeState.timer);
+  if (fabScrollFadeHold()) {
+    fabScrollFadeState.held += 1;
+    if (fabScrollFadeState.hidden) {
+      fabScrollFadeWrite(false); // 滚到一半展开菜单：立刻还回来
+    }
+  } else if (!fabScrollFadeState.hidden) {
+    fabScrollFadeWrite(true);
+    fabScrollFadeState.applied += 1;
+  }
+  fabScrollFadeState.timer = window.setTimeout(fabScrollFadeRestore, FAB_SCROLL_FADE_RESTORE_MS);
+}
+
+/**
+ * 绑定滚动淡出。
+ * 注意滚动容器：style.css 末尾（v0.13.9-FIX）把 .main 定成权威滚动容器、
+ * .page.active 改成 overflow:visible，所以真正产生滚动事件的是 .main。
+ * scroll 事件不冒泡，但**捕获阶段**照样从 window 往下走，
+ * 因此 window + capture 是唯一能同时覆盖 .main 与 document 滚动的挂法。
+ */
+function initFabScrollFade() {
+  const fab = $("fab");
+  if (!fab) {
+    return;
+  }
+  // 过渡只作用在 opacity：M1 的 transform（左移 72px）不在列表里，位置不会漂
+  for (let i = 0; i < FAB_SCROLL_FADE_TARGETS.length; i += 1) {
+    const el = $(FAB_SCROLL_FADE_TARGETS[i]);
+    if (el) {
+      el.style.setProperty("transition", "opacity 0.18s ease");
+    }
+  }
+  window.addEventListener("scroll", fabScrollFadeOnScroll, { capture: true, passive: true });
+  // v0.16.26（T2）：#fab 的状态类（is-open / is-dragging / is-petting / is-fab-dim…）一变，
+  // 静止态避让的护栏结论就变了 —— 用 MutationObserver 重算，这样不必去改已验收的
+  // openFab()/closeFab()/mascotInitGesture()。is-auto-yield 由 mascotUpdateYield 自己 toggle，
+  // 值不变时 class 属性不会变，不会自激。
+  if (window.MutationObserver) {
+    fabScrollFadeState.observer = new window.MutationObserver(function () {
+      mascotUpdateYield();
+    });
+    fabScrollFadeState.observer.observe(fab, { attributes: true, attributeFilter: ["class"] });
+  }
+  // 视口跨过 768px 时兜底复位，避免从手机拖到桌面留下一个透明的球
+  if (window.matchMedia) {
+    const query = window.matchMedia(FAB_SCROLL_FADE_MEDIA);
+    const onChange = function () {
+      fabScrollFadeRestore();
+    };
+    if (query.addEventListener) {
+      query.addEventListener("change", onChange);
+    } else if (query.addListener) {
+      query.addListener(onChange);
+    }
+  }
+  if (window.__zhzMascot) {
+    window.__zhzMascot.fabScrollFade = {
+      active: fabScrollFadeActive,
+      hold: fabScrollFadeHold,
+      state: function () {
+        return {
+          hidden: fabScrollFadeState.hidden,
+          applied: fabScrollFadeState.applied,
+          held: fabScrollFadeState.held,
+          skippedDesktop: fabScrollFadeState.skippedDesktop,
+        };
+      },
+    };
   }
 }
 
@@ -17821,6 +18037,248 @@ function mascotUpdateYield() {
     }
   }
   fab.classList.toggle("is-auto-yield", hit);
+  // v0.16.26（T2）：命中正文时把幽灵本体淡下去让位（钢笔那套 is-auto-yield 语义不动）
+  mascotApplyYieldOpacity();
+}
+
+/* ==================== v0.16.26（T2）：静止态避让（压住正文时淡出悬浮球） ==================== */
+
+/**
+ * 为什么还要这一层：滚动淡出只解决「滚动途中」。停手 500ms 后悬浮件回来，
+ * 落点若正好压着正文，用户看到的就是「又压上了」——这正是用户抱怨的原话
+ * （assets 页压 ¥412,357.26 / bills 页压 +¥900.00 / charts 页压整行数据）。
+ *
+ * 为什么不能直接扩 style.css 的 is-auto-yield：
+ *   `.fab.fab-menu.is-auto-yield .fab-mascot-wrap { opacity: 1 }`
+ * 这条的语义是**反的** —— 命中时吉祥物「保持不透明」，只把钢笔图标降到 0.35。
+ * 照它改只会什么都不变。所以这里一律用 inline style，且绝不修改那条规则。
+ *
+ * 为什么只淡 `.fab-mascot-wrap` 就够：球的底盘本来就没有白色圆片 ——
+ * v01435.css:173 给 `.fab-ball` 写了 `background: transparent !important; border: 0;
+ * box-shadow: none !important`，屏幕上看到的「白色」全是 wrap 里的幽灵 SVG 本体。
+ * 所以淡 wrap = 整只幽灵连通透的球一起变淡，不需要动 `#fab-ball`。
+ * （也**不能**动它的 opacity：style.css:15924 有 `.fab .fab-ball { opacity:.72 !important }`
+ *  这条 P-05「默认降低存在感」的既有设计，:active / is-open 时回到 1，不该被我覆盖。）
+ *
+ * 一律不改 pointer-events：opacity 不影响命中测试，球仍然能点开菜单、拖动、抚摸，
+ * 只是视觉上让位（实测球心 elementFromPoint 仍落在 #fab 内，点一下菜单照开）。
+ *
+ * 触发条件刻意**窄**：只认「钱 / 数据」。因为 if 认「任何有字的元素」，列表页上
+ * 幽灵会一直贴在文字上 → 永远 30% 透明 → 正好撞回用户最早那条抱怨
+ * 「为什么这个吉祥物正常情况下能见度这么低？」。所以判据是：
+ *   ① 球体矩形下的元素自己带金额型文本（¥ / +¥ / -¥ / 12,345.67 这种）
+ *   ② 或本身是 canvas / img / video（charts 页的柱状图就是 canvas）
+ *   ③ 或命中 mate 的白名单（输入框 / [data-amount] 等）
+ * 普通正文、标题、标签不会触发。M1 修的投影 / 尺寸因此原样保留。
+ *
+ * is-auto-yield（钢笔变淡）的触发条件保持原样，不受这里影响。
+ */
+const MASCOT_YIELD_WRAP_OPACITY = "0.35";
+/** 金额型文本：¥12 / +¥12 / -¥12 / 12,345.67（正文里的「6 个月」这种不会误判） */
+const MASCOT_YIELD_MONEY_RE = /[¥￥]|\d[\d,]*\.\d{2}/;
+/**
+ * 只认「金额节点」，不认输入框/下拉框：
+ * `select` 这类筛选器虽然也是「内容」，但它不是用户要看的数字，按它降透明等于白白牺牲
+ * 吉祥物能见度（实测 assets 页两个 `select.form-select` 就把 2 个采样点误降了）。
+ * 输入框本来都活在弹窗里（弹窗 z-index 高于 #fab），压不到，一并从命中列表去掉。
+ */
+const MASCOT_YIELD_HIT_SELECTOR =
+  '[data-amount],.account-balance-value,.bill-amount,.record-amount,.amount-shortcuts';
+/** 判「正文」时要跳过的浮层自身（否则悬浮球永远在压自己） */
+const MASCOT_YIELD_SKIP_IDS = [
+  "fab",
+  "mascot-chat",
+  "bubble-stack",
+  "mobile-tabbar",
+  "mascot-gesture-hint",
+  "toast-stack",
+  "mtab-add-record",
+];
+
+/**
+ * 球体（可见幽灵）矩形下压着什么「钱 / 数据」。
+ *
+ * 为什么不用 elementsFromPoint 采样：`elementsFromPoint` **会跳过 pointer-events:none 的元素**。
+ * 手机上账单页左栏 `.bills-tree-month-sub`（「收 ¥26,662.36 · 支 ¥331.14」）看得见却命不中，
+ * 采样点落在它上面也只会返回下层的 feed 行 → 幽灵压在金额上却不让位。实测 51 个滚动位置里
+ * 有 18 个「矩形确实相交但采样判不到」的漏判，所以改成**按文本矩形精确相交**：
+ *   TreeWalker 只走文本节点（先正则过滤，命中才建 Range 取矩形），比遍历全部元素便宜得多。
+ * 图表另判：canvas/img/video 没有文本节点，但它就是用户说的「charts 页整行数据」。
+ */
+function mascotRectIntersects(a, b) {
+  return (
+    Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0 &&
+    Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0
+  );
+}
+
+/**
+ * 重叠是否「够得着」：只擦到一条 1~2px 的边不算压住（球是圆的，边角本来就空）。
+ * 用 >= 6px × >= 6px 的一块交叠当门槛，既挡掉擦边，又不会漏掉 14px 高的金额行。
+ */
+function mascotRectOverlapsEnough(a, b) {
+  const w = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+  const h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+  return w >= 6 && h >= 6;
+}
+
+/** 该节点是否属于要跳过的浮层（悬浮件自己 / 聊天面板 / 底栏 / 气泡 / toast） */
+function mascotYieldSkipped(el, skips) {
+  for (let i = 0; i < skips.length; i += 1) {
+    if (skips[i].contains(el)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * v0.16.26（T2-P2-1）：「几何相交」不等于「看得见」。
+ *
+ * 踩过的坑（T3 独立验收定位）：账单页 `.bills-tree` 里有一堆月份小计，
+ * 文字矩形 y=709，而它那个 `overflow:auto` 的滚动窗口此刻在 y=-680~-540 ——
+ * 文字早被裁到窗口外、屏幕上一个字都看不见，却因为「矩形和球相交」被判成命中，
+ * 于是球底下只有一条「11-04 16:02 · Steam 夏促买游戏」备注，幽灵却降到 35%。
+ * 30 点采样里这种误降占 5/60（≈8%），方向正好撞回用户「吉祥物能见度太低」的抱怨。
+ *
+ * 所以命中候选还要过一道可见性闸：
+ *  ① 沿祖先上溯（最多 12 层，遇 body/html 停）：display:none / visibility:hidden / opacity:0 → 无效
+ *  ② 祖先带裁切（overflow 任一轴非 visible）→ 用「节点矩形 ∩ 该祖先矩形」求交，空则无效
+ *  ③ 同一节点父链会被多个候选复用到，所以 computedStyle 与裁切盒都在本次调用内缓存
+ */
+const MASCOT_YIELD_CLIP_DEPTH = 12;
+
+function mascotYieldVisible(el, rect, cache) {
+  let node = el;
+  let depth = 0;
+  while (node && depth < MASCOT_YIELD_CLIP_DEPTH) {
+    const tagName = node.tagName;
+    if (!tagName || tagName === "BODY" || tagName === "HTML") {
+      break;
+    }
+    let cs = cache.style.get(node);
+    if (!cs) {
+      cs = window.getComputedStyle(node);
+      cache.style.set(node, cs);
+    }
+    if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) {
+      return false;
+    }
+    // 自己身上的 overflow 不参与判定：文字节点自己的盒子就是它本身
+    if (node !== el && (cs.overflowX !== "visible" || cs.overflowY !== "visible")) {
+      let box = cache.box.get(node);
+      if (!box) {
+        box = node.getBoundingClientRect();
+        cache.box.set(node, box);
+      }
+      if (!mascotRectIntersects(rect, box)) {
+        return false;
+      }
+    }
+    node = node.parentElement;
+    depth += 1;
+  }
+  return true;
+}
+
+function mascotContentUnderFab() {
+  const fab = $("fab");
+  const rect = mascotFabRect() || (fab ? fab.getBoundingClientRect() : null);
+  if (!rect || !rect.width || !rect.height) {
+    return false;
+  }
+  const skips = [];
+  for (let i = 0; i < MASCOT_YIELD_SKIP_IDS.length; i += 1) {
+    const host = $(MASCOT_YIELD_SKIP_IDS[i]);
+    if (host) {
+      skips.push(host);
+    }
+  }
+  const root = document.querySelector(".main") || document.body;
+  const cache = { style: new Map(), box: new Map() };
+
+  // ① 金额文本：只对「文本里像钱」的节点取矩形；矩形够重叠后再过可见性闸
+  //    几何用**宿主元素**的矩形而不是 Range 的文本矩形：Range 只覆盖字形本身，
+  //    比浏览器判定元素命中用的盒子窄一圈（实测 4 处「明明压着 feed-day-sub」的漏判）。
+  if (document.createTreeWalker && window.NodeFilter) {
+    const walker = document.createTreeWalker(root, window.NodeFilter.SHOW_TEXT, null);
+    let node = walker.nextNode();
+    while (node) {
+      const text = node.nodeValue;
+      if (text && MASCOT_YIELD_MONEY_RE.test(text)) {
+        const host = node.parentElement;
+        if (host && !mascotYieldSkipped(host, skips)) {
+          let box = cache.box.get(host);
+          if (!box) {
+            box = host.getBoundingClientRect();
+            cache.box.set(host, box);
+          }
+          if (
+            box.width > 0 &&
+            box.height > 0 &&
+            mascotRectOverlapsEnough(box, rect) &&
+            mascotYieldVisible(host, box, cache)
+          ) {
+            return true;
+          }
+        }
+      }
+      node = walker.nextNode();
+    }
+  }
+
+  // ② 图表：canvas/img/video 没有文本节点，但压住就是压住数据
+  const media = root.querySelectorAll("canvas,img,video");
+  for (let i = 0; i < media.length; i += 1) {
+    const el = media[i];
+    if (mascotYieldSkipped(el, skips)) {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && mascotRectOverlapsEnough(r, rect) && mascotYieldVisible(el, r, cache)) {
+      return true;
+    }
+  }
+
+  // ③ 输入框 / 金额类节点（与 mascotUpdateYield 的 HIT 同口径）
+  const hitNodes = root.querySelectorAll(MASCOT_YIELD_HIT_SELECTOR);
+  for (let i = 0; i < hitNodes.length; i += 1) {
+    const el = hitNodes[i];
+    if (mascotYieldSkipped(el, skips)) {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0 && mascotRectOverlapsEnough(r, rect) && mascotYieldVisible(el, r, cache)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * 按当前落点刷新「静止态避让」。只写 / 撤 `.fab-mascot-wrap` 的 opacity，其余一律不碰。
+ * 只在 <=768px 生效；桌面把 inline 清干净，保持原有表现。
+ */
+function mascotApplyYieldOpacity() {
+  const fab = $("fab");
+  if (!fab) {
+    return false;
+  }
+  const wrap = fab.querySelector(".fab-mascot-wrap");
+  if (!wrap) {
+    return false;
+  }
+  let dim = false;
+  if (fabScrollFadeActive()) {
+    // 交互中（菜单展开 / 聊天面板 / 拖动 / 抚摸 / 关闭吉祥物）不让位：用户下一步就要点它
+    dim = !fabScrollFadeHold() && mascotContentUnderFab();
+  }
+  if (dim) {
+    wrap.style.setProperty("opacity", MASCOT_YIELD_WRAP_OPACITY);
+  } else {
+    wrap.style.removeProperty("opacity");
+  }
+  return dim;
 }
 
 function mascotPet() {
@@ -20564,4 +21022,6 @@ function initMascot() {
       };
     },
   };
+  // v0.16.26（T2）：滚动时悬浮球淡出让位（只写 opacity / pointer-events）
+  initFabScrollFade();
 }

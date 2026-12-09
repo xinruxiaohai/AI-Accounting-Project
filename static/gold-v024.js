@@ -67,6 +67,17 @@
     card.setAttribute("aria-label", "打开黄金行情");
     card.setAttribute("data-card-action", BTN_ID);
     card.innerHTML =
+      // v0.16.26（T1）：官方封面库入口。黄金卡原来只有小窗里的「封面」label（自定义上传，
+      // 见 buildModal 里的 .gold-cover-btn），官方 8 款在这个卡面上没有入口。
+      // 这个按钮走 cover-picker-v023.js 的 document 捕获阶段委托 → openPicker("gold-entry-card")
+      // （CARD_NAMES 里 A2 已注册），与自定义上传是两条独立通路、位置不同，不会互相遮挡。
+      '<button class="zhz-cover-trigger" type="button" id="gold-cover-picker-btn" title="设置卡片封面" aria-label="设置黄金卡封面" data-cover-card="gold-entry-card">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<rect x="3" y="4" width="18" height="16" rx="2.5"></rect>' +
+          '<circle cx="9" cy="9.5" r="1.6"></circle>' +
+          '<path d="m4 17 4.8-4.6a2 2 0 0 1 2.8.1L21 19"></path>' +
+        '</svg>' +
+      '</button>' +
       '<div class="export-head">' +
         '<h3>黄金</h3>' +
         '<span class="export-badge">每日金价</span>' +
@@ -77,9 +88,10 @@
       '</div>';
     grid.appendChild(card);
 
-    // 封面：复用 C1（cover-picker-v023.js）暴露的 ZhzCoverStore，按 uid + cardId 记忆
-    // TODO：C1 的 CARD_NAMES 尚未注册 gold-entry-card，官方封面选择器入口暂不可用；
-    //       当前仅支持「读已存封面 + 自定义上传」（走 store.pick）。
+    // 封面：复用 C1（cover-picker-v023.js）暴露的 ZhzCoverStore，按 uid + cardId 记忆。
+    // v0.16.26（T1）：CARD_NAMES 已注册 gold-entry-card，卡面右上角也有官方封面库入口
+    // （#gold-cover-picker-btn）。封面可见性由 gold-v024.css 的拆分写法保证（见该文件注释），
+    // 这里只负责把已存封面回填到卡上。
     applyCover();
   }
 
@@ -89,6 +101,11 @@
       try { store.applyCard(CARD_ID); } catch (e) { /* 封面失败不影响入口 */ }
     }
   }
+  /* v0.16.26（T1）：这里原本有一份「行内 !important」兜底，用来绕开 gold-v024.css 里
+     `background: 渐变, var(--surface) !important` 简写（简写会重置 background-image，
+     把行内封面图压掉）。根因已在 gold-v024.css 里根治（拆成 background-color +
+     带 :not(.zhz-cover-applied) 守卫的 background-image），兜底随之删除 ——
+     不留两套机制，避免将来有人动 JS 顺序时功能静默失效。 */
 
   /* ============ 小窗口（自建，固定尺寸，不依赖 Bootstrap） ============ */
   var lastFocus = null;
@@ -137,9 +154,8 @@
       if (!store || typeof store.pick !== "function") { return; }
       store.pick(e, CARD_ID); // 复用 C1 压缩 + uid 隔离 key，成功后派发 zhz:coverchange
     });
-    window.addEventListener("zhz:coverchange", function (e) {
-      if (e && e.detail && e.detail.cardId === CARD_ID) { applyCover(); }
-    });
+    // v0.16.26（T1）：两种来源都要重画一次（监听在模块级注册，见下方
+    // 「封面状态变化」那段 —— 这里只负责把自定义上传的 input 接上 store.pick）
     return modal;
   }
 
@@ -172,6 +188,19 @@
       closeModal();
     }
   }, true);
+
+  /* ============ 封面状态变化（v0.16.26 · T1） ============
+     必须注册在**模块级**，不能写在 buildModal() 里：小窗没打开过时 buildModal 不会执行，
+     监听就永远不存在 —— 实测「选完官方封面当场看不见、刷新后才出现」就是这个原因。
+       zhz:coverchange  = 自定义上传（store.pick 成功后由 script.js 派发）
+       zhz:coverrefresh = 官方封面库选完 / 恢复默认（cover-picker-v023.js 派发）
+     两个事件都只做一次 applyCover（幂等）：自定义上传路径本身已由 script.js 落盘并应用，
+     官方封面库则由 cover-picker 落盘并应用；这里补一次是为了覆盖「别的代码先清过内联样式」的边角情况。 */
+  ["zhz:coverchange", "zhz:coverrefresh"].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      if (e && e.detail && e.detail.cardId === CARD_ID) { applyCover(); }
+    });
+  });
 
   /* ============ 数据适配层 ============ */
   function normalizePrice(raw) {

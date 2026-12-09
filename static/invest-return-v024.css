@@ -11,15 +11,25 @@
  */
 
 /* ============ 一、我的页「投资收益」入口卡 ============ */
+/* v0.16.26（T1）：这里原来是
+     background: radial-gradient(...), var(--surface) !important;
+   —— `background` 简写 + !important 会连 background-image 一起重置，把封面体系
+   写在**行内**的封面图压掉（行内非 important 永远输给 author important），
+   实测「选了封面看不见」。拆成颜色 / 图像两条，图像那条排除已套封面的状态。 */
 #page-profile .invest-return-card {
   position: relative;
   cursor: pointer;
   overflow: hidden;
-  /* 收益语义：用品牌蓝做极轻的头部光晕，与黄金卡的琥珀色区分开 */
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(37, 99, 235, 0.10), transparent 60%),
-    var(--surface) !important;
+  background-color: var(--surface) !important;
   transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+/* 收益语义：用品牌蓝做极轻的头部光晕，与黄金卡的琥珀色区分开（仅未套封面时） */
+#page-profile .invest-return-card:not(.zhz-cover-applied) {
+  background-image: radial-gradient(
+    120% 140% at 100% 0%,
+    rgba(37, 99, 235, 0.1),
+    transparent 60%
+  ) !important;
 }
 #page-profile .invest-return-card::after {
   content: "";
@@ -30,10 +40,16 @@
   width: 3px;
   background: linear-gradient(180deg, #3b82f6, #1d4ed8);
 }
+/* v0.16.26（T1）：深色主题这条同样从 background 简写拆成「颜色 + 受守卫的图像」 */
 [data-theme="dark"] #page-profile .invest-return-card {
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(59, 130, 246, 0.16), transparent 60%),
-    var(--surface) !important;
+  background-color: var(--surface) !important;
+}
+[data-theme="dark"] #page-profile .invest-return-card:not(.zhz-cover-applied) {
+  background-image: radial-gradient(
+    120% 140% at 100% 0%,
+    rgba(59, 130, 246, 0.16),
+    transparent 60%
+  ) !important;
 }
 #page-profile .invest-return-card:hover {
   transform: translateY(-1px);

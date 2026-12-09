@@ -357,6 +357,17 @@
     card.setAttribute("aria-haspopup", "dialog");
     card.setAttribute("aria-label", "查看投资收益详情");
     card.innerHTML =
+      // v0.16.26（T1）：官方封面库入口。这张卡此前**既没有官方封面入口、也没有自定义上传**
+      // （invest-return-v024.js 只读 store 应用封面），是全站唯一「完全不能设封面」的卡。
+      // 点击走 cover-picker-v023.js 的 document 捕获阶段委托 → openPicker("invest-return-card")，
+      // 捕获阶段 stopPropagation 保证不会顺带触发下面的整卡 click → openModal。
+      '<button class="zhz-cover-trigger" type="button" id="ir-cover-picker-btn" title="设置卡片封面" aria-label="设置投资收益卡封面" data-cover-card="invest-return-card">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+          '<rect x="3" y="4" width="18" height="16" rx="2.5"></rect>' +
+          '<circle cx="9" cy="9.5" r="1.6"></circle>' +
+          '<path d="m4 17 4.8-4.6a2 2 0 0 1 2.8.1L21 19"></path>' +
+        '</svg>' +
+      '</button>' +
       '<div class="export-head irr-head">' +
         '<h3>投资收益</h3>' +
         '<span class="export-badge irr-chip" id="irr-chip">近30天</span>' +
@@ -386,11 +397,28 @@
   }
 
   function applyCover(card) {
-    // 复用 C1 封面体系（只读，不写）——封面没注册到 C1 卡片清单时静默跳过
+    // 复用 C1 封面体系
     var store = window.ZhzCoverStore;
     if (!store || typeof store.applyCard !== "function") { return; }
     try { store.applyCard(CARD_ID); } catch (e) { /* 封面失败不影响入口 */ }
   }
+  /* v0.16.26（T1）：这里原本有一份「行内 !important」兜底，用来绕开 invest-return-v024.css 里
+     `background: 渐变, var(--surface) !important` 简写（简写会重置 background-image，
+     把行内封面图压掉）。根因已在 invest-return-v024.css 里根治（拆成 background-color +
+     带 :not(.zhz-cover-applied) 守卫的 background-image），兜底随之删除 ——
+     不留两套机制，避免将来有人动 JS 顺序时功能静默失效。 */
+
+  // v0.16.26（T1）：封面状态变化后补一次 applyCover（幂等）。
+  //   zhz:coverchange  = 自定义上传（store.pick 成功后由 script.js 派发）
+  //   zhz:coverrefresh = 官方封面库选完 / 恢复默认（cover-picker-v023.js 派发）
+  // 监听必须注册在**模块级**：本文件的小窗若不是首个打开的对象，写在 buildModal() 里会永远不生效。
+  ["zhz:coverchange", "zhz:coverrefresh"].forEach(function (name) {
+    window.addEventListener(name, function (e) {
+      if (e && e.detail && e.detail.cardId === CARD_ID) {
+        applyCover(document.getElementById(CARD_ID));
+      }
+    });
+  });
 
   function renderCard() {
     var amountEl = $("irr-amount");
@@ -482,6 +510,13 @@
             '<p class="irr-dialog-sub" id="irr-dialog-sub">—</p>' +
           '</div>' +
           '<div class="irr-dialog-actions">' +
+            // v0.16.26（T1）：自定义封面上传，与黄金小窗的「封面」label 同一写法
+            // （gold-v024.js:114~140）：input 走 store.pick → 复用 C1 的 1600px/JPEG 压缩
+            // 与 uid 隔离 key，成功后 script.js 会派发 zhz:coverchange 触发回填。
+            '<label class="irr-cover-btn" title="自定义封面（仅当前账号可见）">' +
+              '<input type="file" id="irr-cover-file" accept="image/*" hidden>' +
+              '封面' +
+            '</label>' +
             '<button type="button" class="irr-refresh" id="irr-refresh">刷新</button>' +
             '<button type="button" class="irr-close" data-irr-close aria-label="关闭投资收益窗口">×</button>' +
           '</div>' +
@@ -502,6 +537,15 @@
       if (e.target && e.target.closest && e.target.closest("[data-irr-close]")) { closeModal(); }
     });
     $("irr-refresh").addEventListener("click", function () { load(true); });
+    // v0.16.26（T1）：自定义封面上传 → 复用 C1 的压缩与 uid 隔离 key（与黄金卡同一条路）
+    var coverFile = $("irr-cover-file");
+    if (coverFile) {
+      coverFile.addEventListener("change", function (e) {
+        var store = window.ZhzCoverStore;
+        if (!store || typeof store.pick !== "function") { return; }
+        store.pick(e, CARD_ID); // 内部异步压缩，成功后派发 zhz:coverchange
+      });
+    }
     return modal;
   }
 

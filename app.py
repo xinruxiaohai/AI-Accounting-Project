@@ -3715,7 +3715,7 @@ _MASCOT_ANGLE_RULES = (
         r"下降趋势|上升趋势|上涨趋势|走低趋势|"
         r"(?:\d{1,2}|上个|上)月[^。！？]{0,10}(?:降到|降了|涨了|升到|比|少于|多于)"
     )),
-    # Z3（v0.16.25）：「每天」必须紧跟着数字才算日均预算角度。原来的 r"每天|日均|平摊|一天"
+    # Z3（v0.16.26）：「每天」必须紧跟着数字才算日均预算角度。原来的 r"每天|日均|平摊|一天"
     # 会把“多记几天账，我就能看出每天的走势”这种**下一步建议的套话**误判成"已用过日均预算"，
     # 导致后面的追问轮把一个还很有用的角度当成用过了。
     ("日均预算", re.compile(
@@ -3731,7 +3731,7 @@ _MASCOT_ANGLE_RULES = (
     # 而事实块里本月收入是 ¥0，纯属瞎算）。四个角度已够答满 4 轮追问。
 )
 
-# Z3（v0.16.25）：角度 → **该角度在当轮 facts 里必须真的存在的数据行**。
+# Z3（v0.16.26）：角度 → **该角度在当轮 facts 里必须真的存在的数据行**。
 # （名字, 事实行正则, 最少命中行数, 下发口令时点名的那一行）
 # 根因（V1 P0）：原来只按「上一轮用过哪个角度」挑 left[0]，**从不校验 facts 里到底有没有
 # 那一行**，于是给模型下发了「用事实块里对应那一行的真实数字」这种**不可能完成的指令**，
@@ -3770,7 +3770,7 @@ def _mascot_followup_hint(message, history, facts=None):
     判据（两条都满足才算追问）：① 这句话命中追问正则；② 历史里有上一条 assistant
     回复（没有上一轮就谈不上“换角度”，交给主 prompt 按普通建议问题处理）。
 
-    Z3（v0.16.25）两处硬修正：
+    Z3（v0.16.26）两处硬修正：
       * facts 传进来，**只有 facts 真含该角度数据行**的角度才进候选；绝不下发
         「用事实块里对应那一行的真实数字」而那行根本不存在的指令（那是编造的直接来源）。
       * 候选为空 → 走「维度用尽」分支，只让模型明说"角度就这些"并给下一步，
@@ -3832,7 +3832,7 @@ def _mascot_followup_hint(message, history, facts=None):
     )
 
 
-# ---------------- v0.16.25（Z3）：模型编造数字硬校验 ----------------
+# ---------------- v0.16.26（Z3）：模型编造数字硬校验 ----------------
 # V1 P0：glm-4-flash 不 obey prompt——主 prompt 写了十几条"不许编数字"仍会编出
 # 事实块里没有的金额/百分比。**prompt 约束是软的，只有后端校验是硬的**：
 # 回复在返回前端之前先过一遍「回复里的每个 ¥金额 / X% 是否都能在当轮 facts 里找到」，
@@ -3846,7 +3846,7 @@ _MASCOT_MONEY_TOKEN = re.compile(
 _MASCOT_PCT_TOKEN = re.compile(r"(-?\d+(?:\.\d+)?)\s*%")
 # facts 里所有数字（含日期、笔数、天数——宁可放宽，避免把"还剩 22 天"这种照抄误杀）
 _MASCOT_ANY_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
-# Z3（v0.16.25）自测踩到的坑：把主 prompt 里的示例金额换成 <金额>/<分类>/<MM-DD> 这类
+# Z3（v0.16.26）自测踩到的坑：把主 prompt 里的示例金额换成 <金额>/<分类>/<MM-DD> 这类
 # 占位符之后，glm-4-flash 会把**占位符本身原样抄进回复**（实测：“<上月>支出 ¥<金额>、
 # <本月>降到 ¥<金额>”）。这比编数字更糟——用户看到的是一句明显的假话。
 # 所以占位符泄漏和编造数字一样走硬校验：拦下 → 重试 → 兜底。
@@ -4215,7 +4215,7 @@ def _mascot_finalize_reply(reply, message, history, context, facts, extra):
     return _mascot_enforce_budget_state(reply, facts, message)
 
 
-# Z3（v0.16.25）：**建议轮**同样要按 facts 挑角度。
+# Z3（v0.16.26）：**建议轮**同样要按 facts 挑角度。
 # 验收实测：第 3 次复跑的「给我点预算建议」被答成“本月支出前三的分类是餐饮，占了你本月支出的 0%”
 # —— 而当轮 facts 里**根本没有「本月支出前三」那一行**（本月 0 笔）。数字 0% 恰好在 facts 里，
 # 硬校验拦不住，但"本月支出前三是餐饮"是凭空捏的事实。追问轮已经按 facts 挑角度了，
@@ -4419,10 +4419,10 @@ def mascot_stream_api():
     facts = _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
-    # Z3（v0.16.25）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # Z3（v0.16.26）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
     followup = _mascot_followup_hint(message, history, facts)
-    # Z3（v0.16.25）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # Z3（v0.16.26）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
     suggest = _mascot_suggestion_hint(message, facts)
     if followup is None:
@@ -4479,7 +4479,7 @@ def mascot_stream_api():
                     drafted = True
 
             if not drafted:
-                # 聊天：Z3（v0.16.25）起先**整段收齐再下发**。
+                # 聊天：Z3（v0.16.26）起先**整段收齐再下发**。
                 # 为什么不再边生成边推：delta 一旦发出去就撤不回来，而编造数字必须 100% 拦住，
                 # 所以硬校验只能发生在「发出去之前」。meta 帧已经先冲出去了，前端"在思考"
                 # 的状态照旧；收齐后按 9 字一片切开发，SSE 事件序列与老行为完全一致。
@@ -4592,10 +4592,10 @@ def mascot_chat_api():
     facts = _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
-    # Z3（v0.16.25）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # Z3（v0.16.26）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
     followup = _mascot_followup_hint(message, history, facts)
-    # Z3（v0.16.25）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # Z3（v0.16.26）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
     suggest = _mascot_suggestion_hint(message, facts)
     if followup is None:
@@ -4605,7 +4605,7 @@ def mascot_chat_api():
     ok = False
     try:
         reply = ai_service.mascot_chat(message, history, context, facts, followup)
-        # Z3（v0.16.25）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
+        # Z3（v0.16.26）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
         # 当轮 facts 里找到，对不上就重试一次，仍对不上就换成确定性兜底回复。
         # prompt 约束是软的，这一步是唯一能真正兜住 glm-4-flash 编造数字的硬手段。
         reply = _mascot_finalize_reply(reply, message, history, context, facts, followup)
@@ -7489,7 +7489,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.25"
+APP_VERSION_FALLBACK = "v0.16.26"
 
 
 def detect_version():

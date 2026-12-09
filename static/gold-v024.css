@@ -7,13 +7,25 @@
  */
 
 /* ============ 一、我的页入口卡（只补齐视觉，不改尺寸/布局） ============ */
+/* v0.16.26（T1）：这里原来是
+     background: radial-gradient(...), var(--surface) !important;
+   —— `background` 是**简写**，带 !important 会把 background-image 一起重置，
+   而封面体系（cover-picker-v023.js → ZhzCoverStore）是用**行内** background-image 写封面的，
+   行内非 important 永远输给 author important ⇒ 选了封面却看不见。
+   拆成两条：颜色只设 background-color（不碰图像），装饰光晕只设 background-image
+   并用 :not(.zhz-cover-applied) 排除已套封面的状态（那时行内封面图接管）。 */
 #page-profile .gold-entry-card {
   position: relative;
   cursor: pointer;
   overflow: hidden;
-  background:
-    radial-gradient(130% 150% at 100% 0%, rgba(234, 179, 8, 0.16), transparent 58%),
-    var(--surface) !important;
+  background-color: var(--surface) !important;
+}
+#page-profile .gold-entry-card:not(.zhz-cover-applied) {
+  background-image: radial-gradient(
+    130% 150% at 100% 0%,
+    rgba(234, 179, 8, 0.16),
+    transparent 58%
+  ) !important;
 }
 #page-profile .gold-entry-card::after {
   content: "";
@@ -26,10 +38,16 @@
   color: #92400e !important;
   background: #fef3c7 !important;
 }
+/* v0.16.26（T1）：同上，深色主题这条也拆开（原来也是 background 简写 + !important） */
 [data-theme="dark"] #page-profile .gold-entry-card {
-  background:
-    radial-gradient(130% 150% at 100% 0%, rgba(234, 179, 8, 0.14), transparent 58%),
-    var(--surface) !important;
+  background-color: var(--surface) !important;
+}
+[data-theme="dark"] #page-profile .gold-entry-card:not(.zhz-cover-applied) {
+  background-image: radial-gradient(
+    130% 150% at 100% 0%,
+    rgba(234, 179, 8, 0.14),
+    transparent 58%
+  ) !important;
 }
 [data-theme="dark"] #page-profile .gold-entry-card .export-badge {
   color: #fde68a !important;
@@ -126,6 +144,15 @@ body.gold-modal-open { overflow: hidden; }
   user-select: none;
 }
 .gold-cover-btn:hover { color: var(--text-main); border-color: var(--brand-blue); }
+/* v0.16.26（T1）：手机端把「封面」上传热区抬到 40px 高（桌面仍是 30px，不动）。
+   同步改了 style.css 末尾的 .irr-cover-btn —— 两个小窗的封面按钮必须同尺寸同观感。
+   宽度保持自适应（min-height + padding），不挤压右侧「刷新」与「×」。 */
+@media (max-width: 768px) {
+  .gold-cover-btn {
+    min-height: 40px;
+    padding: 0 12px;
+  }
+}
 .gold-close {
   display: inline-flex;
   align-items: center;

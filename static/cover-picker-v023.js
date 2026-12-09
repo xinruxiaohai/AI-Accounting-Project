@@ -89,7 +89,13 @@
     "assets-hero": "总净资产卡",
     // v0.16.24（A2）：黄金 / 投资收益入口卡接入官方封面库，key 仍由 store 按 uid + cardId 隔离
     "gold-entry-card": "黄金",
-    "invest-return-card": "投资收益"
+    "invest-return-card": "投资收益",
+    // v0.16.26（T1）：补上全站唯一漏登记的一张 —— 「我的月度结单」。
+    // 它是 profile-grid 里唯一的「整卡可点（data-card-action）」横幅卡，
+    // 之前只有 CSS 层修好了封面可见性、却没有 openPicker 的入口：
+    // openPicker() 有硬门槛 `if (!CARD_NAMES[cardId]) return false`，
+    // 所以这里不登记，页面上那个 #mr-cover-btn 点了也不会响。
+    "monthly-report-entry-card": "我的月度结单"
   };
 
   var store = null;
@@ -186,6 +192,7 @@
       store.applyCard(activeCard);
       syncSelection();
       setStatus("已保存：" + cover.name + "（刷新后保持）");
+      notifyApplied(activeCard);
     });
 
     $("zhz-cover-file").addEventListener("change", function (event) {
@@ -211,6 +218,7 @@
       store.applyCard(activeCard);
       syncSelection();
       setStatus("已恢复默认封面");
+      notifyApplied(activeCard);
     });
 
     modal.addEventListener("click", function (event) {
@@ -222,6 +230,23 @@
   function setStatus(text) {
     var el = $("zhz-cover-status");
     if (el) { el.textContent = text; }
+  }
+
+  /**
+   * v0.16.26（T1）：官方封面「选完当场生效」的补充通知。
+   * store.applyCard 只写**行内非 important** 的 background-image，而黄金 / 投资收益
+   * 两张入口卡的 CSS 里有 `background: 渐变, var(--surface) !important` 的**简写**
+   * ——简写带 !important 会连 background-image 一起重置，行内封面图当场被压掉，
+   * 表现是「选了封面看不见、刷新后才出现」。这两张卡的脚本里各有一份
+   * 「行内 !important」兜底（gold-v024.js / invest-return-v024.js 的 importantCoverFallback），
+   * 需要在本事件后重画一次。
+   * 刻意用独立事件名、不复用 zhz:coverchange：那个事件在本文件的监听里会把状态文案
+   * 改写成「已保存：自定义图片」，会误导用户。
+   */
+  function notifyApplied(cardId) {
+    try {
+      window.dispatchEvent(new CustomEvent("zhz:coverrefresh", { detail: { cardId: cardId } }));
+    } catch (e) { /* 老环境无 CustomEvent 时忽略 */ }
   }
 
   function syncSelection() {
@@ -278,6 +303,36 @@
       event.preventDefault();
       event.stopPropagation();
       openPicker("home-hero-card");
+      return;
+    }
+    // v0.16.26（T1）：「我的月度结单」入口卡的封面按钮。
+    // 必须在**捕获阶段**就拦下并 stopPropagation：
+    //   ① 这张卡是整卡可点（data-card-action="open-monthly-report-btn"），
+    //      不拦的话冒泡到 #page-profile .profile-grid 的委托上会被当成卡片点击；
+    //   ② 与 #home-cover-btn 保持完全一致的写法，不引入第二套机制。
+    var mrBtn = event.target.closest("#mr-cover-btn");
+    if (mrBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      openPicker("monthly-report-entry-card");
+      return;
+    }
+    // v0.16.26（T1）：黄金 / 投资收益两张入口卡。
+    // 它们都是 JS 动态注入的卡（gold-v024.js / invest-return-v024.js），
+    // 卡片自身绑了整卡点击（黄金走 data-card-action 委托、投资收益直接 addEventListener），
+    // 所以在捕获阶段拦下并 stopPropagation，否则点封面按钮会同时打开各自的小窗。
+    var goldBtn = event.target.closest("#gold-cover-picker-btn");
+    if (goldBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      openPicker("gold-entry-card");
+      return;
+    }
+    var irBtn = event.target.closest("#ir-cover-picker-btn");
+    if (irBtn) {
+      event.preventDefault();
+      event.stopPropagation();
+      openPicker("invest-return-card");
     }
   }, true);
 
@@ -297,7 +352,15 @@
 
   function init() {
     buildModal();
-    if (ensureStore()) { store.apply(); }
+    if (ensureStore()) {
+      store.apply();
+      // v0.16.26（T1）：store.apply() 只遍历 script.js 里的 COVER_CARD_IDS
+      // （["assets-hero", "home-hero-card"]），黄金 / 投资收益靠各自的脚本补应用。
+      // 「我的月度结单」没有任何业务脚本负责回填，不在这里逐卡补一次的话，
+      // 选完封面当场生效、一刷新就丢（只在选择器会话内可见）。applyCard 幂等，
+      // 对已经应用过的卡重复调用无副作用。
+      Object.keys(CARD_NAMES).forEach(function (id) { store.applyCard(id); });
+    }
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", init, { once: true });
