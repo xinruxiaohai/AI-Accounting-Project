@@ -119,9 +119,11 @@ RECORD_TYPES = ("expense", "income", "transfer")
 DEFAULT_TYPE = "expense"
 
 # v0.16.21 账目来源白名单：manual=手动记账，ai_text/ai_voice/ai_shot=AI 文字/语音/截图。
-# 前端据此决定是否显示「AI 纠错」按钮（manual 一律隐藏）；非法值一律落 manual，
+# v0.16.24 新增 subscription=订阅自动扣款生成的账单（必须在白名单里，否则会被
+# _normalize_record_source 静默打成 manual，审计时看不出这笔钱是谁扣的）。
+# 前端据此决定是否显示「AI 纠错」按钮（manual / subscription 一律隐藏）；
 # 与 ACCOUNT_TYPES 一样**不加 CHECK 约束**，避免「新库带约束 / 老库无约束」双形态。
-RECORD_SOURCES = ("manual", "ai_text", "ai_voice", "ai_shot")
+RECORD_SOURCES = ("manual", "ai_text", "ai_voice", "ai_shot", "subscription")
 DEFAULT_RECORD_SOURCE = "manual"
 
 
@@ -150,6 +152,14 @@ MAX_FORMULA_LENGTH = 200
 ACCOUNT_TYPES = ("normal", "investment")
 DEFAULT_ACCOUNT_TYPE = "normal"
 INVESTMENT_ACCOUNT_TYPE = "investment"
+
+# v0.16.24 账户类型（与上面「功能类型 type」正交，绝不复用同一列）：
+#   normal            普通自有资金
+#   credit            信贷账户：balance 存**负数欠款**，负余额自动复用现有负债逻辑
+#   family            亲情账户：钱由赠卡方出，消耗只累加 used_this_month，不计净资产
+ACCOUNT_KINDS = ("normal", "credit", "family")
+DEFAULT_ACCOUNT_KIND = "normal"
+FAMILY_DEFAULT_MONTHLY_LIMIT = 3000.0
 
 # 持仓资产类型白名单；非法值一律回落 fund（不报错，避免 AI 乱吐词导致建仓失败）
 # v0.13.3：补 `gold`（黄金）——黄金的计价单位（元/克、元/份）与基金份额差异大，
@@ -2631,6 +2641,10 @@ def _init_db_mysql_schema_guard():
             # v0.16.21：records 两列只做幂等 ADD COLUMN（MySQL 退化可空 + 回填），
             # 既有表结构/索引零改动；必须排在发票之后、通知播报之前。
             _migrate_v01621_record_flags(conn)
+            # v0.16.24：三张全新独立表（金价 / 订阅 / 日程），只 CREATE IF NOT EXISTS
+            _migrate_v024_features_mysql(conn)
+            # v0.16.24 账户类型：只 ADD COLUMN，既有 accounts 列零改动
+            _migrate_v024_account_kinds(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -3121,6 +3135,13 @@ def init_db():
         with conn:
             _migrate_v01621_record_flags(conn)
 
+        # v0.16.24：黄金 / 订阅 / 日程三张全新独立表（幂等 CREATE IF NOT EXISTS），
+        # records / accounts 等既有表零改动。独占事务段，DDL 会隐式提交。
+        with conn:
+            _migrate_v024_features(conn)
+            # v0.16.24 账户类型：accounts 只幂等 ADD COLUMN，既有列零改动
+            _migrate_v024_account_kinds(conn)
+
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
         with conn:
@@ -3158,6 +3179,9 @@ def init_db():
                 conn.execute("UPDATE accounts SET sort_order = rowid")
             # v0.15：预置 / 刷新默认维护通知（重启后自动播 5 分钟）
             _boot_temp_notices(conn)
+            # v0.16.24：给所有已存在的用户按 uid 初始化 2026-2027 法定节假日日程。
+            # INSERT OR IGNORE + 唯一键，重复启动零副作用；用户删掉的默认节日不会被复活。
+            _seed_v024_holidays_for_all_users(conn)
     finally:
         conn.close()  # with 只管事务，连接必须手动关
 
@@ -3651,6 +3675,56 @@ def _clean_account_type(value):
     return text if text in ACCOUNT_TYPES else DEFAULT_ACCOUNT_TYPE
 
 
+def _v024_clean_kind(value):
+    text = str(value or "").strip().lower()
+    return text if text in ACCOUNT_KINDS else DEFAULT_ACCOUNT_KIND
+
+
+def _v024_decorate_account(account):
+    """账户出参统一装饰：新旧字段一起给，老前端不读新键也完全不坏。"""
+    kind = _v024_clean_kind(account.get("account_type"))
+    account["account_type"] = kind
+    account["account_kind"] = kind          # E1 前端首选别名
+    account["credit_limit"] = round(float(account.get("credit_limit") or 0), 2)
+    account["monthly_limit"] = round(float(account.get("monthly_limit") or 0), 2)
+    account["used_this_month"] = round(float(account.get("used_this_month") or 0), 2)
+    account["bill_day"] = int(account.get("bill_day") or 0)
+    account["repay_day"] = int(account.get("repay_day") or 0)
+    account["giver"] = str(account.get("giver") or "")
+    account["usage_month"] = str(account.get("usage_month") or "")
+    account["net_asset_included"] = 0 if kind == "family" else 1
+    if kind == "credit":
+        account["debt"] = round(abs(float(account.get("balance") or 0)), 2)
+        account["available_credit"] = round(
+            max(0.0, account["credit_limit"] + float(account.get("balance") or 0)), 2
+        )
+    elif kind == "family":
+        account["remaining_monthly_limit"] = round(
+            max(0.0, account["monthly_limit"] - account["used_this_month"]), 2
+        )
+    return account
+
+
+def _v024_reset_family_usage(conn, uid):
+    """跨月自动把亲情账户「本月已用」归零（幂等，只在月份真的变了时写）。"""
+    month = datetime.date.today().strftime("%Y-%m")
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE accounts SET used_this_month = 0, usage_month = ? "
+                "WHERE user_id = ? AND usage_month <> '' AND usage_month <> ?",
+                (month, int(uid), month),
+            )
+            # 手动置位过额度但还没标月份的，补上当前月且不改数值（便于验收构造场景）
+            conn.execute(
+                "UPDATE accounts SET usage_month = ? "
+                "WHERE user_id = ? AND (usage_month IS NULL OR usage_month = '')",
+                (month, int(uid)),
+            )
+    except Exception:  # noqa: BLE001 - 重置失败不能挡住账户列表
+        pass
+
+
 def list_accounts():
     """当前用户的账户列表（复合主键 user_id + name），余额统一收敛到两位小数。
 
@@ -3664,8 +3738,11 @@ def list_accounts():
     """
     conn = get_conn()
     try:
+        _v024_reset_family_usage(conn, _uid())
         rows = conn.execute(
             "SELECT a.name, a.balance, a.group_name, a.type,"
+            "       a.account_type, a.credit_limit, a.monthly_limit, a.used_this_month,"
+            "       a.bill_day, a.repay_day, a.giver, a.usage_month,"
             "       COALESCE(mv.market_value, 0) AS market_value"
             "  FROM accounts a"
             "  LEFT JOIN ("
@@ -3691,7 +3768,8 @@ def list_accounts():
             account["market_value"] = market_value
             # 投资账户对外可见总额 = 可用资金 + 持仓市值；普通账户 market_value 恒 0
             account["total"] = round(account["balance"] + market_value, 2)
-            accounts.append(account)
+
+            accounts.append(_v024_decorate_account(account))
         return accounts
     finally:
         conn.close()
@@ -3707,13 +3785,28 @@ def list_accounts_grouped():
     return groups
 
 
-def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAULT_ACCOUNT_TYPE):
+def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAULT_ACCOUNT_TYPE,
+                   kind=None, credit_limit=0, monthly_limit=0, used_this_month=0,
+                   bill_day=0, repay_day=0, giver=""):
     """新建账户，返回 (账户字典, 错误信息)。同名账户只在当前用户空间内判重。
 
-    v0.13.3：`account_type` 可选（normal / investment），非法值回落 normal。
-    建成投资账户时顺带补一个「默认」子平台（幂等），保证数据永远三层整齐。
+    v0.13.3：`account_type` 形参是**老功能类型**（normal / investment，落列 `type`）。
+    v0.16.24：新增 `kind` 形参是新三类型（normal / credit / family，落列 `account_type`）。
+    两者正交：一个信用卡账户可以是 `type=normal, kind=credit`。
+    信贷账户 balance 存负数欠款：前端填欠款正数时后端自动取负。
     """
     account_type = _clean_account_type(account_type)
+    kind = _v024_clean_kind(kind)
+    balance = round(float(balance or 0), 2)
+    if kind == "credit" and balance > 0:
+        balance = -balance  # 契约：balance 存负数欠款，自动复用现有负债逻辑
+    credit_limit = round(abs(float(credit_limit or 0)), 2)
+    monthly_limit = round(abs(float(monthly_limit or 0)), 2)
+    if kind == "family" and monthly_limit <= 0:
+        monthly_limit = FAMILY_DEFAULT_MONTHLY_LIMIT
+    used_this_month = round(max(0.0, float(used_this_month or 0)), 2)
+    bill_day = max(0, min(int(bill_day or 0), 28))
+    repay_day = max(0, min(int(repay_day or 0), 28))
     conn = get_conn()
     try:
         with conn:
@@ -3729,8 +3822,10 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
                 (_uid(),),
             ).fetchone()["m"]
             conn.execute(
-                "INSERT INTO accounts (user_id, name, balance, group_name, sort_order, type) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO accounts (user_id, name, balance, group_name, sort_order, type, "
+                " account_type, credit_limit, monthly_limit, used_this_month, "
+                " bill_day, repay_day, giver, usage_month) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _uid(),
                     name,
@@ -3738,6 +3833,14 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
                     group_name,
                     account_order + 1,
                     account_type,
+                    kind,
+                    credit_limit,
+                    monthly_limit,
+                    used_this_month,
+                    bill_day,
+                    repay_day,
+                    _v024_str(giver, 255),
+                    datetime.date.today().strftime("%Y-%m"),
                 ),
             )
             if account_type == INVESTMENT_ACCOUNT_TYPE:
@@ -3756,17 +3859,27 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
                 or {"user_id": uid, "name": name},
                 user_id=uid,
             )
-            return {
+            return _v024_decorate_account({
                 "name": name,
                 "balance": round(balance, 2),
                 "group_name": group_name,
                 "type": account_type,
-            }, None
+                "account_type": kind,
+                "credit_limit": credit_limit,
+                "monthly_limit": monthly_limit,
+                "used_this_month": used_this_month,
+                "bill_day": bill_day,
+                "repay_day": repay_day,
+                "giver": _v024_str(giver, 255),
+                "usage_month": datetime.date.today().strftime("%Y-%m"),
+            }), None
     finally:
         conn.close()
 
 
-def update_account(name, balance=None, group_name=None, account_type=None):
+def update_account(name, balance=None, group_name=None, account_type=None,
+                   kind=None, credit_limit=None, monthly_limit=None, used_this_month=None,
+                   bill_day=None, repay_day=None, giver=None):
     """改账户余额 / 大类 / 功能类型，返回 (账户字典, 错误信息)。
 
     v0.13.3：`account_type` 可选。切到 investment 时幂等补「默认」子平台；
@@ -3776,8 +3889,9 @@ def update_account(name, balance=None, group_name=None, account_type=None):
     try:
         with conn:
             row = conn.execute(
-                "SELECT name, balance, group_name, type FROM accounts "
-                "WHERE name = ? AND user_id = ?",
+                "SELECT name, balance, group_name, type, account_type, credit_limit, "
+                " monthly_limit, used_this_month, bill_day, repay_day, giver, usage_month "
+                "FROM accounts WHERE name = ? AND user_id = ?",
                 (name, _uid()),
             ).fetchone()
             if row is None:
@@ -3792,10 +3906,44 @@ def update_account(name, balance=None, group_name=None, account_type=None):
                 if account_type is None
                 else _clean_account_type(account_type)
             )
+            new_kind = (
+                _v024_clean_kind(row["account_type"])
+                if kind is None else _v024_clean_kind(kind)
+            )
+            if new_kind == "credit" and new_balance > 0:
+                new_balance = -new_balance  # 欠款一律负余额
+            new_credit_limit = (
+                round(float(row["credit_limit"] or 0), 2) if credit_limit is None
+                else round(abs(float(credit_limit)), 2)
+            )
+            new_monthly_limit = (
+                round(float(row["monthly_limit"] or 0), 2) if monthly_limit is None
+                else round(abs(float(monthly_limit)), 2)
+            )
+            if new_kind == "family" and new_monthly_limit <= 0:
+                new_monthly_limit = FAMILY_DEFAULT_MONTHLY_LIMIT
+            new_used = (
+                round(float(row["used_this_month"] or 0), 2) if used_this_month is None
+                else round(max(0.0, float(used_this_month)), 2)
+            )
+            new_bill_day = (
+                int(row["bill_day"] or 0) if bill_day is None else max(0, min(int(bill_day), 28))
+            )
+            new_repay_day = (
+                int(row["repay_day"] or 0) if repay_day is None else max(0, min(int(repay_day), 28))
+            )
+            new_giver = str(row["giver"] or "") if giver is None else _v024_str(giver, 255)
+            new_usage_month = str(row["usage_month"] or "") or datetime.date.today().strftime("%Y-%m")
             conn.execute(
-                "UPDATE accounts SET balance = ?, group_name = ?, type = ? "
+                "UPDATE accounts SET balance = ?, group_name = ?, type = ?, "
+                "account_type = ?, credit_limit = ?, monthly_limit = ?, used_this_month = ?, "
+                "bill_day = ?, repay_day = ?, giver = ?, usage_month = ? "
                 "WHERE name = ? AND user_id = ?",
-                (new_balance, new_group, new_type, name, _uid()),
+                (
+                    new_balance, new_group, new_type, new_kind, new_credit_limit,
+                    new_monthly_limit, new_used, new_bill_day, new_repay_day,
+                    new_giver, new_usage_month, name, _uid(),
+                ),
             )
             if new_type == INVESTMENT_ACCOUNT_TYPE:
                 ensure_default_platform(conn, name, _uid())
@@ -3813,12 +3961,14 @@ def update_account(name, balance=None, group_name=None, account_type=None):
                 or {"user_id": uid, "name": name},
                 user_id=uid,
             )
-            return {
-                "name": name,
-                "balance": new_balance,
-                "group_name": new_group,
-                "type": new_type,
-            }, None
+            return _v024_decorate_account({
+                "name": name, "balance": new_balance, "group_name": new_group,
+                "type": new_type, "account_type": new_kind,
+                "credit_limit": new_credit_limit, "monthly_limit": new_monthly_limit,
+                "used_this_month": new_used, "bill_day": new_bill_day,
+                "repay_day": new_repay_day, "giver": new_giver,
+                "usage_month": new_usage_month,
+            }), None
     finally:
         conn.close()
 
@@ -5256,6 +5406,60 @@ def list_dca_plans(holding_id=None):
 
 # ---------------- 账目 ----------------
 
+def _v024_family_account_names(conn, uid, names):
+    """这批账户名里哪些是亲情账户（只查当前 uid，绝不跨用户）。"""
+    names = list(names)
+    if not names:
+        return set()
+    placeholders = ",".join("?" for _ in names)
+    try:
+        rows = conn.execute(
+            "SELECT name FROM accounts WHERE user_id = ? AND account_type = 'family' "
+            "AND name IN (%s)" % placeholders,
+            [uid] + names,
+        ).fetchall()
+        return {row["name"] for row in rows}
+    except Exception:  # noqa: BLE001 - 新列缺失时退回普通账户行为，绝不阻断记账
+        return set()
+
+
+def _v024_accumulate_family_usage(conn, uid, name, delta):
+    """亲情账户消费只累加本月已用额度，余额不变（钱是赠卡方出的）。
+
+    delta>0 = 消费占用额度；delta<0 = 退款/转回恢复额度（产品简化口径）。
+    """
+    month = datetime.date.today().strftime("%Y-%m")
+    row = conn.execute(
+        "SELECT used_this_month, usage_month FROM accounts WHERE user_id = ? AND name = ?",
+        (uid, name),
+    ).fetchone()
+    if row is None:
+        return
+    used = float(row["used_this_month"] or 0) if str(row["usage_month"] or "") == month else 0.0
+    new_used = round(max(0.0, used + float(delta)), 2)
+    conn.execute(
+        "UPDATE accounts SET used_this_month = ?, usage_month = ? WHERE user_id = ? AND name = ?",
+        (new_used, month, uid, name),
+    )
+
+
+def _v024_apply_record_effects(conn, record_type, account, to_account, amount, fee):
+    """余额联动入口：亲情账户改额度，其余账户沿用现有 _balance_effects 口径。"""
+    effects = _balance_effects(record_type, account, to_account, amount, fee)
+    uid = _uid()
+    family = _v024_family_account_names(conn, uid, {name for name, _ in effects if name})
+    if not family:
+        _apply_effects(conn, effects)
+        return
+    for name, delta in effects:
+        if not name:
+            continue
+        if name in family:
+            _v024_accumulate_family_usage(conn, uid, name, -delta)
+        else:
+            _apply_effects(conn, [(name, delta)])
+
+
 def add_record(
     amount,
     category,
@@ -5321,10 +5525,7 @@ def add_record(
                     _normalize_record_source(source),
                 ),
             )
-            _apply_effects(
-                conn,
-                _balance_effects(record_type, account, to_account, amount, fee),
-            )
+            _v024_apply_record_effects(conn, record_type, account, to_account, amount, fee)
             # 同步钩子：账目新增 → sync_meta（旁路表，失败不影响业务写入）
             uid = _uid()
             _sync_write_meta(
@@ -12032,3 +12233,1169 @@ def delete_user_goal(user_id):
 
 
 # ---------------- Phase 2 数据层到此结束（后续新增功能请继续往下追加，勿插在上方） ----------------
+
+
+# ============================================================================
+# v0.16.24 黄金 / 订阅 / 日程（Z1）
+# 三张全新独立表：gold_prices（全局，无 user_id）/ subscriptions / schedules，
+# 另加一张订阅审计表 subscription_audit。既有表零改动，全部 CREATE IF NOT EXISTS。
+# ============================================================================
+
+
+def _migrate_v024_features(conn):
+    """SQLite 建表：幂等，只 CREATE TABLE / INDEX IF NOT EXISTS。
+
+    gold_prices 是契约明确豁免 user_id 的**全局共享表**（date 唯一）；
+    subscriptions / schedules / subscription_audit 全部带 user_id，查询按 uid 过滤。
+    """
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS gold_prices (
+            date        TEXT PRIMARY KEY,
+            price       REAL NOT NULL DEFAULT 0,
+            change_pct  REAL NOT NULL DEFAULT 0,
+            source      TEXT NOT NULL DEFAULT '',
+            source_url  TEXT NOT NULL DEFAULT '',
+            fetched_at  TEXT NOT NULL DEFAULT ''
+        )
+        """
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS subscriptions (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id           INTEGER NOT NULL,
+            name              TEXT    NOT NULL DEFAULT '',
+            amount            REAL    NOT NULL DEFAULT 0,
+            account           TEXT    NOT NULL DEFAULT '',
+            billing_cycle     TEXT    NOT NULL DEFAULT 'monthly',
+            cycle_days        INTEGER NOT NULL DEFAULT 0,
+            next_charge_date  TEXT    NOT NULL DEFAULT '',
+            last_charge_date  TEXT    NOT NULL DEFAULT '',
+            auto_debit        INTEGER NOT NULL DEFAULT 1,
+            status            TEXT    NOT NULL DEFAULT 'active',
+            reminder_state    TEXT    NOT NULL DEFAULT 'pending',
+            note              TEXT    NOT NULL DEFAULT '',
+            created_at        TEXT    NOT NULL DEFAULT (datetime('now','localtime')),
+            updated_at        TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subscriptions_user_due "
+        "ON subscriptions(user_id, next_charge_date)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subscriptions_user_status "
+        "ON subscriptions(user_id, status)"
+    )
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS subscription_audit (
+            id                INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id           INTEGER NOT NULL,
+            subscription_id   INTEGER NOT NULL DEFAULT 0,
+            subscription_name TEXT    NOT NULL DEFAULT '',
+            action            TEXT    NOT NULL DEFAULT '',
+            amount            REAL    NOT NULL DEFAULT 0,
+            account           TEXT    NOT NULL DEFAULT '',
+            record_id         INTEGER,
+            due_date          TEXT    NOT NULL DEFAULT '',
+            detail            TEXT    NOT NULL DEFAULT '',
+            created_at        TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_subscription_audit_user "
+        "ON subscription_audit(user_id, created_at)"
+    )
+    # repeat 在 MySQL 8.0 是保留字，库内列名用 repeat_rule，API JSON 仍对外叫 repeat。
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS schedules (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id       INTEGER NOT NULL,
+            title         TEXT    NOT NULL DEFAULT '',
+            date          TEXT    NOT NULL DEFAULT '',
+            calendar_type TEXT    NOT NULL DEFAULT 'solar',
+            lunar_date    TEXT    NOT NULL DEFAULT '',
+            lunar_meta    TEXT    NOT NULL DEFAULT '',
+            time          TEXT    NOT NULL DEFAULT '',
+            repeat_rule   TEXT    NOT NULL DEFAULT 'none',
+            note          TEXT    NOT NULL DEFAULT '',
+            holiday_key   TEXT,
+            is_holiday    INTEGER NOT NULL DEFAULT 0,
+            created_at    TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_schedules_user_date ON schedules(user_id, date)"
+    )
+    # holiday_key 允许 NULL（用户自建日程）, SQLite UNIQUE 允许多个 NULL；
+    # 这样默认节日靠 INSERT OR IGNORE 幂等, 用户自己的日程又不受唯一键限制。
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_schedules_holiday_key "
+        "ON schedules(user_id, holiday_key)"
+    )
+    # v0.16.24 迭代：C2 前端会带 lunar_year/month/day/is_leap/text 原值，
+    # 独立列会不停加列，这里统一收进一个 JSON 文本列。已建过表的库幂等补列。
+    _v024_ensure_schedule_lunar_meta(conn)
+
+
+def _v024_ensure_schedule_lunar_meta(conn):
+    """幂等补 schedules.lunar_meta（老库 / 本轮早先建的表都能升）。"""
+    try:
+        columns = [row["name"] for row in conn.execute("PRAGMA table_info(schedules)")]
+    except Exception:  # noqa: BLE001 - 表还没建时不补，CREATE 分支会带上
+        return
+    if "lunar_meta" in columns:
+        return
+    try:
+        conn.execute(
+            "ALTER TABLE schedules ADD COLUMN lunar_meta TEXT NOT NULL DEFAULT ''"
+            if not sqlalchemy_db.is_mysql_runtime() else
+            "ALTER TABLE schedules ADD COLUMN lunar_meta VARCHAR(512) NOT NULL DEFAULT ''"
+        )
+    except Exception as exc:  # noqa: BLE001 - 已由并发进程补过就放行
+        if "exist" not in str(exc).lower() and "duplicate" not in str(exc).lower():
+            raise
+
+
+def _migrate_v024_features_mysql(conn):
+    """MySQL 分支建同四张表：VARCHAR 替掉 TEXT DEFAULT ''，时间列显式给值。
+
+    与 _migrate_invoice_mysql 同理，SQLite DDL 直译会被 MySQL 8.0 拒绝。
+    """
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS gold_prices ("
+        "  date       VARCHAR(16)  NOT NULL PRIMARY KEY,"
+        "  price      DOUBLE       NOT NULL DEFAULT 0,"
+        "  change_pct DOUBLE       NOT NULL DEFAULT 0,"
+        "  source     VARCHAR(64)  NOT NULL DEFAULT '',"
+        "  source_url VARCHAR(512) NOT NULL DEFAULT '',"
+        "  fetched_at VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS subscriptions ("
+        "  id               BIGINT       NOT NULL PRIMARY KEY AUTO_INCREMENT,"
+        "  user_id          BIGINT       NOT NULL,"
+        "  name             VARCHAR(255) NOT NULL DEFAULT '',"
+        "  amount           DOUBLE       NOT NULL DEFAULT 0,"
+        "  account          VARCHAR(255) NOT NULL DEFAULT '',"
+        "  billing_cycle    VARCHAR(16)  NOT NULL DEFAULT 'monthly',"
+        "  cycle_days       BIGINT       NOT NULL DEFAULT 0,"
+        "  next_charge_date VARCHAR(16)  NOT NULL DEFAULT '',"
+        "  last_charge_date VARCHAR(16)  NOT NULL DEFAULT '',"
+        "  auto_debit       BIGINT       NOT NULL DEFAULT 1,"
+        "  status           VARCHAR(16)  NOT NULL DEFAULT 'active',"
+        "  reminder_state   VARCHAR(16)  NOT NULL DEFAULT 'pending',"
+        "  note             VARCHAR(255) NOT NULL DEFAULT '',"
+        "  created_at       VARCHAR(32)  NOT NULL DEFAULT '',"
+        "  updated_at       VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_subscriptions_user_due "
+        "ON subscriptions(user_id, next_charge_date)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_subscriptions_user_status "
+        "ON subscriptions(user_id, status)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS subscription_audit ("
+        "  id                BIGINT       NOT NULL PRIMARY KEY AUTO_INCREMENT,"
+        "  user_id           BIGINT       NOT NULL,"
+        "  subscription_id   BIGINT       NOT NULL DEFAULT 0,"
+        "  subscription_name VARCHAR(255) NOT NULL DEFAULT '',"
+        "  action            VARCHAR(32)  NOT NULL DEFAULT '',"
+        "  amount            DOUBLE       NOT NULL DEFAULT 0,"
+        "  account           VARCHAR(255) NOT NULL DEFAULT '',"
+        "  record_id         BIGINT,"
+        "  due_date          VARCHAR(16)  NOT NULL DEFAULT '',"
+        "  detail            VARCHAR(255) NOT NULL DEFAULT '',"
+        "  created_at        VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_subscription_audit_user "
+        "ON subscription_audit(user_id, created_at)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE TABLE IF NOT EXISTS schedules ("
+        "  id            BIGINT       NOT NULL PRIMARY KEY AUTO_INCREMENT,"
+        "  user_id       BIGINT       NOT NULL,"
+        "  title         VARCHAR(255) NOT NULL DEFAULT '',"
+        "  date          VARCHAR(16)  NOT NULL DEFAULT '',"
+        "  calendar_type VARCHAR(16)  NOT NULL DEFAULT 'solar',"
+        "  lunar_date    VARCHAR(64)  NOT NULL DEFAULT '',"
+        "  lunar_meta    VARCHAR(512) NOT NULL DEFAULT '',"
+        "  time          VARCHAR(16)  NOT NULL DEFAULT '',"
+        "  repeat_rule   VARCHAR(16)  NOT NULL DEFAULT 'none',"
+        "  note          VARCHAR(255) NOT NULL DEFAULT '',"
+        "  holiday_key   VARCHAR(64)  NULL DEFAULT NULL,"
+        "  is_holiday    BIGINT       NOT NULL DEFAULT 0,"
+        "  created_at    VARCHAR(32)  NOT NULL DEFAULT ''"
+        ")",
+    )
+    _phase2_exec_ddl(
+        conn, "CREATE INDEX IF NOT EXISTS idx_schedules_user_date ON schedules(user_id, date)"
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_schedules_holiday_key "
+        "ON schedules(user_id, holiday_key)",
+    )
+    _v024_ensure_schedule_lunar_meta(conn)
+
+
+def _migrate_v024_account_kinds(conn):
+    """幂等补 accounts 的账户类型列（**只 ADD COLUMN，既有列/索引零改动**）。
+
+    usage_month 是额度月度重置的锚：记录了上次的年月，读列表或消费时发现
+    跨月就把 used_this_month 归零。比「只在每月 1 日跑定时器」稳健——用户
+    1 号没打开 App 也不会漏重置。
+    """
+    columns = [row["name"] for row in conn.execute("PRAGMA table_info(accounts)")]
+    mysql = sqlalchemy_db.is_mysql_runtime()
+    definitions = [
+        ("account_type", "VARCHAR(16) NOT NULL DEFAULT 'normal'"),
+        ("credit_limit", "DOUBLE NOT NULL DEFAULT 0" if mysql
+         else "REAL NOT NULL DEFAULT 0"),
+        ("monthly_limit", "DOUBLE NOT NULL DEFAULT 0" if mysql
+         else "REAL NOT NULL DEFAULT 0"),
+        ("used_this_month", "DOUBLE NOT NULL DEFAULT 0" if mysql
+         else "REAL NOT NULL DEFAULT 0"),
+        ("bill_day", "BIGINT NOT NULL DEFAULT 0" if mysql
+         else "INTEGER NOT NULL DEFAULT 0"),
+        ("repay_day", "BIGINT NOT NULL DEFAULT 0" if mysql
+         else "INTEGER NOT NULL DEFAULT 0"),
+        ("giver", "VARCHAR(255) NOT NULL DEFAULT ''"),
+        ("usage_month", "VARCHAR(16) NOT NULL DEFAULT ''"),
+    ]
+    for name, definition in definitions:
+        if name in columns:
+            continue
+        try:
+            conn.execute("ALTER TABLE accounts ADD COLUMN %s %s" % (name, definition))
+            print("[v0.16.24] accounts 已补列 %s" % name, flush=True)
+        except Exception as exc:  # noqa: BLE001 - 并发进程已补过则放行
+            if "exist" not in str(exc).lower() and "duplicate" not in str(exc).lower():
+                raise
+
+
+def _v024_str(value, limit=255):
+    """外部入参归一成安全字符串：非字符串 / None 一律空串，杜绝 500。"""
+    if value is None:
+        return ""
+    return str(value).strip()[:limit]
+
+
+def _v024_day(value):
+    """对外日期统一 YYYY-MM-DD（10 位），不做 datetime 语义解析。"""
+    return _v024_str(value, 16)[:10]
+
+
+def _v024_parse_day(value):
+    try:
+        return datetime.date.fromisoformat(_v024_day(value))
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------------- v0.16.24-A 黄金：全局金价表 / 每日缓存 / 陈旧降级 ----------------
+
+GOLD_CACHE_MAX_AGE_SECONDS = 24 * 3600  # 契约：每日首次请求或超过 24h 才重新抓
+
+
+def _gold_row_to_payload(row, history, stale=False, fetch_error=""):
+    price = round(float(row["price"] or 0), 2) if row else 0.0
+    payload = {
+        "date": _v024_day(row["date"]) if row else "",
+        "price": price,
+        "changePct": round(float(row["change_pct"] or 0), 2) if row else 0.0,
+        "source": _v024_str(row["source"], 64) if row else "",
+        "sourceUrl": _v024_str(row["source_url"], 512) if row else "",
+        "fetchedAt": _v024_str(row["fetched_at"], 32) if row else "",
+        # v0.16.24 前端兼容别名：A2 适配层读 priceCNYPerGram / updatedAt
+        "priceCNYPerGram": price,
+        "updatedAt": _v024_str(row["fetched_at"], 32) if row else "",
+        "stale": bool(stale),
+        "history": history,
+    }
+    if fetch_error:
+        payload["fetchError"] = fetch_error
+    return payload
+
+
+def get_latest_gold_price():
+    """取最近一次成功抓取（全局表，无 uid 过滤——契约明确豁免）。"""
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM gold_prices ORDER BY date DESC, fetched_at DESC LIMIT 1"
+        ).fetchone()
+        history_rows = conn.execute(
+            "SELECT date, price, change_pct FROM gold_prices "
+            "ORDER BY date DESC LIMIT 7"
+        ).fetchall()
+        history = [
+            {
+                "date": _v024_day(r["date"]),
+                "price": round(float(r["price"] or 0), 2),
+                "changePct": round(float(r["change_pct"] or 0), 2),
+            }
+            for r in reversed(history_rows)
+        ]
+        return row, history
+    finally:
+        conn.close()
+
+
+def _gold_is_fresh(row):
+    """24h 内抓过就算新鲜；fetched_at 脏值一律当过期（宁可多抓一次，不给旧价）。"""
+    if row is None:
+        return False
+    fetched = _v024_str(row["fetched_at"], 32).replace("T", " ")
+    try:
+        moment = datetime.datetime.strptime(fetched[:19], "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return False
+    age = (datetime.datetime.now() - moment).total_seconds()
+    return -60 <= age <= GOLD_CACHE_MAX_AGE_SECONDS  # 允许 60s 时钟回拨
+
+
+def list_gold_history(days=7):
+    """近 N 日金价走势（升序）；独立给 /api/gold/history 用，不触发上游抓取。"""
+    size = max(1, min(int(days or 7), 31))
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT date, price, change_pct FROM gold_prices "
+            "ORDER BY date DESC LIMIT ?", (size,)
+        ).fetchall()
+        return [
+            {
+                "date": _v024_day(r["date"]),
+                "price": round(float(r["price"] or 0), 2),
+                "priceCNYPerGram": round(float(r["price"] or 0), 2),
+                "changePct": round(float(r["change_pct"] or 0), 2),
+            }
+            for r in reversed(rows)
+        ]
+    finally:
+        conn.close()
+
+
+def get_gold_price(force_refresh=False):
+    """对外金价查询：命中 24h 缓存直接回；否则抓一次，失败降级为旧值 + stale:true。
+
+    返回 (payload, error)：error 非空表示「一条历史都没有且抓取失败」，上层转 503。
+    注意本函数**不**用 cache_ext：gold_prices 表本身就是跨进程共享的持久缓存，
+    比进程内 memoize 更适合「每日一次」语义，且天然满足多 worker 一致。
+    """
+    import gold_service  # 局部 import：测试可直接 monkeypatch 该模块的 fetch 函数计数
+
+    row, history = get_latest_gold_price()
+    if not force_refresh and _gold_is_fresh(row):
+        return _gold_row_to_payload(row, history, stale=False), None
+
+    fetch_error = ""
+    try:
+        result = gold_service.fetch_gold_price_cny()
+        target_date = _v024_day(result.get("asOf")) or datetime.date.today().isoformat()
+        fetched_at = _feedback_now()
+        conn = get_conn()
+        try:
+            with conn:
+                # INSERT OR IGNORE + UPDATE 代替 UPSERT：MySQL 方言层对 ON CONFLICT 支持不一致
+                conn.execute(
+                    "INSERT OR IGNORE INTO gold_prices "
+                    "(date, price, change_pct, source, source_url, fetched_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        target_date,
+                        round(float(result["price"]), 2),
+                        round(float(result.get("changePct") or 0), 2),
+                        _v024_str(result.get("source"), 64),
+                        _v024_str(result.get("sourceUrl"), 512),
+                        fetched_at,
+                    ),
+                )
+                conn.execute(
+                    "UPDATE gold_prices SET price = ?, change_pct = ?, source = ?, "
+                    "source_url = ?, fetched_at = ? WHERE date = ?",
+                    (
+                        round(float(result["price"]), 2),
+                        round(float(result.get("changePct") or 0), 2),
+                        _v024_str(result.get("source"), 64),
+                        _v024_str(result.get("sourceUrl"), 512),
+                        fetched_at,
+                        target_date,
+                    ),
+                )
+        finally:
+            conn.close()
+        row, history = get_latest_gold_price()
+        return _gold_row_to_payload(row, history, stale=False), None
+    except Exception as exc:  # noqa: BLE001 - 外部依赖任何异常都必须降级，绝不 500
+        fetch_error = str(exc)[:200] or exc.__class__.__name__
+        if row is not None:
+            return _gold_row_to_payload(row, history, stale=True, fetch_error=fetch_error), None
+        return None, "金价数据暂不可用：%s" % fetch_error
+
+
+# ---------------- v0.16.24-B 订阅：CRUD / 到期扣款 / 提醒状态机 / 审计 ----------------
+
+SUBSCRIPTION_BILLING_CYCLES = ("monthly", "quarterly", "yearly", "custom")
+SUBSCRIPTION_STATUSES = ("active", "paused", "cancelled")
+SUBSCRIPTION_REMINDER_STATES = ("pending", "kept", "cancelled")
+SUBSCRIPTION_REMINDER_DAYS = 5
+SUBSCRIPTION_AUDIT_ACTIONS = (
+    "create", "update", "delete", "debit", "kept", "cancelled", "no_debit", "remind",
+)
+DEFAULT_BILLING_CYCLE = "monthly"
+
+
+def _row_to_subscription(row):
+    if row is None:
+        return None
+    d = dict(row)
+    d["amount"] = round(float(d.get("amount") or 0), 2)
+    d["cycle_days"] = int(d.get("cycle_days") or 0)
+    d["auto_debit"] = 1 if int(d.get("auto_debit") or 0) == 1 else 0
+    d["is_overdue"] = _days_until(d.get("next_charge_date")) < 0
+    d["days_until_charge"] = _days_until(d.get("next_charge_date"))
+    return d
+
+
+def _days_until(date_value):
+    """距下次扣款天数：负数=已逾期；日期脏值按 9999 处理（不触发提醒/扣款）。"""
+    target = _v024_parse_day(date_value)
+    if target is None:
+        return 9999
+    return (target - datetime.date.today()).days
+
+
+def _audit_subscription(conn, uid, sub_id, sub_name, action, **extra):
+    """写订阅审计。调用方必须在同一个 with conn: 事务里，失败一起回滚。"""
+    conn.execute(
+        "INSERT INTO subscription_audit "
+        "(user_id, subscription_id, subscription_name, action, amount, account, "
+        " record_id, due_date, detail, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            int(uid),
+            int(sub_id or 0),
+            _v024_str(sub_name, 255),
+            _v024_str(action, 32),
+            round(float(extra.get("amount") or 0), 2),
+            _v024_str(extra.get("account"), 255),
+            extra.get("record_id"),
+            _v024_day(extra.get("due_date")),
+            _v024_str(extra.get("detail"), 255),
+            _feedback_now(),
+        ),
+    )
+
+
+def list_subscriptions(status=None):
+    """按 uid 列出订阅；可选 status 过滤。绝不返回别人的订阅。"""
+    conn = get_conn()
+    try:
+        sql = "SELECT * FROM subscriptions WHERE user_id = ?"
+        params = [_uid()]
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        sql += " ORDER BY next_charge_date ASC, id DESC"
+        return [_row_to_subscription(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def get_subscription(subscription_id):
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM subscriptions WHERE id = ? AND user_id = ?",
+            (int(subscription_id), _uid()),
+        ).fetchone()
+        return _row_to_subscription(row)
+    finally:
+        conn.close()
+
+
+def _subscription_values(data, creating=False, existing=None):
+    """把外部 payload 归一成列值；未给的字段沿用一个字段或合法默认。"""
+    base = existing or {}
+    billing_cycle = _v024_str(data.get("billing_cycle"), 16)
+    if billing_cycle not in SUBSCRIPTION_BILLING_CYCLES:
+        billing_cycle = _v024_str(base.get("billing_cycle"), 16)
+        if billing_cycle not in SUBSCRIPTION_BILLING_CYCLES:
+            billing_cycle = DEFAULT_BILLING_CYCLE
+    status = _v024_str(data.get("status"), 16)
+    if status not in SUBSCRIPTION_STATUSES:
+        status = _v024_str(base.get("status"), 16)
+        if status not in SUBSCRIPTION_STATUSES:
+            status = "active"
+    reminder_state = _v024_str(data.get("reminder_state"), 16)
+    if reminder_state not in SUBSCRIPTION_REMINDER_STATES:
+        reminder_state = _v024_str(base.get("reminder_state"), 16)
+        if reminder_state not in SUBSCRIPTION_REMINDER_STATES:
+            reminder_state = "pending"
+    if "auto_debit" in data:
+        auto_debit = 1 if data.get("auto_debit") in (1, True, "1", "true", "True", "on") else 0
+    else:
+        auto_debit = int(base.get("auto_debit") or 0) if existing else 1
+
+    if "amount" in data and data.get("amount") is not None:
+        amount = round(float(data.get("amount") or 0), 2)
+    else:
+        amount = round(float(base.get("amount") or 0), 2) if existing else 0.0
+
+    next_date = (
+        _v024_day(data.get("next_charge_date"))
+        if "next_charge_date" in data
+        else _v024_day(base.get("next_charge_date"))
+    )
+    values = {
+        "name": _v024_str(data.get("name"), 255) if "name" in data else _v024_str(base.get("name"), 255),
+        "amount": amount,
+        "account": _v024_str(data.get("account"), 255) if "account" in data else _v024_str(base.get("account"), 255),
+        "billing_cycle": billing_cycle,
+        "cycle_days": (
+            int(data.get("cycle_days") or 0)
+            if "cycle_days" in data
+            else int(base.get("cycle_days") or 0)
+        ),
+        "next_charge_date": next_date,
+        "status": status,
+        "auto_debit": auto_debit,
+        "reminder_state": reminder_state,
+        "note": _v024_str(data.get("note"), 255) if "note" in data else _v024_str(base.get("note"), 255),
+    }
+    if not values["account"]:
+        values["account"] = DEFAULT_ACCOUNT
+    # 改了扣款日期 = 新的一轮，提醒状态回 pending（否则 kept 会永久吃掉提醒）
+    if existing and "next_charge_date" in data and _v024_day(base.get("next_charge_date")) != next_date:
+        values["reminder_state"] = "pending"
+    return values
+
+
+def create_subscription(data):
+    uid = _uid()
+    values = _subscription_values(data, creating=True)
+    now = _feedback_now()
+    conn = get_conn()
+    try:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO subscriptions "
+                "(user_id, name, amount, account, billing_cycle, cycle_days, "
+                " next_charge_date, status, auto_debit, reminder_state, note, "
+                " created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    uid, values["name"], values["amount"], values["account"],
+                    values["billing_cycle"], values["cycle_days"], values["next_charge_date"],
+                    values["status"], values["auto_debit"], values["reminder_state"],
+                    values["note"], now, now,
+                ),
+            )
+            _audit_subscription(
+                conn, uid, cur.lastrowid, values["name"], "create",
+                amount=values["amount"], account=values["account"],
+                due_date=values["next_charge_date"], detail="创建订阅",
+            )
+            sid = int(cur.lastrowid)
+        return get_subscription(sid)
+    finally:
+        conn.close()
+
+
+def update_subscription(subscription_id, data):
+    uid = _uid()
+    sid = int(subscription_id)
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM subscriptions WHERE id = ? AND user_id = ?", (sid, uid)
+        ).fetchone()
+        if row is None:
+            return None
+        values = _subscription_values(data, creating=False, existing=dict(row))
+        with conn:
+            conn.execute(
+                "UPDATE subscriptions SET name = ?, amount = ?, account = ?, "
+                "billing_cycle = ?, cycle_days = ?, next_charge_date = ?, status = ?, "
+                "auto_debit = ?, reminder_state = ?, note = ?, updated_at = ? "
+                "WHERE id = ? AND user_id = ?",
+                (
+                    values["name"], values["amount"], values["account"],
+                    values["billing_cycle"], values["cycle_days"], values["next_charge_date"],
+                    values["status"], values["auto_debit"], values["reminder_state"],
+                    values["note"], _feedback_now(), sid, uid,
+                ),
+            )
+            _audit_subscription(
+                conn, uid, sid, values["name"], "update",
+                amount=values["amount"], account=values["account"],
+                due_date=values["next_charge_date"], detail="编辑订阅",
+            )
+        return get_subscription(sid)
+    finally:
+        conn.close()
+
+
+def delete_subscription(subscription_id):
+    """只删订阅本身，**绝不删历史账单**（契约红线）。审计留痕。"""
+    uid = _uid()
+    sid = int(subscription_id)
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT name FROM subscriptions WHERE id = ? AND user_id = ?", (sid, uid)
+        ).fetchone()
+        if row is None:
+            return False
+        with conn:
+            conn.execute(
+                "DELETE FROM subscriptions WHERE id = ? AND user_id = ?", (sid, uid)
+            )
+            _audit_subscription(
+                conn, uid, sid, row["name"], "delete", detail="删除订阅（历史账单保留）"
+            )
+        return True
+    finally:
+        conn.close()
+
+
+def respond_subscription(subscription_id, action):
+    """用户对提醒的响应：kept=本次不再提醒、到期照扣；cancelled=彻底停扣。"""
+    uid = _uid()
+    sid = int(subscription_id)
+    action = _v024_str(action, 16).lower()
+    if action not in ("kept", "cancelled"):
+        return None
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM subscriptions WHERE id = ? AND user_id = ?", (sid, uid)
+        ).fetchone()
+        if row is None:
+            return None
+        with conn:
+            if action == "kept":
+                conn.execute(
+                    "UPDATE subscriptions SET reminder_state = 'kept', updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    (_feedback_now(), sid, uid),
+                )
+            else:
+                # 关自动续费：auto_debit=0 + status=cancelled，历史 records 一律不动
+                conn.execute(
+                    "UPDATE subscriptions SET auto_debit = 0, status = 'cancelled', "
+                    "reminder_state = 'cancelled', updated_at = ? "
+                    "WHERE id = ? AND user_id = ?",
+                    (_feedback_now(), sid, uid),
+                )
+            _audit_subscription(
+                conn, uid, sid, row["name"], action,
+                amount=row["amount"], account=row["account"],
+                due_date=row["next_charge_date"],
+                detail="用户选择还需要（本次不再提醒）" if action == "kept"
+                else "用户关闭自动续费（历史账单保留，需到 App/银行卡手动关闭服务）",
+            )
+        return get_subscription(sid)
+    finally:
+        conn.close()
+
+
+def list_subscription_audit(limit=50):
+    """审计日志（用户只能看自己的），供前端「扣款记录」展示与排障。"""
+    conn = get_conn()
+    try:
+        size = max(1, min(int(limit or 50), 200))
+        rows = conn.execute(
+            "SELECT * FROM subscription_audit WHERE user_id = ? "
+            "ORDER BY id DESC LIMIT ?",
+            (_uid(), size),
+        ).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def _add_months(day, months):
+    """日期加月，31 号溢出自动落到月末（1/31 + 1 月 = 2/28）。"""
+    month_index = day.month - 1 + months
+    year = day.year + month_index // 12
+    month = month_index % 12 + 1
+    import calendar
+    return datetime.date(year, month, min(day.day, calendar.monthrange(year, month)[1]))
+
+
+def _next_charge_after(current_date, billing_cycle, cycle_days=0):
+    """推进到严格晚于今天的下一次扣款日（最多 120 步，挡住脏数据死循环）。"""
+    today = datetime.date.today()
+    day = _v024_parse_day(current_date) or today
+    for _ in range(120):
+        if billing_cycle == "monthly":
+            day = _add_months(day, 1)
+        elif billing_cycle == "quarterly":
+            day = _add_months(day, 3)
+        elif billing_cycle == "yearly":
+            day = _add_months(day, 12)
+        else:
+            step = int(cycle_days or 0) or 30
+            day = day + datetime.timedelta(days=max(1, min(step, 3650)))
+        if day > today:
+            break
+    return day.isoformat()
+
+
+def process_subscription_dues(today=None):
+    """登录/打开页面时的到期扫描（不做后台常驻任务）。
+
+    契约核心：**先写审计 → 裸插 records → 联动余额 → 推进 next_charge_date**，
+    四件事在同一个 with conn: 事务里，任何一步失败整单回滚，绝不出现
+    「扣了钱但下次还扣」或「推进了日期但没账单」。
+
+    返回值 {"debited": [...], "reminders": [...], "skipped": [...]}，
+    skipped 供前端/排障看「关了自动续费所以没扣」的订阅，证明没有悄悄扣钱。
+    """
+    uid = _uid()
+    today_text = _v024_day(today) or datetime.date.today().isoformat()
+    conn = get_conn()
+    debited, reminders, skipped = [], [], []
+    try:
+        rows = conn.execute(
+            "SELECT * FROM subscriptions WHERE user_id = ? "
+            "AND status IN ('active', 'paused') ORDER BY id ASC",
+            (uid,),
+        ).fetchall()
+        with conn:
+            for row in rows:
+                sub = _row_to_subscription(row)
+                due = sub["next_charge_date"]
+                days_left = sub["days_until_charge"]
+                sid = int(row["id"])
+
+                # 已关闭自动续费 / 暂停：绝不扣款，写一条 no_debit 审计，绝静默
+                if not sub["auto_debit"] or sub["status"] == "paused":
+                    skipped.append({
+                        "id": sid, "name": sub["name"], "reason": "auto_debit_off"
+                        if not sub["auto_debit"] else "paused",
+                    })
+                    if sub["auto_debit"] == 0 and sub["status"] == "cancelled":
+                        continue  # 已主动取消的不重复写审计
+                    _audit_subscription(
+                        conn, uid, sid, sub["name"], "no_debit",
+                        amount=sub["amount"], account=sub["account"], due_date=due,
+                        detail="自动扣款已关闭 / 订阅已暂停，本次未扣款",
+                    )
+                    continue
+
+                # 到期扣款
+                if due and days_left <= 0:
+                    # 1) 审计先行（同事务；失败则连同扣款一起回滚）
+                    _audit_subscription(
+                        conn, uid, sid, sub["name"], "debit",
+                        amount=sub["amount"], account=sub["account"], due_date=due,
+                        detail="订阅到期自动扣款（账单与下次扣款日同事务落库）",
+                    )
+                    # 2) 分类兜底为「订阅 / 其他」
+                    cat = conn.execute(
+                        "SELECT id, name FROM categories WHERE user_id = ? AND name = ? "
+                        "ORDER BY (parent_id IS NOT NULL), id LIMIT 1",
+                        (uid, "订阅"),
+                    ).fetchone()
+                    if cat is None:
+                        cat = conn.execute(
+                            "SELECT id, name FROM categories WHERE user_id = ? AND name = ? "
+                            "ORDER BY (parent_id IS NOT NULL), id LIMIT 1",
+                            (uid, DEFAULT_CATEGORY),
+                        ).fetchone()
+                    category_name = cat["name"] if cat is not None else DEFAULT_CATEGORY
+                    category_id = int(cat["id"]) if cat is not None else None
+                    note_text = "订阅自动扣款 · %s" % sub["name"]
+                    # 3) 裸插 records（与 add_record 同列同口径，但共用一个 conn/事务）
+                    cur = conn.execute(
+                        "INSERT INTO records "
+                        "(user_id, amount, category, category_id, note, date, account, type, "
+                        " formula, to_account, fee, is_reimbursable, reimbursed_amount, "
+                        " total_reimbursement, image_path, exclude_from_stats, source, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, 'expense', '', '', 0, 0, 0, 0, '', 0, "
+                        "'subscription', datetime('now','localtime'))",
+                        (
+                            uid, sub["amount"], category_name, category_id, note_text,
+                            normalize_date(due), sub["account"],
+                        ),
+                    )
+                    record_id = int(cur.lastrowid)
+                    # 4) 联动余额（复用现有 _balance_effects，口径与手动记账完全一致）
+                    _v024_apply_record_effects(
+                        conn, "expense", sub["account"], "", sub["amount"], 0
+                    )
+                    # 5) 推进扣款日并重置提醒状态，为下一轮重新提醒
+                    next_date = _next_charge_after(
+                        due, sub["billing_cycle"], sub["cycle_days"]
+                    )
+                    conn.execute(
+                        "UPDATE subscriptions SET next_charge_date = ?, last_charge_date = ?, "
+                        "reminder_state = 'pending', updated_at = ? "
+                        "WHERE id = ? AND user_id = ?",
+                        (next_date, due, _feedback_now(), sid, uid),
+                    )
+                    # 6) 同步旁路元数据（失败不影响扣款主流程）
+                    try:
+                        _sync_write_meta(
+                            conn, "record", _sync_entity_key(uid, record_id), str(record_id),
+                            "upsert",
+                            _sync_row_payload(conn, "records", "id = ?", (record_id,))
+                            or {"user_id": uid, "id": record_id},
+                            user_id=uid,
+                        )
+                        _sync_bulk_upsert(
+                            conn, "account", "accounts", "user_id = ? AND name = ?",
+                            (uid, sub["account"]), local_id_column="name", uid=uid,
+                        )
+                    except Exception:  # noqa: BLE001 - 旁路同步绝不影响钱
+                        pass
+                    debited.append({
+                        "id": sid, "name": sub["name"], "amount": sub["amount"],
+                        "account": sub["account"], "chargedDate": due,
+                        "nextChargeDate": next_date, "recordId": record_id,
+                    })
+                    continue
+
+                # 扣款前 5 天（含已逾期但 auto_debit 关掉的分支由上面 continue 处理）
+                if (
+                    sub["status"] == "active"
+                    and sub["reminder_state"] == "pending"
+                    and days_left <= SUBSCRIPTION_REMINDER_DAYS
+                ):
+                    reminders.append({
+                        "id": sid, "name": sub["name"], "amount": sub["amount"],
+                        "account": sub["account"], "nextChargeDate": due,
+                        "daysUntilCharge": days_left,
+                    })
+                    _audit_subscription(
+                        conn, uid, sid, sub["name"], "remind",
+                        amount=sub["amount"], account=sub["account"], due_date=due,
+                        detail="扣款前提醒（未响应则每次登录继续提醒）",
+                    )
+        return {"debited": debited, "reminders": reminders, "skipped": skipped}
+    finally:
+        conn.close()
+
+
+# ---------------- v0.16.24-C 日程：CRUD / 按 uid 初始化法定节假日 / 农历原值 ----------------
+
+SCHEDULE_CALENDAR_TYPES = ("solar", "lunar")
+SCHEDULE_REPEAT_TYPES = ("yearly", "monthly", "none")
+
+# 固定节假日表：契约要求 2026-2027，绝不调外部日历 API。
+# 固定日期（每年同月日）用 (key, 名称, 月, 日)；农历/节气类用查表公历日期。
+_HOLIDAY_FIXED = (
+    ("newyear", "元旦", 1, 1),
+    ("labour", "劳动节", 5, 1),
+    ("national", "国庆节", 10, 1),
+)
+_HOLIDAY_TABLED = (
+    ("spring", "春节", {2026: "2026-02-17", 2027: "2027-02-06"}),
+    ("qingming", "清明节", {2026: "2026-04-05", 2027: "2027-04-05"}),
+    ("dragonboat", "端午节", {2026: "2026-06-19", 2027: "2027-06-09"}),
+    ("midautumn", "中秋节", {2026: "2026-09-25", 2027: "2027-09-15"}),
+)
+_HOLIDAY_YEARS = (2026, 2027)
+
+
+def _iter_v024_holiday_rows():
+    """产出 (holiday_key, 标题, 公历日期)，每年 7 个节日，两年共 14 条/用户。"""
+    for year in _HOLIDAY_YEARS:
+        for key, title, month, day in _HOLIDAY_FIXED:
+            yield ("%s-%d" % (key, year), "%s %d" % (title, year),
+                   datetime.date(year, month, day).isoformat())
+        for key, title, dates in _HOLIDAY_TABLED:
+            value = dates.get(year)
+            if value:
+                yield ("%s-%d" % (key, year), "%s %d" % (title, year), value)
+
+
+def _seed_v024_holidays(conn, uid):
+    """按 uid 补默认节假日：INSERT OR IGNORE + 唯一键，重复执行零副作用。
+
+    用户手动删掉的某条默认节日不会因重启复活（holiday_key 已被删掉），
+    这比「COUNT(*)==0 才补」更尊重用户操作。
+    """
+    for key, title, day in _iter_v024_holiday_rows():
+        conn.execute(
+            "INSERT OR IGNORE INTO schedules "
+            "(user_id, title, date, calendar_type, lunar_date, time, repeat_rule, "
+            " note, holiday_key, is_holiday, created_at) "
+            "VALUES (?, ?, ?, 'solar', '', '', 'yearly', ?, ?, 1, ?)",
+            (int(uid), title, day, "法定节假日（固定表，非外部接口）", key, _feedback_now()),
+        )
+
+
+def _seed_v024_holidays_for_all_users(conn):
+    """init_db() 里给所有已存在用户补节日；新用户由 ensure_holiday_schedules 兜底。"""
+    try:
+        users = conn.execute("SELECT id FROM users").fetchall()
+    except Exception:  # noqa: BLE001 - 老库异常不能挡住建表
+        return
+    for user in users:
+        _seed_v024_holidays(conn, int(user["id"]))
+
+
+def ensure_holiday_schedules(user_id=None):
+    """登录 / 打开日程页时调用：新注册用户也能拿到自己的默认节假日。"""
+    uid = _resolve_user_id(user_id)
+    conn = get_conn()
+    try:
+        with conn:
+            _seed_v024_holidays(conn, uid)
+    finally:
+        conn.close()
+
+
+def _row_to_schedule(row):
+    if row is None:
+        return None
+    d = dict(row)
+    keys = row.keys()
+    # 库内列叫 repeat_rule（避开 MySQL 保留字），对外契约字段仍是 repeat
+    d["repeat"] = d.get("repeat_rule") or "none"
+    d.pop("repeat_rule", None)
+    # 前端提交用 lunar，库内列叫 lunar_date；两个名字都回，避免前端猜字段名
+    d["lunar"] = d.get("lunar_date") or ""
+    # C2 前端传来的农历原值整包透传：lunar_year/month/day/is_leap/text
+    raw_meta = d.get("lunar_meta") or ""
+    if raw_meta:
+        try:
+            parsed = json.loads(raw_meta)
+            if isinstance(parsed, dict):
+                for key in ("lunar_year", "lunar_month", "lunar_day",
+                            "lunar_is_leap", "lunar_text"):
+                    if key in parsed:
+                        d[key] = parsed[key]
+        except (TypeError, ValueError):
+            pass
+    d["is_holiday"] = int(d.get("is_holiday") or 0)
+    d["user_id"] = int(d.get("user_id") or 0)
+    if "holiday_key" not in keys:
+        d["holiday_key"] = None
+    return d
+
+
+def list_schedules(date=None, month=None, include_holidays=True):
+    """按 uid 列出日程；?date=YYYY-MM-DD / ?month=YYYY-MM 可选过滤。"""
+    conn = get_conn()
+    try:
+        sql = "SELECT * FROM schedules WHERE user_id = ?"
+        params = [_uid()]
+        if not include_holidays:
+            sql += " AND COALESCE(is_holiday, 0) = 0"
+        if date:
+            sql += " AND date = ?"
+            params.append(_v024_day(date))
+        if month:
+            sql += " AND substr(date, 1, 7) = ?"
+            params.append(_v024_str(month, 7)[:7])
+        sql += " ORDER BY date ASC, time ASC, id ASC"
+        return [_row_to_schedule(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def list_schedules_for_day(day=None):
+    """登录提醒 / 首页日历当天列表：只返回当前 uid 当天的日程。"""
+    target = _v024_day(day) or datetime.date.today().isoformat()
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM schedules WHERE user_id = ? AND date = ? "
+            "ORDER BY is_holiday DESC, time ASC, id ASC",
+            (_uid(), target),
+        ).fetchall()
+        return [_row_to_schedule(r) for r in rows]
+    finally:
+        conn.close()
+
+
+def get_schedule(schedule_id):
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT * FROM schedules WHERE id = ? AND user_id = ?",
+            (int(schedule_id), _uid()),
+        ).fetchone()
+        return _row_to_schedule(row)
+    finally:
+        conn.close()
+
+
+def _v024_lunar_meta(data, old_meta=""):
+    """把 C2 的农历原值收进一个 JSON 列；没传新值时沿用它。"""
+    keys = ("lunar_year", "lunar_month", "lunar_day", "lunar_is_leap", "lunar_text")
+    if not any(key in data for key in keys):
+        return old_meta or ""
+    payload = {}
+    if old_meta:
+        try:
+            old = json.loads(old_meta)
+            if isinstance(old, dict):
+                payload.update(old)
+        except (TypeError, ValueError):
+            pass
+    for key in keys:
+        if key in data:
+            payload[key] = data.get(key)
+    try:
+        return json.dumps(payload, ensure_ascii=False)[:500]
+    except (TypeError, ValueError):
+        return ""
+
+
+def create_schedule(data):
+    uid = _uid()
+    calendar_type = _v024_str(data.get("calendar_type"), 16)
+    if calendar_type not in SCHEDULE_CALENDAR_TYPES:
+        calendar_type = "solar"
+    repeat_type = _v024_str(data.get("repeat"), 16)
+    if repeat_type not in SCHEDULE_REPEAT_TYPES:
+        repeat_type = "none"
+    conn = get_conn()
+    try:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO schedules "
+                "(user_id, title, date, calendar_type, lunar_date, lunar_meta, time, repeat_rule, "
+                " note, holiday_key, is_holiday, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?)",
+                (
+                    uid,
+                    _v024_str(data.get("title"), 255),
+                    _v024_day(data.get("date")),
+                    calendar_type,
+                    _v024_str(data.get("lunar"), 64)
+                    or _v024_str(data.get("lunarDate"), 64)
+                    or _v024_str(data.get("lunar_text"), 64),
+                    _v024_lunar_meta(data),
+                    _v024_str(data.get("time"), 16),
+                    repeat_type,
+                    _v024_str(data.get("note"), 255),
+                    _feedback_now(),
+                ),
+            )
+            sid = int(cur.lastrowid)
+        return get_schedule(sid)
+    finally:
+        conn.close()
+
+
+def update_schedule(schedule_id, data):
+    uid = _uid()
+    sid = int(schedule_id)
+    conn = get_conn()
+    try:
+        old = conn.execute(
+            "SELECT * FROM schedules WHERE id = ? AND user_id = ?", (sid, uid)
+        ).fetchone()
+        if old is None:
+            return None
+        calendar_type = (
+            _v024_str(data.get("calendar_type"), 16)
+            if "calendar_type" in data else _v024_str(old["calendar_type"], 16)
+        )
+        if calendar_type not in SCHEDULE_CALENDAR_TYPES:
+            calendar_type = "solar"
+        repeat_type = (
+            _v024_str(data.get("repeat"), 16) if "repeat" in data
+            else _v024_str(old["repeat_rule"], 16)
+        )
+        if repeat_type not in SCHEDULE_REPEAT_TYPES:
+            repeat_type = "none"
+        lunar_value = (
+            _v024_str(data.get("lunar"), 64) or _v024_str(data.get("lunarDate"), 64)
+            if ("lunar" in data or "lunarDate" in data)
+            else _v024_str(old["lunar_date"], 64)
+        )
+        with conn:
+            conn.execute(
+                "UPDATE schedules SET title = ?, date = ?, calendar_type = ?, "
+                "lunar_date = ?, lunar_meta = ?, time = ?, repeat_rule = ?, note = ? "
+                "WHERE id = ? AND user_id = ?",
+                (
+                    _v024_str(data.get("title"), 255) if "title" in data
+                    else _v024_str(old["title"], 255),
+                    _v024_day(data.get("date")) if "date" in data else _v024_day(old["date"]),
+                    calendar_type,
+                    lunar_value,
+                    _v024_lunar_meta(data, _v024_str(old["lunar_meta"], 500)),
+                    _v024_str(data.get("time"), 16) if "time" in data
+                    else _v024_str(old["time"], 16),
+                    repeat_type,
+                    _v024_str(data.get("note"), 255) if "note" in data
+                    else _v024_str(old["note"], 255),
+                    sid, uid,
+                ),
+            )
+        return get_schedule(sid)
+    finally:
+        conn.close()
+
+
+def delete_schedule(schedule_id):
+    uid = _uid()
+    conn = get_conn()
+    try:
+        with conn:
+            cursor = conn.execute(
+                "DELETE FROM schedules WHERE id = ? AND user_id = ?",
+                (int(schedule_id), uid),
+            )
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+def get_net_worth():
+    """账户维度净资产（供验收与前端可选对拍；借入借出仍由前端原有口径叠加）。
+
+    * 亲情账户（account_type='family'）**整体排除**：钱是赠卡方出的。
+    * 信贷账户 balance 已是负数欠款，自然计入 totalLiabilities。
+    """
+    accounts = list_accounts()  # 内部已做跨月额度重置
+    total_assets = 0.0
+    total_liabilities = 0.0
+    excluded_family = []
+    for acc in accounts:
+        if acc.get("account_kind") == "family":
+            excluded_family.append(acc.get("name"))
+            continue
+        value = float(acc.get("balance") or 0) + float(acc.get("market_value") or 0)
+        if value >= 0:
+            total_assets += value
+        else:
+            total_liabilities += -value
+    return {
+        "scope": "accounts_only",
+        "totalAssets": round(total_assets, 2),
+        "totalLiabilities": round(total_liabilities, 2),
+        "netWorth": round(total_assets - total_liabilities, 2),
+        "excludedFamilyAccounts": excluded_family,
+        "accountCount": len(accounts),
+    }

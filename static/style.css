@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.22") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.23") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.22") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.23") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.22") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.23") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */

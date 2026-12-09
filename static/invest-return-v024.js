@@ -1,0 +1,856 @@
+/* 智汇账 · v0.16.24（I1）投资收益模块前端
+ * ------------------------------------------------------------------
+ * 用户原话：「在我的界面加一个投资卡片，显示投资账户这段时间以来的收益情况，收益率什么的」
+ *
+ * 边界（团队契约）：
+ *   - 本文件独占，只动态注入「我的」页入口卡 + 投资收益小窗口；
+ *   - 不改 templates/index.html 任何卡片 DOM（模板只加两行 <link>/<script>）；
+ *   - 不碰 script.js / style.css / 其它 v024 模块文件。
+ *
+ * 数据来源（全部为现有真实接口，无任何硬编假数据）：
+ *   GET /api/invest/overview
+ *     -> {total_market_value, total_cost, total_pl, day_pl, market_available,
+ *         accounts:[{name,market_value,cost,pl,pl_percent,holdings_count}],
+ *         holdings:[{account,platform,platform_id,id,name,ticker,asset_type,
+ *                    shares,cost_price,current_price,market_value,pl,pl_percent,price_source}]}
+ *   服务端口径见 database._row_to_holding：
+ *     price = current_price > 0 ? current_price : cost_price
+ *     market_value = round(shares*price, 2)
+ *     cost_total   = round(存量 cost_total, 2)   （= market_value - pl，可无损还原）
+ *     pl           = market_value - cost_total
+ *   前端**不重算**总市值 / 总成本 / 总收益，只用服务端值做展示与聚合；
+ *   唯一由前端算的是「收益率 = 收益 / 成本」与「按平台汇总」，公式与后端一致。
+ *
+ * 历史区间（近7天 / 近30天 / 今年以来）：
+ *   后端没有价格快照表，按团队契约用 localStorage 按日累积当日快照（key 含 uid），
+ *   界面明确标注「历史区间为本机按日记录」。区间收益用「累计收益之差」计算：
+ *     区间收益 = 今日累计收益 - 区间起点累计收益
+ *   加仓会让成本与市值同步增加、累计收益不变，因此该口径天然剔除资金进出，
+ *   不会把「新投的钱」算成「赚的钱」。
+ */
+(function () {
+  "use strict";
+
+  var CARD_ID = "invest-return-card";
+  var MODAL_ID = "invest-return-v024-modal";
+
+  var SNAP_KEY_BASE = "zhz_inv_snap_v024";     // 按日快照，key 含 uid
+  var PERIOD_KEY_BASE = "zhz_inv_period_v024"; // 上次选中的周期，按 uid 记忆
+  var SNAP_KEEP_DAYS = 400;
+  var TODAY_REFRESH_MS = 60000;
+
+  var PERIODS = [
+    { key: "7", label: "近7天", days: 7 },
+    { key: "30", label: "近30天", days: 30 },
+    { key: "ytd", label: "今年以来", days: 0 }
+  ];
+
+  var model = null;          // 最近一次成功加载的数据
+  var period = "30";         // 当前周期，默认近30天
+  var loadState = "idle";    // idle | loading | ok | empty | error
+  var lastFocus = null;
+  var loadingToken = 0;
+
+  /* ================= 基础工具 ================= */
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function isNum(v) { return typeof v === "number" && isFinite(v); }
+  function num(v, d) { var n = Number(v); return isFinite(n) ? n : (d || 0); }
+  function round2(v) { return Math.round((num(v) + Number.EPSILON) * 100) / 100; }
+  function round4(v) { return Math.round((num(v) + Number.EPSILON) * 10000) / 10000; }
+
+  /** 金额：¥1,234.56 / -¥1,234.56 */
+  function fmtMoney(v) {
+    if (!isNum(v)) { return "—"; }
+    var neg = v < 0;
+    var parts = Math.abs(v).toFixed(2).split(".");
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return (neg ? "-¥" : "¥") + parts[0] + "." + parts[1];
+  }
+  /** 收益：带正负号 +¥1,234.56 / -¥1,234.56 / ¥0.00 */
+  function fmtSigned(v) {
+    if (!isNum(v)) { return "—"; }
+    if (v > 0) { return "+" + fmtMoney(v); }
+    if (v < 0) { return fmtMoney(v); }
+    return fmtMoney(0);
+  }
+  /** 百分比：+2.35% / -1.20% / 0.00% */
+  function fmtPct(v) {
+    if (!isNum(v)) { return "—"; }
+    var sign = v > 0 ? "+" : "";
+    return sign + v.toFixed(2) + "%";
+  }
+  function dirOf(v) { return v > 0 ? "up" : (v < 0 ? "down" : "flat"); }
+  function dirClass(v) { return "is-" + dirOf(v); }
+
+  function todayISO() {
+    var d = new Date();
+    return isoOf(d);
+  }
+  function isoOf(d) {
+    var m = d.getMonth() + 1, day = d.getDate();
+    return d.getFullYear() + "-" + (m < 10 ? "0" : "") + m + "-" + (day < 10 ? "0" : "") + day;
+  }
+  function shiftDaysISO(iso, delta) {
+    var p = String(iso).split("-");
+    var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+    d.setDate(d.getDate() + delta);
+    return isoOf(d);
+  }
+  function mdText(iso) {
+    if (!iso) { return "—"; }
+    var s = String(iso);
+    // 跨年区间（如「今年以来」的年初基点）必须带年份，否则 12/31 会被误读成今年
+    if (s.slice(0, 4) !== String(new Date().getFullYear())) { return s.replace(/-/g, "/"); }
+    return s.slice(5).replace("-", "/");
+  }
+
+  /** 取 uid：与 script.js 的 currentUserId() 同源（ai_accounting_user），取不到落 guest */
+  function uid() {
+    try {
+      var raw = window.localStorage.getItem("ai_accounting_user");
+      var user = raw ? JSON.parse(raw) : null;
+      var id = user && (user.id || user.user_id);
+      return id ? String(id) : "guest";
+    } catch (e) { return "guest"; }
+  }
+  function lsGet(key) {
+    try {
+      var raw = window.localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
+  function lsSet(key, val) {
+    try { window.localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) { return false; }
+  }
+
+  function fetchJSON(path, timeoutMs) {
+    var wait = Number(timeoutMs) || 12000;
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = window.setTimeout(function () { if (ctrl) { ctrl.abort(); } }, wait);
+    var opts = ctrl ? { signal: ctrl.signal, credentials: "same-origin" } : { credentials: "same-origin" };
+    return window.fetch(path, opts).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (data) {
+        if (!res.ok) {
+          var err = new Error("HTTP " + res.status);
+          err.status = res.status;
+          err.payload = data;
+          throw err;
+        }
+        return data;
+      });
+    }).then(function (data) {
+      window.clearTimeout(timer);
+      return data;
+    }, function (err) {
+      window.clearTimeout(timer);
+      throw err;
+    });
+  }
+
+  /* ================= 数据适配 ================= */
+  /**
+   * 把 /api/invest/overview 规整成模块内部结构。
+   * 服务端字段缺失时才用持仓兜底（兜底公式与后端一致），绝不凭空造数。
+   */
+  function normalize(raw) {
+    var o = raw && typeof raw === "object" ? raw : {};
+    var list = Array.isArray(o.holdings) ? o.holdings : [];
+    var holdings = [];
+    for (var i = 0; i < list.length; i += 1) {
+      var h = list[i];
+      if (!h || typeof h !== "object") { continue; }
+      var mv = round2(num(h.market_value, 0));
+      var pl = round2(num(h.pl, 0));
+      holdings.push({
+        id: h.id != null ? h.id : null,
+        account: String(h.account || ""),
+        platform: String(h.platform || "") || "未命名平台",
+        platformId: h.platform_id != null ? h.platform_id : null,
+        name: String(h.name || "未命名标的"),
+        ticker: String(h.ticker || ""),
+        assetType: String(h.asset_type || ""),
+        shares: round4(num(h.shares, 0)),
+        costPrice: round4(num(h.cost_price, 0)),
+        currentPrice: round4(num(h.current_price, 0)),
+        marketValue: mv,
+        pl: pl,
+        // cost_total 后端未下发，但 pl = market_value - cost_total 是恒等式，可无损还原
+        cost: round2(mv - pl),
+        plPercent: round2(num(h.pl_percent, 0)),
+        priceSource: String(h.price_source || "cost")
+      });
+    }
+
+    var sumMv = 0, sumCost = 0;
+    holdings.forEach(function (h) { sumMv += h.marketValue; sumCost += h.cost; });
+
+    var totalMv = isNum(Number(o.total_market_value)) && o.total_market_value !== null && o.total_market_value !== undefined
+      ? round2(num(o.total_market_value, 0)) : round2(sumMv);
+    var totalCost = o.total_cost !== undefined && o.total_cost !== null
+      ? round2(num(o.total_cost, 0)) : round2(sumCost);
+    var totalPl = o.total_pl !== undefined && o.total_pl !== null
+      ? round2(num(o.total_pl, 0)) : round2(totalMv - totalCost);
+
+    var accounts = (Array.isArray(o.accounts) ? o.accounts : []).map(function (a) {
+      return {
+        name: String((a && a.name) || ""),
+        marketValue: round2(num(a && a.market_value, 0)),
+        cost: round2(num(a && a.cost, 0)),
+        pl: round2(num(a && a.pl, 0)),
+        plPercent: round2(num(a && a.pl_percent, 0)),
+        holdingsCount: num(a && a.holdings_count, 0)
+      };
+    });
+
+    return {
+      totalMarketValue: totalMv,
+      totalCost: totalCost,
+      totalPl: totalPl,
+      totalPlPercent: totalCost > 0 ? round2(totalPl / totalCost * 100) : 0,
+      marketAvailable: o.market_available === true,
+      accounts: accounts,
+      holdings: holdings,
+      hasHoldings: holdings.length > 0,
+      skipped: Array.isArray(o.skipped_accounts) ? o.skipped_accounts : []
+    };
+  }
+
+  /**
+   * 按平台聚合（平台名来自 invest_platforms，随持仓下发）。
+   * 注意：invest_platforms 的平台名只在**某个投资账户内**唯一（同一账户下可有两个「默认」），
+   * 所以分组键必须是「账户 + 平台」，否则两个账户的默认平台会被错误合并成一行。
+   */
+  function groupByPlatform(holdings) {
+    var map = {}, order = [];
+    holdings.forEach(function (h) {
+      var key = (h.account || "") + "\u0000" + (h.platform || "未命名平台");
+      if (!map[key]) {
+        map[key] = { name: h.platform || "未命名平台", account: h.account || "", marketValue: 0, cost: 0, pl: 0, count: 0 };
+        order.push(key);
+      }
+      map[key].marketValue = round2(map[key].marketValue + h.marketValue);
+      map[key].cost = round2(map[key].cost + h.cost);
+      map[key].pl = round2(map[key].pl + h.pl);
+      map[key].count += 1;
+    });
+    return order.map(function (k) {
+      var p = map[k];
+      p.plPercent = p.cost > 0 ? round2(p.pl / p.cost * 100) : 0;
+      return p;
+    }).sort(function (a, b) { return b.marketValue - a.marketValue; });
+  }
+
+  /* ================= 历史快照（本机按日累积） ================= */
+  function snapKey() { return SNAP_KEY_BASE + "::u" + uid(); }
+  function periodKey() { return PERIOD_KEY_BASE + "::u" + uid(); }
+
+  function readSnaps() {
+    var raw = lsGet(snapKey());
+    var points = raw && Array.isArray(raw.points) ? raw.points : [];
+    points = points.filter(function (p) {
+      return p && typeof p.d === "string" && isNum(Number(p.mv)) && isNum(Number(p.cost));
+    }).map(function (p) {
+      return { d: p.d, mv: round2(num(p.mv, 0)), cost: round2(num(p.cost, 0)) };
+    });
+    points.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    return points;
+  }
+
+  /** 记录当日快照（同一天只保留一条，多次打开以最后一次为准） */
+  function recordSnapshot(m) {
+    if (!m || !m.hasHoldings) { return readSnaps(); }
+    var points = readSnaps();
+    var today = todayISO();
+    var hit = null;
+    for (var i = 0; i < points.length; i += 1) {
+      if (points[i].d === today) { hit = points[i]; break; }
+    }
+    if (hit) {
+      hit.mv = m.totalMarketValue;
+      hit.cost = m.totalCost;
+    } else {
+      points.push({ d: today, mv: m.totalMarketValue, cost: m.totalCost });
+    }
+    var floorISO = shiftDaysISO(today, -SNAP_KEEP_DAYS);
+    points = points.filter(function (p) { return p.d >= floorISO; });
+    points.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    lsSet(snapKey(), { points: points, updatedAt: new Date().toISOString() });
+    return points;
+  }
+
+  function periodWindow(key) {
+    var today = todayISO();
+    var def = PERIODS[0];
+    for (var i = 0; i < PERIODS.length; i += 1) {
+      if (PERIODS[i].key === key) { def = PERIODS[i]; break; }
+    }
+    if (def.key === "ytd") {
+      return { key: def.key, label: def.label, start: today.slice(0, 4) + "-01-01", end: today };
+    }
+    return { key: def.key, label: def.label, start: shiftDaysISO(today, -(def.days - 1)), end: today };
+  }
+
+  /**
+   * 取区间起点快照：优先取「不晚于区间起点」的最近一条，
+   * 没有就退到区间内最早一条（并在界面标注实际起点），
+   * 两条都没有 → 说明历史还没攒够，返回 unavailable。
+   */
+  function resolveBaseline(points, windowStart) {
+    var best = null, i;
+    for (i = 0; i < points.length; i += 1) {
+      var p = points[i];
+      if (p.d <= windowStart && (!best || p.d > best.d)) { best = p; }
+    }
+    if (best) { return { point: best, exact: best.d === windowStart }; }
+    var earliest = null;
+    for (i = 0; i < points.length; i += 1) {
+      var q = points[i];
+      if (q.d > windowStart && q.d < todayISO() && (!earliest || q.d < earliest.d)) { earliest = q; }
+    }
+    if (earliest) { return { point: earliest, exact: false }; }
+    return null;
+  }
+
+  /** 计算某周期的区间收益；数据不足时 available=false，界面如实说明而不是显示 0 */
+  function computePeriod(m, key, points) {
+    var win = periodWindow(key);
+    var out = {
+      key: win.key, label: win.label, start: win.start, end: win.end,
+      available: false, pl: null, pct: null, baselineDate: "", exact: false,
+      reason: ""
+    };
+    if (!m || !m.hasHoldings) { out.reason = "empty"; return out; }
+    var all = Array.isArray(points) ? points : readSnaps();
+    var base = resolveBaseline(all, win.start);
+    if (!base) {
+      out.reason = all.length ? "too-short" : "no-history";
+      out.earliest = all.length ? all[0].d : "";
+      out.needDays = win.key === "ytd" ? 0 : Number(win.key);
+      return out;
+    }
+    var basePl = round2(base.point.mv - base.point.cost);
+    out.available = true;
+    out.baselineDate = base.point.d;
+    out.exact = base.exact;
+    out.pl = round2(m.totalPl - basePl);
+    // 区间收益率 = 区间收益 / 区间起点市值（起点市值是那段行情的本金）
+    out.pct = base.point.mv > 0 ? round2(out.pl / base.point.mv * 100) : 0;
+    return out;
+  }
+
+  /* ================= 入口卡 ================= */
+  function injectEntryCard() {
+    var grid = document.querySelector("#page-profile .profile-grid");
+    if (!grid || $(CARD_ID)) { return; }
+
+    var card = document.createElement("div");
+    card.className = "panel invest-return-card";
+    card.id = CARD_ID;
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-haspopup", "dialog");
+    card.setAttribute("aria-label", "查看投资收益详情");
+    card.innerHTML =
+      '<div class="export-head irr-head">' +
+        '<h3>投资收益</h3>' +
+        '<span class="export-badge irr-chip" id="irr-chip">近30天</span>' +
+      '</div>' +
+      '<div class="irr-main">' +
+        '<strong class="irr-amount" id="irr-amount">—</strong>' +
+        '<span class="irr-pct" id="irr-pct" hidden></span>' +
+      '</div>' +
+      '<p class="irr-sub" id="irr-sub">正在读取持仓…</p>';
+
+    // 入口卡放在「投资总览」后面，投资相关信息聚在一起；没有就追加到末尾
+    var anchor = $("invest-overview-card");
+    if (anchor && anchor.parentNode === grid) {
+      grid.insertBefore(card, anchor.nextSibling);
+    } else {
+      grid.appendChild(card);
+    }
+
+    card.addEventListener("click", function () { openModal(); });
+    card.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " " || e.key === "Spacebar") {
+        e.preventDefault();
+        openModal();
+      }
+    });
+    applyCover(card);
+  }
+
+  function applyCover(card) {
+    // 复用 C1 封面体系（只读，不写）——封面没注册到 C1 卡片清单时静默跳过
+    var store = window.ZhzCoverStore;
+    if (!store || typeof store.applyCard !== "function") { return; }
+    try { store.applyCard(CARD_ID); } catch (e) { /* 封面失败不影响入口 */ }
+  }
+
+  function renderCard() {
+    var amountEl = $("irr-amount");
+    var pctEl = $("irr-pct");
+    var subEl = $("irr-sub");
+    var chipEl = $("irr-chip");
+    if (!amountEl || !pctEl || !subEl || !chipEl) { return; }
+
+    var win = periodWindow(period);
+    chipEl.textContent = win.label;
+
+    if (loadState === "loading" || loadState === "idle") {
+      amountEl.textContent = "—";
+      amountEl.className = "irr-amount";
+      pctEl.hidden = true;
+      subEl.textContent = "正在读取持仓…";
+      return;
+    }
+    if (loadState === "error") {
+      amountEl.textContent = "—";
+      amountEl.className = "irr-amount";
+      pctEl.hidden = true;
+      subEl.textContent = "收益数据读取失败，点击重试";
+      return;
+    }
+    if (loadState === "empty" || !model || !model.hasHoldings) {
+      amountEl.textContent = "暂无投资记录";
+      amountEl.className = "irr-amount is-empty";
+      pctEl.hidden = true;
+      subEl.textContent = "在资产页添加投资账户后，这里显示收益与收益率";
+      return;
+    }
+
+    var points = readSnaps();
+    var p = computePeriod(model, period, points);
+
+    if (p.available) {
+      amountEl.textContent = fmtSigned(p.pl);
+      amountEl.className = "irr-amount " + dirClass(p.pl);
+      pctEl.hidden = false;
+      pctEl.textContent = fmtPct(p.pct);
+      pctEl.className = "irr-pct " + dirClass(p.pct);
+      subEl.textContent = !model.marketAvailable
+        ? "持仓未同步行情价，收益暂按成本价计"
+        : ("累计收益 " + fmtSigned(model.totalPl) + " · " + model.holdings.length + " 个持仓" +
+           (p.exact ? "" : " · 起点 " + mdText(p.baselineDate)));
+    } else {
+      // 历史还没攒够：主数字回落「累计收益」（真实服务端值），不做 0 假装
+      amountEl.textContent = fmtSigned(model.totalPl);
+      amountEl.className = "irr-amount " + dirClass(model.totalPl);
+      pctEl.hidden = false;
+      pctEl.textContent = fmtPct(model.totalPlPercent);
+      pctEl.className = "irr-pct " + dirClass(model.totalPlPercent);
+      chipEl.textContent = "累计";
+      subEl.textContent = model.marketAvailable
+        ? cardShortText(p)
+        : "持仓未同步行情价，收益暂按成本价计";
+    }
+  }
+
+  /** 卡面一行说明：区间数据不足时说清「本机从哪天开始记」，不糊弄 */
+  function cardShortText(p) {
+    var need = p.key === "ytd" ? "跨年" : p.key + " 天";
+    if (p.reason === "no-history") {
+      return "今天开始记录，攒够 " + need + " 可看区间收益";
+    }
+    return "本机记录自 " + mdText(p.earliest) + " 起，暂不足 " + need;
+  }
+
+  /* ================= 小窗口 ================= */
+  function modalEl() { return $(MODAL_ID); }
+
+  function buildModal() {
+    var exist = modalEl();
+    if (exist) { return exist; }
+    var modal = document.createElement("div");
+    modal.className = "irr-modal";
+    modal.id = MODAL_ID;
+    modal.hidden = true;
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-labelledby", "irr-modal-title");
+    modal.innerHTML =
+      '<div class="irr-backdrop" data-irr-close></div>' +
+      '<div class="irr-dialog" role="document">' +
+        '<header class="irr-dialog-head">' +
+          '<div class="irr-dialog-title">' +
+            '<h2 id="irr-modal-title">投资收益</h2>' +
+            '<p class="irr-dialog-sub" id="irr-dialog-sub">—</p>' +
+          '</div>' +
+          '<div class="irr-dialog-actions">' +
+            '<button type="button" class="irr-refresh" id="irr-refresh">刷新</button>' +
+            '<button type="button" class="irr-close" data-irr-close aria-label="关闭投资收益窗口">×</button>' +
+          '</div>' +
+        '</header>' +
+        '<div class="irr-body" id="irr-body">' +
+          '<div class="irr-loading" role="status">' +
+            '<span class="irr-spinner" aria-hidden="true"></span>' +
+            '<span>正在读取持仓…</span>' +
+          '</div>' +
+        '</div>' +
+        '<footer class="irr-dialog-foot">' +
+          '<span class="irr-foot-note">历史区间为本机按日记录（仅当前账号可见），行情价缺失时按成本价计</span>' +
+        '</footer>' +
+      '</div>';
+    document.body.appendChild(modal);
+
+    modal.addEventListener("click", function (e) {
+      if (e.target && e.target.closest && e.target.closest("[data-irr-close]")) { closeModal(); }
+    });
+    $("irr-refresh").addEventListener("click", function () { load(true); });
+    return modal;
+  }
+
+  function openModal() {
+    var modal = buildModal();
+    lastFocus = document.activeElement;
+    modal.hidden = false;
+    modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("irr-modal-open");
+    window.setTimeout(function () {
+      var close = modal.querySelector(".irr-close");
+      if (close) { close.focus(); }
+    }, 0);
+    if (loadState === "ok" || loadState === "empty") {
+      renderModal();
+      // 打开时静默刷新一次，保证数字不是几分钟前的
+      if (!model || Date.now() - (model.at || 0) > TODAY_REFRESH_MS) { load(false); }
+    } else {
+      load(false);
+    }
+    // 每次打开都回到顶部：上次滚到持仓明细后关闭，再打开不该仍停在半截
+    window.setTimeout(function () {
+      var body = $("irr-body");
+      if (body) { body.scrollTop = 0; }
+    }, 0);
+  }
+
+  function closeModal() {
+    var modal = modalEl();
+    if (!modal || modal.hidden) { return; }
+    modal.hidden = true;
+    modal.setAttribute("aria-hidden", "true");
+    document.body.classList.remove("irr-modal-open");
+    if (lastFocus && lastFocus.focus) { lastFocus.focus(); }
+    lastFocus = null;
+  }
+
+  document.addEventListener("keydown", function (e) {
+    var modal = modalEl();
+    if (e.key === "Escape" && modal && !modal.hidden) {
+      e.preventDefault();
+      closeModal();
+    }
+  }, true);
+
+  /* --------- 渲染各区块 --------- */
+  function setBody(html) {
+    var body = $("irr-body");
+    if (body) { body.innerHTML = html; }
+  }
+
+  function overviewGridHtml(m) {
+    var cells = [
+      { label: "累计投入", value: fmtMoney(m.totalCost), cls: "" },
+      { label: "当前市值", value: fmtMoney(m.totalMarketValue), cls: "" },
+      { label: "累计收益", value: fmtSigned(m.totalPl), cls: dirClass(m.totalPl) },
+      { label: "收益率", value: fmtPct(m.totalPlPercent), cls: dirClass(m.totalPlPercent) }
+    ];
+    var html = cells.map(function (c) {
+      return '<div class="irr-cell">' +
+        '<span class="irr-cell-label">' + c.label + '</span>' +
+        '<strong class="irr-cell-value ' + c.cls + '">' + c.value + '</strong>' +
+        '</div>';
+    }).join("");
+    return '<section class="irr-section">' +
+      '<h3 class="irr-section-title">总览</h3>' +
+      '<div class="irr-grid">' + html + '</div>' +
+      (m.marketAvailable ? "" :
+        '<p class="irr-inline-note">当前持仓还没有同步过行情价，按成本价计入，所以收益为 0 属正常。</p>') +
+      '</section>';
+  }
+
+  function periodSectionHtml(m, p) {
+    var tabs = PERIODS.map(function (t) {
+      var on = t.key === period;
+      return '<button type="button" class="irr-tab' + (on ? " is-active" : "") + '"' +
+        ' role="tab" aria-selected="' + (on ? "true" : "false") + '"' +
+        ' data-period="' + t.key + '">' + t.label + '</button>';
+    }).join("");
+
+    var body;
+    if (!m.hasHoldings) {
+      body = '<p class="irr-inline-note">暂无持仓，暂不统计区间收益。</p>';
+    } else if (p.available) {
+      body =
+        '<div class="irr-period-main">' +
+          '<strong class="irr-period-value ' + dirClass(p.pl) + '">' + fmtSigned(p.pl) + '</strong>' +
+          '<span class="irr-period-pct ' + dirClass(p.pct) + '">' + fmtPct(p.pct) + '</span>' +
+        '</div>' +
+        '<div class="irr-period-meta">' +
+          '<span>区间 <b>' + mdText(p.baselineDate) + ' → ' + mdText(p.end) + '</b></span>' +
+          '<span>' + (p.exact ? '区间起点为本机当日记录' : '区间起点为本机最早记录（' + mdText(p.baselineDate) + '）') + '</span>' +
+        '</div>';
+    } else {
+      var tip;
+      if (p.reason === "no-history") {
+        tip = p.key === "ytd"
+          ? "本机今天开始记录收益，跨年后即可查看「今年以来」收益。"
+          : "本机今天开始记录收益，攒够 " + p.key + " 天后自动显示" + p.label + "收益。";
+      } else if (p.key === "ytd") {
+        tip = "本机记录自 " + mdText(p.earliest) + " 起，还没有年初的对比点，跨年后即可看完整「今年以来」。";
+      } else {
+        tip = "本机记录自 " + mdText(p.earliest) + " 起，还不足 " + p.key + " 天，攒够后自动显示" + p.label + "收益。";
+      }
+      body = '<p class="irr-inline-note">' + tip + '</p>' +
+        '<p class="irr-inline-note irr-inline-note--dim">区间收益需要跨天比对，历史由本机每日打开时自动累积，不上传、不影响其它设备。</p>';
+    }
+
+    return '<section class="irr-section">' +
+      '<div class="irr-section-head">' +
+        '<h3 class="irr-section-title">区间收益</h3>' +
+        '<div class="irr-tabs" role="tablist" aria-label="收益区间">' + tabs + '</div>' +
+      '</div>' +
+      body +
+      '</section>';
+  }
+
+  function platformSectionHtml(m) {
+    var platforms = groupByPlatform(m.holdings);
+    if (!platforms.length) {
+      return '<section class="irr-section">' +
+        '<h3 class="irr-section-title">按平台拆分</h3>' +
+        '<p class="irr-inline-note">暂无平台数据。</p>' +
+        '</section>';
+    }
+    var multiAccount = m.accounts.length > 1;
+    var rows = platforms.map(function (p) {
+      return '<li class="irr-platform">' +
+        '<div class="irr-platform-name">' +
+          '<span class="irr-platform-label">' + esc(p.name) + '</span>' +
+          (multiAccount && p.account ? '<span class="irr-platform-account">' + esc(p.account) + '</span>' : "") +
+          '<span class="irr-platform-count">' + p.count + ' 个持仓</span>' +
+        '</div>' +
+        '<div class="irr-platform-nums">' +
+          '<span class="irr-platform-pl ' + dirClass(p.pl) + '">' + fmtSigned(p.pl) + '</span>' +
+          '<span class="irr-platform-pct ' + dirClass(p.plPercent) + '">' + fmtPct(p.plPercent) + '</span>' +
+        '</div>' +
+        '</li>';
+    }).join("");
+    return '<section class="irr-section">' +
+      '<h3 class="irr-section-title">按平台拆分</h3>' +
+      '<ul class="irr-platform-list">' + rows + '</ul>' +
+      '</section>';
+  }
+
+  function holdingsSectionHtml(m) {
+    if (!m.holdings.length) {
+      return '<section class="irr-section">' +
+        '<h3 class="irr-section-title">持仓明细</h3>' +
+        '<p class="irr-inline-note">暂无持仓。</p>' +
+        '</section>';
+    }
+    var rows = m.holdings.map(function (h) {
+      var priceTip = h.priceSource === "market" ? "" : '<span class="irr-tag">成本价</span>';
+      return '<tr>' +
+        '<td data-label="标的">' +
+          '<span class="irr-holding-name">' + esc(h.name) + '</span>' +
+          (h.ticker ? '<span class="irr-holding-ticker">' + esc(h.ticker) + '</span>' : "") +
+        '</td>' +
+        '<td data-label="份额">' + esc(String(h.shares)) + '</td>' +
+        '<td data-label="成本价">' + fmtMoney(h.costPrice) + '</td>' +
+        '<td data-label="现价">' + fmtMoney(h.currentPrice > 0 ? h.currentPrice : h.costPrice) + priceTip + '</td>' +
+        '<td data-label="盈亏" class="' + dirClass(h.pl) + '">' + fmtSigned(h.pl) + '</td>' +
+        '<td data-label="收益率" class="' + dirClass(h.plPercent) + '">' + fmtPct(h.plPercent) + '</td>' +
+        '</tr>';
+    }).join("");
+
+    return '<section class="irr-section">' +
+      '<h3 class="irr-section-title">持仓明细 <span class="irr-section-tip">红涨绿跌</span></h3>' +
+      '<div class="irr-table-wrap">' +
+        '<table class="irr-table">' +
+          '<thead><tr>' +
+            '<th scope="col">标的</th><th scope="col">份额</th><th scope="col">成本价</th>' +
+            '<th scope="col">现价</th><th scope="col">盈亏</th><th scope="col">收益率</th>' +
+          '</tr></thead>' +
+          '<tbody>' + rows + '</tbody>' +
+        '</table>' +
+      '</div>' +
+      '</section>';
+  }
+
+  function emptyHtml() {
+    return '<div class="irr-state irr-state--empty">' +
+      '<div class="irr-state-ico" aria-hidden="true">＋</div>' +
+      '<p class="irr-state-title">暂无投资记录</p>' +
+      '<p class="irr-state-desc">在「资产」页添加投资账户并录入持仓后，这里会显示累计投入、市值、收益与收益率。</p>' +
+      '</div>';
+  }
+
+  function errorHtml(err) {
+    var msg = err && err.status === 401
+      ? "登录状态已失效，请重新登录后再打开。"
+      : "收益数据读取失败，可能是网络波动或服务暂时不可用。";
+    return '<div class="irr-state irr-state--error" role="alert">' +
+      '<div class="irr-state-ico" aria-hidden="true">!</div>' +
+      '<p class="irr-state-title">暂时拿不到投资数据</p>' +
+      '<p class="irr-state-desc">' + esc(msg) + '</p>' +
+      '<button type="button" class="irr-retry" id="irr-retry">重新加载</button>' +
+      '</div>';
+  }
+
+  function bindRetry() {
+    var btn = $("irr-retry");
+    if (btn) { btn.addEventListener("click", function () { load(true); }); }
+  }
+
+  function bindTabs() {
+    var body = $("irr-body");
+    if (!body || body.__irrTabsBound) { return; }
+    body.__irrTabsBound = true;
+    body.addEventListener("click", function (e) {
+      var tab = e.target && e.target.closest ? e.target.closest(".irr-tab") : null;
+      if (!tab) { return; }
+      var key = tab.getAttribute("data-period");
+      if (!key || key === period) { return; }
+      period = key;
+      lsSet(periodKey(), { period: period });
+      renderCard();
+      renderModal();
+      var again = $("irr-body") && $("irr-body").querySelector('.irr-tab[data-period="' + key + '"]');
+      if (again) { again.focus(); }
+    });
+  }
+
+  function renderModal() {
+    if (!modalEl() || modalEl().hidden) { return; }
+    bindTabs();
+    var sub = $("irr-dialog-sub");
+    if (loadState === "loading" || loadState === "idle") {
+      if (sub) { sub.textContent = "正在读取持仓…"; }
+      setBody('<div class="irr-loading" role="status">' +
+        '<span class="irr-spinner" aria-hidden="true"></span><span>正在读取持仓…</span></div>');
+      return;
+    }
+    if (loadState === "error") {
+      if (sub) { sub.textContent = "读取失败"; }
+      setBody(errorHtml(model && model.error));
+      bindRetry();
+      return;
+    }
+    var m = model;
+    if (!m || !m.hasHoldings) {
+      if (sub) { sub.textContent = "暂无持仓"; }
+      setBody(emptyHtml());
+      return;
+    }
+    if (sub) {
+      sub.textContent = m.holdings.length + " 个持仓 · " + m.accounts.length + " 个投资账户" +
+        (m.marketAvailable ? "" : " · 未同步行情价");
+    }
+    var p = computePeriod(m, period, readSnaps());
+    setBody(
+      overviewGridHtml(m) +
+      periodSectionHtml(m, p) +
+      platformSectionHtml(m) +
+      holdingsSectionHtml(m)
+    );
+  }
+
+  /* ================= 加载编排 ================= */
+  function load(force) {
+    var token = ++loadingToken;
+    loadState = "loading";
+    renderCard();
+    if (modalEl() && !modalEl().hidden) { renderModal(); }
+
+    fetchJSON("/api/invest/overview").then(function (raw) {
+      if (token !== loadingToken) { return; }
+      var m = normalize(raw);
+      m.at = Date.now();
+      model = m;
+      loadState = m.hasHoldings ? "ok" : "empty";
+      recordSnapshot(m);
+      renderCard();
+      renderModal();
+    }).catch(function (err) {
+      if (token !== loadingToken) { return; }
+      loadState = "error";
+      model = { error: { status: err && err.status } };
+      renderCard();
+      renderModal();
+    });
+  }
+
+  /* ================= 初始化 ================= */
+  function readSavedPeriod() {
+    var saved = lsGet(periodKey());
+    var v = saved && saved.period;
+    for (var i = 0; i < PERIODS.length; i += 1) {
+      if (PERIODS[i].key === v) { return v; }
+    }
+    return "30";
+  }
+
+  function init() {
+    period = readSavedPeriod();
+    injectEntryCard();
+    renderCard();
+    load(false);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once: true });
+  } else {
+    init();
+  }
+
+  // 验收 / 调试接口（只读，不参与业务）
+  window.ZhzInvestReturn = {
+    cardId: CARD_ID,
+    modalId: MODAL_ID,
+    open: openModal,
+    close: closeModal,
+    reload: function () { load(true); },
+    setPeriod: function (k) {
+      period = k;
+      lsSet(periodKey(), { period: period });
+      renderCard();
+      renderModal();
+    },
+    period: function () { return period; },
+    snapshots: function () { return readSnaps(); },
+    computePeriod: function (k) {
+      return model && model.hasHoldings ? computePeriod(model, k || period, readSnaps()) : null;
+    },
+    state: function () {
+      var modal = modalEl();
+      return {
+        loadState: loadState,
+        period: period,
+        hasModel: !!model && !!model.holdings,
+        modalOpen: !!modal && !modal.hidden,
+        snapshotCount: readSnaps().length
+      };
+    },
+    values: function () {
+      if (!model || !model.hasHoldings) { return null; }
+      var out = {
+        totalCost: model.totalCost,
+        totalMarketValue: model.totalMarketValue,
+        totalPl: model.totalPl,
+        totalPlPercent: model.totalPlPercent,
+        holdings: model.holdings.length,
+        platforms: groupByPlatform(model.holdings).map(function (p) {
+          return { name: p.name, pl: p.pl, plPercent: p.plPercent, cost: p.cost, marketValue: p.marketValue };
+        })
+      };
+      return out;
+    },
+    version: "0.16.24"
+  };
+})();

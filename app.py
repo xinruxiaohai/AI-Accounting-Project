@@ -4384,7 +4384,24 @@ def create_account():
     if not isinstance(account_type, str) or account_type not in database.ACCOUNT_TYPES:
         return jsonify(error="type 只能是 normal / investment"), 400
 
-    account, error = database.create_account(name.strip(), group_name, balance, account_type)
+    # v0.16.24 账户三类型：account_kind 优先，account_type 兼容；老 type 语义不变
+    kind = _v024_account_kind(data, database.DEFAULT_ACCOUNT_KIND)
+    if kind == "__invalid__":
+        return jsonify(error="account_kind 只能是 " + " / ".join(database.ACCOUNT_KINDS)), 400
+    try:
+        extras, extra_error = _v024_account_extras(data, creating=True)
+    except Exception as exc:  # noqa: BLE001
+        return jsonify(error=str(exc)), 400
+    if extra_error:
+        return jsonify(error=extra_error), 400
+    if kind == "credit" and extras.get("credit_limit", 0) <= 0:
+        return jsonify(error="信贷账户必须填写大于 0 的信用额度"), 400
+    if kind == "family" and extras.get("monthly_limit", 0) <= 0:
+        extras["monthly_limit"] = database.FAMILY_DEFAULT_MONTHLY_LIMIT  # 默认 3000
+
+    account, error = database.create_account(
+        name.strip(), group_name, balance, account_type, kind=kind, **extras
+    )
     if error is not None:
         status = 409 if "已存在" in error else 400
         return jsonify(error=error), status
@@ -4402,13 +4419,16 @@ def update_account(name):
     if not isinstance(data, dict):
         return jsonify(error="请求体必须是 JSON 对象"), 400
 
+    kind_fields = ("account_kind", "account_type", "credit_limit", "monthly_limit",
+                   "used_this_month", "bill_day", "repay_day", "giver")
     if (
         "balance" not in data
         and "group_name" not in data
         and "new_name" not in data
         and "type" not in data
+        and not any(key in data for key in kind_fields)
     ):
-        return jsonify(error="至少要传 new_name / balance / group_name / type 之一"), 400
+        return jsonify(error="至少要传 new_name / balance / group_name / type / account_kind 之一"), 400
 
     # v0.11.6：账户改名（改名后后续余额/大类修改都作用在新名字上）
     final_name = name
@@ -4445,7 +4465,15 @@ def update_account(name):
             return jsonify(error="type 只能是 normal / investment"), 400
         # 切到 investment 时数据库层会幂等补「默认」子平台；切回 normal 不删任何数据
 
-    account, error = database.update_account(final_name, balance, group_name, account_type)
+    kind = _v024_account_kind(data, None)
+    if kind == "__invalid__":
+        return jsonify(error="account_kind 只能是 " + " / ".join(database.ACCOUNT_KINDS)), 400
+    extras, extra_error = _v024_account_extras(data, creating=False)
+    if extra_error:
+        return jsonify(error=extra_error), 400
+    account, error = database.update_account(
+        final_name, balance, group_name, account_type, kind=kind, **extras
+    )
     if error is not None:
         return jsonify(error=error), 404 if "不存在" in error else 400
     return jsonify(account)
@@ -6767,7 +6795,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.22"
+APP_VERSION_FALLBACK = "v0.16.23"
 
 
 def detect_version():
@@ -8295,6 +8323,373 @@ def user_delete_goal():
     removed = database.delete_user_goal(g.current_user["id"])
     _p2_touch_records()
     return jsonify(ok=True, deleted=bool(removed))
+
+
+# ============================================================================
+# v0.16.24 账户类型（普通 / 信贷 / 亲情）
+# 新字段用 account_kind（也兼容 account_type）落到 accounts.account_type 列；
+# 老字段 type（normal / investment）语义不变，两者正交。
+# ============================================================================
+
+
+def _v024_account_kind(data, default=None):
+    """读新三类型；account_kind 优先，account_type 兼容，两者都没给返回 default。"""
+    value = None
+    for key in ("account_kind", "account_type"):
+        if key in data and data.get(key) not in (None, ""):
+            value = data.get(key)
+            break
+    if value is None:
+        return default
+    text = str(value).strip().lower()
+    if text not in database.ACCOUNT_KINDS:
+        return "__invalid__"
+    return text
+
+
+def _v024_account_extras(data, creating=False):
+    """校验并归一账户类型专属字段，返回 (extras, error)。"""
+    extras = {}
+    for key, label in (("credit_limit", "信用额度"), ("monthly_limit", "每月额度"),
+                       ("used_this_month", "本月已用")):
+        if key not in data or data.get(key) is None:
+            continue
+        try:
+            value = float(data.get(key))
+        except (TypeError, ValueError):
+            return None, "%s必须是数字" % label
+        if not math.isfinite(value) or value < 0:
+            return None, "%s必须是不小于 0 的有限数值" % label
+        extras[key] = round(value, 2)
+    for key, label in (("bill_day", "账单日"), ("repay_day", "还款日")):
+        if key not in data or data.get(key) is None or str(data.get(key)).strip() == "":
+            continue
+        try:
+            value = int(data.get(key))
+        except (TypeError, ValueError):
+            return None, "%s必须是 1 ~ 28 的整数" % label
+        if value < 1 or value > 28:
+            return None, "%s必须是 1 ~ 28 的整数" % label
+        extras[key] = value
+    if "giver" in data and data.get("giver") is not None:
+        text = str(data.get("giver")).strip()
+        if len(text) > 100:
+            return None, "赠卡人不能超过 100 个字符"
+        extras["giver"] = text
+    return extras, None
+
+
+@app.route("/api/accounts/net-worth", methods=["GET"])
+@login_required
+def account_net_worth_api():
+    """账户维度净资产：亲情账户排除、信贷负余额计负债。"""
+    return jsonify(ok=True, **database.get_net_worth())
+
+
+# ============================================================================
+# v0.16.24 黄金 / 订阅 / 日程 API（Z1）
+# 全部走全局 JWT before_request + @login_required；database 层按 contextvar uid 隔离。
+# ============================================================================
+
+
+def _v024_body():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return None, (jsonify(ok=False, error="请求体必须是 JSON 对象", code="bad_request"), 400)
+    return data, None
+
+
+def _v024_text(data, key, label, max_len=200, required=False, default=""):
+    if key not in data or data.get(key) is None:
+        if required:
+            return None, "请填写%s" % label
+        return default, None
+    value = str(data.get(key)).strip()
+    if not value:
+        if required:
+            return None, "请填写%s" % label
+        return default, None
+    if len(value) > max_len:
+        return None, "%s不能超过 %d 个字符" % (label, max_len)
+    return value, None
+
+
+def _v024_amount(data, key, label, required=False):
+    if key not in data or data.get(key) is None or str(data.get(key)).strip() == "":
+        if required:
+            return None, "请填写%s" % label
+        return None, None
+    try:
+        value = float(data.get(key))
+    except (TypeError, ValueError):
+        return None, "%s格式不正确" % label
+    if not math.isfinite(value):
+        return None, "%s必须为有限数值" % label
+    if value <= 0:
+        return None, "%s必须大于 0" % label
+    if value > 1000000000:
+        return None, "%s超出上限" % label
+    return round(value, 2), None
+
+
+def _v024_date(data, key, label, required=False):
+    if key not in data or data.get(key) is None or str(data.get(key)).strip() == "":
+        if required:
+            return None, "请填写%s" % label
+        return None, None
+    value = str(data.get(key)).strip()[:10]
+    try:
+        datetime.date.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None, "%s必须是 YYYY-MM-DD 格式" % label
+    return value, None
+
+
+def _validate_subscription_payload(data, creating):
+    name, err = _v024_text(data, "name", "订阅名称", 100, creating)
+    if err:
+        return err
+    amount, err = _v024_amount(data, "amount", "订阅金额", creating)
+    if err:
+        return err
+    due, err = _v024_date(data, "next_charge_date", "下次扣款日期", creating)
+    if err:
+        return err
+    if "billing_cycle" in data and str(data.get("billing_cycle") or "") not in database.SUBSCRIPTION_BILLING_CYCLES:
+        return "billing_cycle 只能是 " + " / ".join(database.SUBSCRIPTION_BILLING_CYCLES)
+    if "status" in data and str(data.get("status") or "") not in database.SUBSCRIPTION_STATUSES:
+        return "status 只能是 " + " / ".join(database.SUBSCRIPTION_STATUSES)
+    if "reminder_state" in data and str(data.get("reminder_state") or "") not in database.SUBSCRIPTION_REMINDER_STATES:
+        return "reminder_state 只能是 " + " / ".join(database.SUBSCRIPTION_REMINDER_STATES)
+    if "cycle_days" in data and data.get("cycle_days") is not None:
+        try:
+            days = int(data.get("cycle_days"))
+        except (TypeError, ValueError):
+            return "cycle_days 必须是整数"
+        if days < 0 or days > 3650:
+            return "cycle_days 必须在 0 ~ 3650 之间"
+    if "note" in data and data.get("note") is not None and len(str(data.get("note"))) > 255:
+        return "note 不能超过 255 个字符"
+    if "account" in data and data.get("account") is not None and not str(data.get("account")).strip():
+        return "account 不能为空"
+    return None
+
+
+def _validate_schedule_payload(data, creating):
+    title, err = _v024_text(data, "title", "日程标题", 200, creating)
+    if err:
+        return err
+    day, err = _v024_date(data, "date", "日程日期", creating)
+    if err:
+        return err
+    if "calendar_type" in data and str(data.get("calendar_type") or "") not in database.SCHEDULE_CALENDAR_TYPES:
+        return "calendar_type 只能是 " + " / ".join(database.SCHEDULE_CALENDAR_TYPES)
+    if "repeat" in data and str(data.get("repeat") or "") not in database.SCHEDULE_REPEAT_TYPES:
+        return "repeat 只能是 " + " / ".join(database.SCHEDULE_REPEAT_TYPES)
+    if "time" in data and data.get("time") not in (None, ""):
+        value = str(data.get("time")).strip()
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", value):
+            return "time 必须是 HH:MM 格式"
+    for key in ("lunar", "lunarDate"):
+        if key in data and data.get(key) is not None and len(str(data.get(key))) > 64:
+            return "%s 不能超过 64 个字符" % key
+    if "note" in data and data.get("note") is not None and len(str(data.get("note"))) > 500:
+        return "note 不能超过 500 个字符"
+    return None
+
+
+# ---------------- 模块 A：黄金 ----------------
+
+
+@app.route("/api/gold/price", methods=["GET"])
+@login_required
+def gold_price_api():
+    """今日金价（¥/克）。24h 内命中 gold_prices 表缓存；抓取失败返回上次价 + stale:true。
+
+    ?force=1 仅供排障强制刷新（仍受上游超时约束），前端日常不要传。
+    """
+    force = request.args.get("force") in ("1", "true", "yes")
+    payload, error = database.get_gold_price(force_refresh=force)
+    if error:
+        return jsonify(ok=False, code="gold_unavailable", error=error), 503
+    return jsonify(ok=True, **payload)
+
+
+@app.route("/api/gold/history", methods=["GET"])
+@login_required
+def gold_history_api():
+    """近 N 日金价走势（1~31，默认 7）。只读 gold_prices，不抓上游、不写库。"""
+    try:
+        days = int(request.args.get("days") or 7)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="days 必须是整数"), 400
+    if days < 1 or days > 31:
+        return jsonify(ok=False, error="days 必须在 1 ~ 31 之间"), 400
+    history = database.list_gold_history(days)
+    return jsonify(ok=True, days=days, count=len(history), history=history)
+
+
+# ---------------- 模块 B：订阅 ----------------
+
+
+@app.route("/api/subscriptions", methods=["GET"])
+@login_required
+def list_subscriptions_api():
+    status = (request.args.get("status") or "").strip()
+    if status and status not in database.SUBSCRIPTION_STATUSES:
+        return jsonify(ok=False, error="status 只能是 " + " / ".join(database.SUBSCRIPTION_STATUSES)), 400
+    items = database.list_subscriptions(status=status or None)
+    return jsonify(ok=True, count=len(items), subscriptions=items)
+
+
+@app.route("/api/subscriptions", methods=["POST"])
+@login_required
+def create_subscription_api():
+    data, failure = _v024_body()
+    if failure:
+        return failure
+    error = _validate_subscription_payload(data, creating=True)
+    if error:
+        return jsonify(ok=False, error=error), 400
+    if "amount" not in data or data.get("amount") is None:
+        return jsonify(ok=False, error="请填写订阅金额"), 400
+    return jsonify(ok=True, subscription=database.create_subscription(data)), 201
+
+
+@app.route("/api/subscriptions/check-due", methods=["POST"])
+@login_required
+def check_subscription_dues_api():
+    """登录时由前端调用：到期自动扣款（有审计、可关闭）+ 扣款前 5 天提醒。
+
+    幂等：扣款与推进 next_charge_date 同事务；重复调用不会对同一到期日二次扣款。
+    """
+    result = database.process_subscription_dues()
+    if result["debited"]:
+        cache_ext.invalidate_record_caches()  # 新账单 → 统计/图表缓存必须失效
+    return jsonify(
+        ok=True,
+        debited=result["debited"],
+        reminders=result["reminders"],
+        skipped=result["skipped"],
+        checkedAt=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+
+@app.route("/api/subscriptions/audit", methods=["GET"])
+@login_required
+def list_subscription_audit_api():
+    try:
+        limit = int(request.args.get("limit") or 50)
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="limit 必须是整数"), 400
+    logs = database.list_subscription_audit(limit)
+    return jsonify(ok=True, count=len(logs), logs=logs)
+
+
+@app.route("/api/subscriptions/<int:subscription_id>/respond", methods=["POST"])
+@login_required
+def respond_subscription_api(subscription_id):
+    """用户对提醒的响应：kept 本次不再提醒仍扣款；cancelled 停扣且保留历史账单。"""
+    data, failure = _v024_body()
+    if failure:
+        return failure
+    action = str(data.get("action") or "").strip().lower()
+    if action not in ("kept", "cancelled"):
+        return jsonify(ok=False, error="action 只能是 kept / cancelled",
+                       code="bad_request"), 400
+    sub = database.respond_subscription(subscription_id, action)
+    if sub is None:
+        return jsonify(ok=False, error="订阅不存在"), 404
+    message = (
+        "已记录：本次扣费不再提醒，到期照常扣款"
+        if action == "kept" else
+        "已关闭自动续费：历史账单全部保留，请到对应 App / 银行卡的续费管理页手动关闭服务"
+    )
+    return jsonify(ok=True, subscription=sub, message=message)
+
+
+@app.route("/api/subscriptions/<int:subscription_id>", methods=["PUT"])
+@login_required
+def update_subscription_api(subscription_id):
+    data, failure = _v024_body()
+    if failure:
+        return failure
+    error = _validate_subscription_payload(data, creating=False)
+    if error:
+        return jsonify(ok=False, error=error), 400
+    sub = database.update_subscription(subscription_id, data)
+    if sub is None:
+        return jsonify(ok=False, error="订阅不存在"), 404
+    return jsonify(ok=True, subscription=sub)
+
+
+@app.route("/api/subscriptions/<int:subscription_id>", methods=["DELETE"])
+@login_required
+def delete_subscription_api(subscription_id):
+    if not database.delete_subscription(subscription_id):
+        return jsonify(ok=False, error="订阅不存在"), 404
+    return jsonify(ok=True, deleted=True, keepHistory=True)
+
+
+# ---------------- 模块 C：日程提醒 ----------------
+
+
+@app.route("/api/schedules", methods=["GET"])
+@login_required
+def list_schedules_api():
+    day = (request.args.get("date") or "").strip()
+    month = (request.args.get("month") or "").strip()
+    include_holidays = (request.args.get("includeHolidays") or "1") not in ("0", "false")
+    database.ensure_holiday_schedules(g.current_user["id"])  # 新用户也能拿到默认节日
+    items = database.list_schedules(
+        date=day or None, month=month or None, include_holidays=include_holidays
+    )
+    return jsonify(ok=True, count=len(items), schedules=items)
+
+
+@app.route("/api/schedules/today", methods=["GET"])
+@login_required
+def today_schedules_api():
+    """登录提醒用：当天日程（含法定节假日）。"""
+    database.ensure_holiday_schedules(g.current_user["id"])
+    day = (request.args.get("date") or "").strip() or datetime.date.today().isoformat()
+    items = database.list_schedules_for_day(day)
+    return jsonify(ok=True, date=day, count=len(items), schedules=items)
+
+
+@app.route("/api/schedules", methods=["POST"])
+@login_required
+def create_schedule_api():
+    data, failure = _v024_body()
+    if failure:
+        return failure
+    error = _validate_schedule_payload(data, creating=True)
+    if error:
+        return jsonify(ok=False, error=error), 400
+    return jsonify(ok=True, schedule=database.create_schedule(data)), 201
+
+
+@app.route("/api/schedules/<int:schedule_id>", methods=["PUT"])
+@login_required
+def update_schedule_api(schedule_id):
+    data, failure = _v024_body()
+    if failure:
+        return failure
+    error = _validate_schedule_payload(data, creating=False)
+    if error:
+        return jsonify(ok=False, error=error), 400
+    item = database.update_schedule(schedule_id, data)
+    if item is None:
+        return jsonify(ok=False, error="日程不存在"), 404
+    return jsonify(ok=True, schedule=item)
+
+
+@app.route("/api/schedules/<int:schedule_id>", methods=["DELETE"])
+@login_required
+def delete_schedule_api(schedule_id):
+    if not database.delete_schedule(schedule_id):
+        return jsonify(ok=False, error="日程不存在"), 404
+    return jsonify(ok=True, deleted=True)
 
 
 if __name__ == "__main__":
