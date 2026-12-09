@@ -1,0 +1,380 @@
+/* 智汇账 · v0.16.24（A2）黄金模块样式
+ * ------------------------------------------------------------------
+ * 独立文件，加载在 style.css / cover-picker-v023.css 之后。
+ * - 入口卡复用 .panel，等高由 style.css 末段的 120px / 128px 规则接管，这里不覆盖。
+ * - 小窗口固定尺寸：桌面 min(720px,92vw)×min(78vh,780px)；手机 calc(100vw-24px)×min(86vh,760px)。
+ * - 全部颜色走语义令牌，深浅色对比度 >= 4.5:1；涨红跌绿符合国内习惯。
+ */
+
+/* ============ 一、我的页入口卡（只补齐视觉，不改尺寸/布局） ============ */
+#page-profile .gold-entry-card {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  background:
+    radial-gradient(130% 150% at 100% 0%, rgba(234, 179, 8, 0.16), transparent 58%),
+    var(--surface) !important;
+}
+#page-profile .gold-entry-card::after {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, #f59e0b, #d97706);
+}
+#page-profile .gold-entry-card .export-badge {
+  color: #92400e !important;
+  background: #fef3c7 !important;
+}
+[data-theme="dark"] #page-profile .gold-entry-card {
+  background:
+    radial-gradient(130% 150% at 100% 0%, rgba(234, 179, 8, 0.14), transparent 58%),
+    var(--surface) !important;
+}
+[data-theme="dark"] #page-profile .gold-entry-card .export-badge {
+  color: #fde68a !important;
+  background: rgba(245, 158, 11, 0.18) !important;
+}
+/* 入口卡一行说明与按钮贴底沿用 #page-profile .panel > div:last-child{margin-top:auto} */
+#page-profile .gold-entry-card .gold-entry-hint {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 封面应用后：C1 的 SCRIM 是深青遮罩，文字统一转白，保证对比度 */
+#page-profile .gold-entry-card.zhz-cover-applied h3,
+#page-profile .gold-entry-card.zhz-cover-applied .debts-hint,
+#page-profile .gold-entry-card.zhz-cover-applied p {
+  color: #fff !important;
+}
+#page-profile .gold-entry-card.zhz-cover-applied .export-badge {
+  color: #fff !important;
+  background: rgba(9, 14, 30, 0.55) !important;
+}
+
+/* ============ 二、黄金小窗口 ============ */
+.gold-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10860; /* 高于封面选择器 10850，低于登录守卫 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.gold-modal[hidden] { display: none !important; }
+body.gold-modal-open { overflow: hidden; }
+
+.gold-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(9, 14, 30, 0.58);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.gold-dialog {
+  position: relative;
+  width: min(720px, 92vw);
+  height: min(78vh, 780px);
+  min-height: 0;
+  max-width: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text-main);
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 14px);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+/* 头部 */
+.gold-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.10), transparent 70%);
+}
+.gold-head-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.gold-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gold-head-actions { display: flex; align-items: center; gap: 6px; }
+.gold-cover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+.gold-cover-btn:hover { color: var(--text-main); border-color: var(--brand-blue); }
+.gold-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.gold-close:hover { background: var(--surface-2); color: var(--text-main); }
+
+/* 主体：唯一滚动区 */
+.gold-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 18px;
+}
+
+/* 加载 / 空 / 错误态共用 */
+.gold-loading,
+.gold-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 220px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.gold-spinner {
+  width: 24px;
+  height: 24px;
+  margin-bottom: 12px;
+  border: 3px solid var(--line-strong);
+  border-top-color: var(--brand-blue);
+  border-radius: 50%;
+  animation: gold-spin 0.8s linear infinite;
+}
+@keyframes gold-spin { to { transform: rotate(360deg); } }
+.gold-state-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 10px;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--color-expense);
+  background: var(--color-expense-soft);
+  border-radius: 50%;
+}
+.gold-state-title { margin: 0 0 6px; font-size: 15px; font-weight: 600; color: var(--text-main); }
+.gold-state-desc { margin: 0 0 14px; font-size: 12px; }
+.gold-retry,
+.gold-refresh {
+  min-height: 32px;
+  padding: 0 14px;
+  font-size: 12px;
+  color: var(--text-on-brand);
+  background: var(--brand-blue);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.gold-refresh:disabled { opacity: 0.6; cursor: default; }
+
+/* 价格主卡 */
+.gold-price-card {
+  padding: 18px;
+  border-radius: 12px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, rgba(245, 158, 11, 0.14), transparent 62%),
+    var(--surface-2);
+  border: 1px solid var(--line);
+}
+.gold-price-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 10px; }
+.gold-price-label { flex: 1 1 100%; font-size: 12px; color: var(--text-muted); }
+.gold-price-value {
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.gold-price-change { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 红涨绿跌（国内习惯）：复用语义令牌，深浅色均已校验 >=4.5:1 */
+.gold-price-change.is-up,
+.gold-holding-pl.is-up b { color: var(--color-expense); }
+.gold-price-change.is-down,
+.gold-holding-pl.is-down b { color: var(--color-income); }
+.gold-price-change.is-flat,
+.gold-holding-pl.is-flat b { color: var(--text-muted); }
+.gold-price-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line-strong);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gold-price-meta b { color: var(--text-main); font-weight: 600; }
+.gold-src-url {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+  word-break: break-all;
+}
+.gold-stale {
+  margin-top: 10px;
+  padding: 8px 10px;
+  font-size: 12px;
+  /* 用更深的琥珀棕，保证在浅黄底上对比度 >=4.5:1（--warn 直接用在浅底仅 2.7:1） */
+  color: #92400e;
+  background: #fef3c7;
+  border-radius: 8px;
+}
+[data-theme="dark"] .gold-stale {
+  color: #fde68a;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+/* 区块 */
+.gold-section { margin-top: 18px; }
+.gold-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.gold-section-tip { font-size: 11px; font-weight: 400; color: var(--text-muted); }
+.gold-empty-inline {
+  padding: 18px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px dashed var(--line-strong);
+  border-radius: 10px;
+}
+
+/* 近 7 日走势：纯 CSS 迷你柱状，不引 ECharts */
+.gold-spark {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 110px;
+  padding: 8px 8px 0;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.gold-bar {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 8px;
+  background: linear-gradient(180deg, #fbbf24, #d97706);
+  border-radius: 4px 4px 0 0;
+  transition: height 0.35s ease;
+}
+.gold-bar-val {
+  position: absolute;
+  top: -16px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 10px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.gold-spark-labels {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px 0;
+  background: var(--surface-2);
+  border-radius: 0 0 10px 10px;
+}
+.gold-bar-label {
+  flex: 1 1 0;
+  min-width: 8px;
+  text-align: center;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+[data-theme="dark"] .gold-bar { background: linear-gradient(180deg, #fcd34d, #b45309); }
+
+/* 持仓 */
+.gold-holding {
+  padding: 12px 14px;
+  margin-bottom: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.gold-holding-name { font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 8px; }
+.gold-holding-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.gold-holding-grid b { color: var(--text-main); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 底栏 */
+.gold-foot {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.gold-foot-note { font-size: 11px; color: var(--text-muted); }
+
+/* ============ 三、手机 390 适配 ============ */
+@media (max-width: 820px) {
+  .gold-dialog {
+    width: calc(100vw - 24px);
+    height: min(86vh, 760px);
+    padding: 0;
+  }
+  .gold-head { padding: 14px 14px 10px; }
+  .gold-head-title h2 { font-size: 16px; }
+  .gold-body { padding: 14px; }
+  .gold-price-value { font-size: 28px; }
+  .gold-price-change { font-size: 16px; }
+  .gold-foot { padding: 10px 14px; }
+}
+@media (max-width: 400px) {
+  .gold-price-value { font-size: 26px; }
+  .gold-spark { height: 92px; gap: 4px; }
+  .gold-spark-labels { gap: 4px; }
+  .gold-bar-label { font-size: 9px; }
+  .gold-holding-grid { grid-template-columns: 1fr; }
+}

@@ -1,0 +1,167 @@
+/* 智汇账 · D1 资产明细浮层（v0.24 独立资源，不改 style.css / 版本号）
+ *
+ * 只做三件事：
+ *   1. 给 #asset-detail-btn 排位（第三个 hero 图标按钮，和眼睛/封面不重叠）
+ *   2. 给挂在 body 上的 #asset-detail-popover 做毛玻璃卡片
+ *   3. 390 宽下不溢出、深浅主题都 ≥4.5:1 对比度
+ *
+ * 浮层挂在 document.body 而不是 #assets-hero 内部：
+ * .assets-hero 有 overflow:hidden，放里面会被裁掉。
+ */
+
+/* ---------- 1. 问号按钮排位 ----------
+ * 基础 .hero-icon-btn：30px 圆，right:10px；#hero-bg-btn：right:46px。
+ * 第三个按钮顺时针再往左 36px → desktop right:82px。
+ * 手机断点（style.css:15390）把前两个改成 28px / 10px / 44px，
+ * 这里同步成 right:78px，三按钮间距仍是 6px。
+ */
+#page-assets #asset-detail-btn {
+  right: 82px;
+}
+
+#asset-detail-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 打开态给个视觉反馈，和另外两个按钮的 hover 态区分开 */
+#asset-detail-btn[aria-expanded="true"] {
+  background: rgba(255, 255, 255, 0.38);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.22);
+}
+
+/* ---------- 2. 浮层本体 ---------- */
+#asset-detail-popover {
+  position: fixed;
+  z-index: 1080;
+  width: 286px;
+  max-width: calc(100vw - 24px);
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: 14px;
+  background: var(--surface, #ffffff); /* 兜底：不支持 color-mix 的浏览器 */
+  background: color-mix(in srgb, var(--surface, #ffffff) 90%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--shadow-lg, 0 18px 44px rgba(15, 23, 42, 0.16));
+  color: var(--text-main, #1f2937);
+  font-size: 13px;
+  line-height: 1.45;
+  /* 别让浮层自己吃掉 hover 事件导致父级抖动 */
+  pointer-events: auto;
+}
+
+#asset-detail-popover[hidden] {
+  display: none !important;
+}
+
+/* 出现时的微动效（respect reduced motion） */
+#asset-detail-popover.is-open {
+  animation: asset-detail-in 0.16s ease-out;
+}
+
+@keyframes asset-detail-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.adp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+  color: var(--text-muted, #64748b);
+}
+
+.adp-head .adp-hint {
+  font-weight: 400;
+  font-size: 10.5px;
+  color: var(--text-dim, #94a3b8);
+}
+
+.adp-list {
+  margin: 0;
+  padding: 0;
+}
+
+.adp-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+
+.adp-row dt {
+  flex: 0 0 auto;
+  color: var(--text-muted, #64748b);
+}
+
+.adp-row dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--text-strong, #0f172a);
+  overflow-wrap: anywhere;
+}
+
+/* 借入是负数，用语义红但只在深色/浅色都够对比的 token 上取色 */
+.adp-row[data-key="borrow"] dd {
+  color: var(--neg, #dc2626);
+}
+
+/* 汇总三行（总资产 / 待收 / 净资产）稍加粗，净资产再提一档 */
+.adp-row[data-group="sum"] dd {
+  color: var(--text-strong, #0f172a);
+}
+
+.adp-row[data-key="net"] dt,
+.adp-row[data-key="net"] dd {
+  font-weight: 700;
+  color: var(--brand-blue-ink, var(--brand-blue, #2563eb));
+}
+
+.adp-divider {
+  height: 1px;
+  margin: 7px 0;
+  background: var(--line-strong, var(--line, #e6ebf2));
+}
+
+/* ---------- 3. 手机断点：和 style.css:15390 的 28px 对齐 ---------- */
+@media (max-width: 768px) {
+  #page-assets #asset-detail-btn {
+    right: 78px;
+    width: 28px;
+    height: 28px;
+    top: 10px;
+  }
+
+  #asset-detail-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  #asset-detail-popover {
+    width: 280px;
+    max-width: calc(100vw - 24px);
+    padding: 12px 14px 10px;
+    font-size: 12.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #asset-detail-popover.is-open {
+    animation: none;
+  }
+}

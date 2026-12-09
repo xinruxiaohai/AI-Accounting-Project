@@ -695,3 +695,38 @@
     animation: none !important;
   }
 }
+
+/* ==================================================================
+ * N1（2026-12-09）：编辑卡片按钮不再独占顶部整行
+ * 根因：injectHomeTools() 把 #mtc-home-tools 插在 .dash-grid 前，
+ *      作为 #page-home 的 flex 子项独占一行（桌面 41px / 移动 39px），
+ *      顶部 24px 内边距 + 整行工具条 = 65px 空白带，hero 卡与日历卡被下推。
+ * 修法：按钮绝对定位到 #page-home 顶部内边距区，脱离文档流；
+ *      padding-top 24px → 31px（恰好容纳 31px 高的按钮，不压 header / 卡片内容）。
+ *      实测卡片顶部：桌面 157→123（-34px），移动 165.5→133.5（-32px）。
+ * 仅本文件末尾覆盖，不改 style.css / index.html / 卡片编辑逻辑。
+ * ================================================================== */
+#page-home {
+  position: relative;
+  padding-top: 31px;
+}
+
+#mtc-home-tools {
+  position: absolute;
+  top: 0;
+  right: 24px;
+  z-index: 5;
+  height: 31px;
+  padding: 0;
+  align-items: center;
+}
+
+@media (max-width: 767.98px) {
+  #mtc-home-tools {
+    right: 24px;
+  }
+
+  #page-home {
+    padding-top: 31px;
+  }
+}

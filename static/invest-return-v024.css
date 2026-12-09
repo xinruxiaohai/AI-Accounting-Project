@@ -1,0 +1,667 @@
+/* 智汇账 · v0.16.24（I1）投资收益模块样式
+ * ------------------------------------------------------------------
+ * 独立文件，加载在 style.css 之后。
+ * - 入口卡复用 .panel：等高由 style.css 末段的 120px / 128px 规则接管，本文件不覆盖高度；
+ *   只补内部排版与视觉，保证 120px 内三行不溢出。
+ * - 小窗口固定尺寸（v0.16.22 U6/U9 契约）：
+ *     桌面 width:min(720px,92vw)  height:min(78vh,780px)
+ *     手机 width:calc(100vw-24px) height:min(86vh,760px)
+ *   内容再多也只在 .irr-body 内部滚动，窗口 rect 恒定。
+ * - 颜色全部走语义令牌：红涨绿跌（国内习惯）= --color-expense / --color-income。
+ */
+
+/* ============ 一、我的页「投资收益」入口卡 ============ */
+#page-profile .invest-return-card {
+  position: relative;
+  cursor: pointer;
+  overflow: hidden;
+  /* 收益语义：用品牌蓝做极轻的头部光晕，与黄金卡的琥珀色区分开 */
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(37, 99, 235, 0.10), transparent 60%),
+    var(--surface) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+#page-profile .invest-return-card::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+}
+[data-theme="dark"] #page-profile .invest-return-card {
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(59, 130, 246, 0.16), transparent 60%),
+    var(--surface) !important;
+}
+#page-profile .invest-return-card:hover {
+  transform: translateY(-1px);
+}
+#page-profile .invest-return-card:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+#page-profile .invest-return-card:active {
+  transform: translateY(0);
+}
+/* 键盘焦点可见即「整卡可点」的可达性保证；鼠标 hover 时显示手型 */
+#page-profile .invest-return-card .export-head h3 {
+  font-size: 15px;
+}
+#page-profile .invest-return-card .irr-head {
+  margin-bottom: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+#page-profile .invest-return-card .irr-head h3 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#page-profile .invest-return-card .irr-chip {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* 卡面三行：标题 / 主数字+收益率 / 说明。固定 120px 内必须装得下 */
+.invest-return-card .irr-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-content: center;
+  flex-wrap: nowrap;
+  padding: 2px 0 0;
+}
+.invest-return-card .irr-amount {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.3px;
+  color: var(--text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.invest-return-card .irr-amount.is-empty {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0;
+}
+.invest-return-card .irr-pct {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.invest-return-card .irr-sub {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 红涨绿跌（全局复用，含弹窗） */
+.is-up { color: var(--color-expense) !important; }
+.is-down { color: var(--color-income) !important; }
+.is-flat { color: var(--text-muted) !important; }
+.invest-return-card .irr-pct.is-up {
+  background: var(--color-expense-soft);
+  border-color: transparent;
+}
+.invest-return-card .irr-pct.is-down {
+  background: var(--color-income-soft);
+  border-color: transparent;
+}
+
+/* 封面应用后（C1 深色遮罩）：文字统一转白 */
+#page-profile .invest-return-card.zhz-cover-applied h3,
+#page-profile .invest-return-card.zhz-cover-applied .irr-amount,
+#page-profile .invest-return-card.zhz-cover-applied .irr-sub {
+  color: #fff !important;
+}
+#page-profile .invest-return-card.zhz-cover-applied .irr-chip {
+  color: #fff !important;
+  background: rgba(9, 14, 30, 0.55) !important;
+}
+
+/* ============ 二、投资收益小窗口 ============ */
+.irr-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 10865; /* 与其它 v024 小窗口同层，高于封面选择器 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+}
+.irr-modal[hidden] { display: none !important; }
+body.irr-modal-open { overflow: hidden; }
+
+.irr-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(9, 14, 30, 0.58);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+/* 固定 rect：桌面 */
+.irr-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 92vw);
+  height: min(78vh, 780px);
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  background: var(--surface);
+  color: var(--text-main);
+  border: 1px solid var(--line);
+  border-radius: var(--radius, 14px);
+  box-shadow: var(--shadow-lg, 0 24px 60px rgba(15, 23, 42, 0.28));
+  overflow: hidden;
+}
+
+/* 头部 */
+.irr-dialog-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.10), transparent 70%);
+}
+.irr-dialog-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.irr-dialog-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.irr-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+.irr-refresh {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--text-main);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.irr-refresh:hover {
+  border-color: var(--brand-blue);
+  color: var(--brand-blue);
+}
+.irr-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.irr-close:hover {
+  color: var(--text-main);
+  background: var(--surface-2);
+}
+.irr-close:focus-visible,
+.irr-refresh:focus-visible,
+.irr-tab:focus-visible,
+.irr-retry:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+/* 内容区：唯一滚动容器 */
+.irr-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px 18px 20px;
+  overscroll-behavior: contain;
+}
+
+/* 底部说明 */
+.irr-dialog-foot {
+  flex: 0 0 auto;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-2);
+}
+.irr-foot-note {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+/* ---------- 区块通用 ---------- */
+.irr-section { margin-bottom: 18px; }
+.irr-section:last-child { margin-bottom: 0; }
+.irr-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.irr-section-title {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.irr-section-head .irr-section-title { margin-bottom: 0; }
+.irr-section-tip {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.irr-inline-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.irr-inline-note--dim { margin-top: 4px; color: var(--text-dim); }
+
+/* ---------- 总览四宫格 ---------- */
+.irr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.irr-cell {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.irr-cell-label {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.irr-cell-value {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-strong);
+  letter-spacing: -0.2px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- 周期切换 ---------- */
+.irr-tabs {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.irr-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.irr-tab:hover { color: var(--text-main); }
+.irr-tab.is-active {
+  background: var(--surface);
+  color: var(--brand-blue);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.10);
+}
+[data-theme="dark"] .irr-tab.is-active {
+  background: var(--surface-3);
+  color: #93b4fa;
+}
+
+.irr-period-main {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.irr-period-value {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+.irr-period-pct {
+  font-size: 14px;
+  font-weight: 700;
+}
+.irr-period-meta {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.irr-period-meta b { color: var(--text-main); font-weight: 600; }
+
+/* ---------- 按平台拆分 ---------- */
+.irr-platform-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.irr-platform {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface-2);
+}
+.irr-platform-name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.irr-platform-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.irr-platform-account {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.irr-platform-count {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+.irr-platform-nums {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.irr-platform-pl { font-size: 13.5px; font-weight: 700; }
+.irr-platform-pct { font-size: 12px; font-weight: 600; min-width: 58px; text-align: right; }
+
+/* ---------- 持仓明细表 ---------- */
+.irr-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm, 10px);
+  overflow-x: auto; /* 兜底：任何情况下本区块不撑破窗口 */
+  overflow-y: hidden;
+  background: var(--surface);
+}
+.irr-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  min-width: 520px; /* 触发表头以下的横向滚动，而不是挤压数字 */
+}
+.irr-table th,
+.irr-table td {
+  padding: 9px 10px;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+.irr-table th:first-child,
+.irr-table td:first-child { text-align: left; }
+.irr-table thead th {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.irr-table tbody tr:last-child td { border-bottom: 0; }
+.irr-table tbody tr:hover { background: var(--surface-2); }
+.irr-table td { font-variant-numeric: tabular-nums; }
+.irr-holding-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text-main);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.irr-holding-ticker {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.irr-tag {
+  margin-left: 4px;
+  font-size: 10.5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+
+/* ---------- 加载 / 空 / 错误 ---------- */
+.irr-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 160px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.irr-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--brand-blue);
+  animation: irr-spin 0.8s linear infinite;
+}
+@keyframes irr-spin { to { transform: rotate(360deg); } }
+
+.irr-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  min-height: 240px;
+  padding: 20px 12px;
+}
+.irr-state-ico {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+.irr-state--error .irr-state-ico {
+  color: var(--color-expense);
+  background: var(--color-expense-soft);
+}
+.irr-state-title {
+  margin: 4px 0 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.irr-state-desc {
+  margin: 0;
+  max-width: 380px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.irr-retry {
+  margin-top: 6px;
+  min-height: 34px;
+  padding: 0 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-on-brand, #fff);
+  background: var(--brand-blue);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.irr-retry:hover { background: var(--brand-blue-ink); }
+
+/* ============ 三、手机端（≤820px）：固定 rect 换手机规约 + 表格转卡片 ============ */
+@media (max-width: 820px) {
+  .irr-dialog {
+    width: calc(100vw - 24px);
+    height: min(86vh, 760px);
+  }
+  .irr-body { padding: 14px 14px 18px; }
+  .irr-dialog-head { padding: 14px 14px 10px; }
+  .irr-dialog-title h2 { font-size: 16.5px; }
+  .irr-dialog-foot { padding: 9px 14px; }
+  .irr-cell { padding: 10px 12px; }
+  .irr-cell-value { font-size: 17px; }
+  .irr-period-value { font-size: 21px; }
+}
+
+@media (max-width: 640px) {
+  /* 持仓明细：窄屏把表格拆成卡片，不再横向滚动 */
+  .irr-table { min-width: 0; }
+  .irr-table thead { display: none; }
+  .irr-table,
+  .irr-table tbody,
+  .irr-table tr,
+  .irr-table td { display: block; width: 100%; }
+  .irr-table tr {
+    border-bottom: 1px solid var(--line);
+    padding: 8px 10px;
+  }
+  .irr-table tbody tr:last-child { border-bottom: 0; }
+  .irr-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 4px 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+  .irr-table td::before {
+    content: attr(data-label);
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    text-align: left;
+  }
+  .irr-table td:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed var(--line);
+    margin-bottom: 4px;
+  }
+  .irr-table td:first-child::before { content: none; }
+  .irr-holding-name { max-width: 100%; font-size: 13px; }
+  .irr-platform {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .irr-platform-nums { width: 100%; justify-content: space-between; }
+  .irr-platform-pct { min-width: 0; }
+  .irr-tabs { width: 100%; justify-content: space-between; }
+  .irr-tab { flex: 1 1 0; text-align: center; padding: 6px 8px; }
+}
+
+/* 减少动效偏好 */
+@media (prefers-reduced-motion: reduce) {
+  #page-profile .invest-return-card,
+  .irr-tab { transition: none; }
+  .irr-spinner { animation: none; }
+}
+
+/* 深色档：卡片边框与网格底再压一档，避免发灰 */
+[data-theme="dark"] .irr-cell,
+[data-theme="dark"] .irr-platform {
+  background: var(--surface-3);
+}
+[data-theme="dark"] .irr-tab.is-active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}

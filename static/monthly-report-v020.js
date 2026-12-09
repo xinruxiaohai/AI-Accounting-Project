@@ -1758,7 +1758,7 @@
 
   /* 给自测 / 未来的调用方留的只读 + 受控入口（不污染业务全局命名空间） */
   window.__zhzMonthlyReport = {
-    version: "0.16.22",
+    version: "0.16.23",
     open: open,
     close: close,
     setMonth: function (ym) {
