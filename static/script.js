@@ -7786,6 +7786,30 @@ function saveBudget() {
 let fabAutoTimer = null;
 // 鼠标离开悬浮球区域后，等这么久自动收回（v0.11：只有离开才开始计时）
 const FAB_AUTO_CLOSE_MS = 3000;
+// U14：触屏没有 mouseleave（手指移开不会触发），菜单展开后只能靠「点空白处」收起，
+// 用户没点空白处就一直占屏。给触屏一个 5 秒兜底：实测 390×844 上从展开到看清四枚按钮
+// 并点中目标约 1.5~3s，5s 留出足够余量，又不会永久挡内容。
+const FAB_TOUCH_AUTO_CLOSE_MS = 5000;
+
+/** U14：触屏环境判定。手机 / 平板 / 触摸屏笔记本的触摸模式都会命中任一条；
+    桌面鼠标 (hover: hover) and (pointer: fine) 两条都不命中 → 行为完全不变。 */
+function fabIsTouchEnv() {
+  if (!window.matchMedia) {
+    return false;
+  }
+  return window.matchMedia("(hover: none), (pointer: coarse)").matches;
+}
+
+/** U14：触屏展开后启动 5 秒兜底收起；桌面仍由 mouseleave → scheduleFabAutoClose（3 秒）负责 */
+function scheduleFabTouchAutoClose() {
+  if (!fabIsTouchEnv()) {
+    return;
+  }
+  window.clearTimeout(fabAutoTimer);
+  fabAutoTimer = window.setTimeout(function () {
+    closeFab();
+  }, FAB_TOUCH_AUTO_CLOSE_MS);
+}
 
 /** 悬浮球不再承载预算面板（预算改由 #budget-btn 弹窗管理），保留函数兼容旧调用点 */
 function renderFab() {
@@ -7811,6 +7835,8 @@ function openFab() {
   mascotShowGestureHint();
   // v0.16.10：展开瞬间按当前可见球体尺寸排布四入口与聊天胶囊
   mascotLayoutFabMenu();
+  // U14：触屏展开后 5 秒自动收起（触屏没有 mouseleave，否则菜单永久占屏）
+  scheduleFabTouchAutoClose();
 }
 
 function closeFab() {
@@ -8272,7 +8298,71 @@ function openImagePreview(url) {
     $("image-preview-img").src = target;
   }
   if (imagePreviewModal) {
+    // Bootstrap 关弹窗时会无条件撤掉 body 的 modal-open 并重置滚动锁，
+    // 而这里关完原图后详情还开着，所以先记下打开前的锁状态，关闭时按原样恢复。
+    const bodyLock = {
+      open: document.body.classList.contains("modal-open"),
+      paddingRight: document.body.style.paddingRight,
+      overflow: document.body.style.overflow,
+    };
     imagePreviewModal.show();
+    /* ------------------------------------------------------------------
+     * v0.16.23.2（U12）：原图必须压在账单详情之上。
+     * Bootstrap 5.3 不像 BS4 那样给第二个 modal 递增 z-index（都是 1055），
+     * z-index 相同时由 DOM 顺序决定，#record-detail-modal 在原图弹窗之后，
+     * 于是详情把原图盖住了。这里显式抬层级，不靠 CSS 选择器猜 backdrop：
+     *   原图弹窗 1290 / 它自己那层 .modal-backdrop 1285
+     * 见 style.css 末尾「弹窗叠层（z-index）规范」。
+     * ------------------------------------------------------------------ */
+    const previewElement = $("image-preview-modal");
+    if (previewElement) {
+      previewElement.__zhzBodyLock = bodyLock;
+      const raisePreviewLayer = function () {
+        previewElement.style.zIndex = "1290";
+        // Bootstrap 把 backdrop 动态 append 到 body 末尾，最后那层就是本次的
+        const backdrops = [];
+        Array.prototype.forEach.call(document.body.children, function (node) {
+          if (node && node.classList && node.classList.contains("modal-backdrop")) {
+            backdrops.push(node);
+          }
+        });
+        if (backdrops.length) {
+          backdrops[backdrops.length - 1].style.zIndex = "1285";
+        }
+      };
+      raisePreviewLayer();
+      // 入场动画期间 backdrop / 类名可能刚插进来，再补两拍
+      window.requestAnimationFrame(raisePreviewLayer);
+      if (!previewElement.dataset.zhzLayerBound) {
+        previewElement.dataset.zhzLayerBound = "1";
+        previewElement.addEventListener("shown.bs.modal", raisePreviewLayer);
+        // 关闭后清掉内联值，回到 CSS 默认，避免影响下一次/其它弹窗
+        previewElement.addEventListener("hidden.bs.modal", function () {
+          previewElement.style.zIndex = "";
+          // 底下还有弹窗开着（通常是账单详情）→ 把背景滚动锁恢复回去
+          const lock = previewElement.__zhzBodyLock;
+          if (lock && lock.open && document.querySelector(".modal.show")) {
+            document.body.classList.add("modal-open");
+            document.body.style.paddingRight = lock.paddingRight;
+            document.body.style.overflow = lock.overflow;
+          }
+        });
+        /* Esc 只关原图，不连带关掉底下的详情：
+           各弹窗都通过 bindEscClose() 在 document 上挂了隐藏逻辑，
+           这里用捕获阶段先一步拦下 Esc（与意见反馈弹窗同一套做法）。 */
+        document.addEventListener("keydown", function (event) {
+          if (event.key !== "Escape" || event.isComposing) {
+            return;
+          }
+          if (!previewElement.classList.contains("show")) {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+          imagePreviewModal.hide();
+        }, true);
+      }
+    }
   }
 }
 
@@ -9558,6 +9648,11 @@ function bindEvents() {
         }
         event.stopPropagation();
         handleFabAction(action.getAttribute("data-fab-action"));
+        // U14：触屏点完功能入口立即收菜单 —— 桌面靠「鼠标移开 3 秒」收起，
+        // 触屏没有 mouseleave，菜单会挂在刚打开的弹窗/页面上面挡住内容。
+        if (fabIsTouchEnv()) {
+          closeFab();
+        }
       });
     }
     if ($("fab-shot-file")) {
@@ -9610,6 +9705,35 @@ function bindEvents() {
         closeFab();
       }
     });
+    // U14：触屏「点任意处收起」补 touchstart 通道。
+    // 手机上 click 要等手势判定（双击/长按窗口）结束才发，手指按下的瞬间菜单还挡着；
+    // touchstart 更早、更贴合直觉。只关菜单，不 preventDefault、不 stopPropagation，
+    // 不碰账小幽的 pointerdown 手势仲裁，也不拦滚动。
+    document.addEventListener(
+      "touchstart",
+      function (event) {
+        const fab = $("fab");
+        if (!fab || !fab.classList.contains("is-open")) {
+          return;
+        }
+        if (!fab.contains(event.target)) {
+          closeFab();
+        }
+      },
+      { passive: true }
+    );
+    // U14：手指一滑就收 —— 手机上展开菜单后最常见的下一步是「滑页面看内容」，
+    // 菜单和标签会压在卡片文字上（用户截图里正压在日期/预算行）。
+    // 滚动即收起比等 5 秒更贴合直觉；桌面不用（mouseleave 已在滑出时接管）。
+    window.addEventListener(
+      "scroll",
+      function () {
+        if (fabIsTouchEnv() && $("fab") && $("fab").classList.contains("is-open")) {
+          closeFab();
+        }
+      },
+      { passive: true }
+    );
   }
 
   // 相册：点图看对应账单，点 × 只删图片
@@ -17210,7 +17334,145 @@ function mascotRenderSay(text, options) {
   // v0.17（A1）：只有主动问候算未读；抚摸/操作反馈的 mascotSay 不挂
   if (options.type === "greet") {
     mascotBumpChatUnread(1);
+    mascotArmGreetFade(bubble);
   }
+}
+
+/* ---------- v0.16.25（S1）：手机端主动问候不得压住正文 ---------- */
+
+/** 手机端判定与 CSS 的 @media (max-width:768px) 对齐 */
+function mascotIsMobileViewport() {
+  return (window.innerWidth || 0) <= 768;
+}
+
+/** 手机端问候气泡的硬性寿命：3 秒必收（不受 blur / 悬停暂停影响） */
+const MASCOT_MOBILE_GREET_MS = 3000;
+
+/**
+ * 主动问候气泡到点必收。
+ * 原来的 3 秒倒计时会被 window blur / 鼠标移进气泡栈暂停（pauseBubbleCountdowns），
+ * 在手机上（没有 hover、窗口经常失焦）就等于永久挂着。这里给手机端的问候气泡
+ * 另起一个独立定时器，保证「3 秒后一定看不见」。
+ * 桌面端行为保持不变。
+ */
+function mascotArmGreetFade(bubble) {
+  if (!bubble || bubble.removed || !mascotIsMobileViewport()) {
+    return;
+  }
+  if (bubble.greetFadeTimer) {
+    window.clearTimeout(bubble.greetFadeTimer);
+  }
+  bubble.greetFadeTimer = window.setTimeout(function () {
+    bubble.greetFadeTimer = null;
+    removeBubble(bubble, false);
+  }, MASCOT_MOBILE_GREET_MS);
+}
+
+/**
+ * 当前视口内「可见且带文字」的正文节点矩形。
+ * 跳过气泡栈 / 吉祥物 / 底部导航 / 记账键 / toast —— 它们本来就是浮层，不算正文。
+ */
+function mascotContentRects() {
+  const root = document.querySelector(".main") || document.body;
+  if (!root) {
+    return [];
+  }
+  const skip = ["bubble-stack", "fab", "mobile-tabbar", "mtab-add-record", "toast-stack"];
+  const vh = window.innerHeight || 0;
+  const out = [];
+  const all = root.querySelectorAll("*");
+  for (let i = 0; i < all.length; i += 1) {
+    const el = all[i];
+    let hasText = false;
+    for (let c = 0; c < el.childNodes.length; c += 1) {
+      const node = el.childNodes[c];
+      if (node.nodeType === 3 && String(node.nodeValue || "").trim()) {
+        hasText = true;
+        break;
+      }
+    }
+    if (!hasText) {
+      continue;
+    }
+    let blocked = false;
+    for (let s = 0; s < skip.length; s += 1) {
+      if (el.closest && el.closest("#" + skip[s])) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) {
+      continue;
+    }
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") {
+      continue;
+    }
+    if (parseFloat(style.opacity) < 0.05) {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      continue;
+    }
+    if (r.bottom <= 0 || r.top >= vh) {
+      continue;
+    }
+    out.push(r);
+  }
+  return out;
+}
+
+/**
+ * 探测：现在弹一条问候气泡，会不会压住正文？
+ * 做法：往气泡栈里塞一个不可见的同构探针 → 同步跑一次 mascotPlaceBubbles() →
+ *       量出「真正会被摆到的那块矩形」→ 立刻移除探针 → 与正文矩形求交。
+ * 全程在同一个任务里完成，不会产生一帧画面，所以不会闪一下。
+ * @returns {boolean} true = 会压住正文（本次就不说了）
+ */
+function mascotGreetWouldCoverContent(text) {
+  if (!mascotIsMobileViewport()) {
+    return false; // 桌面端行为保持不变
+  }
+  const stack = $("bubble-stack");
+  if (!stack) {
+    return false;
+  }
+  const probe = document.createElement("div");
+  probe.className = "bubble is-in";
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.visibility = "hidden";
+  probe.innerHTML =
+    '<span class="bubble-avatar"></span><div class="bubble-main"><div class="bubble-title-row">' +
+    '<span class="bubble-kind"></span><div class="bubble-title">账小幽</div></div>' +
+    '<div class="bubble-msg"><span class="bubble-typed">' +
+    escapeHtml(String(text || "")) +
+    '</span></div></div><button class="bubble-close" type="button"><span aria-hidden="true">×</span></button>' +
+    '<div class="bubble-progress"></div>';
+  stack.prepend(probe);
+  let rect = null;
+  try {
+    mascotPlaceBubbles();
+    rect = probe.getBoundingClientRect();
+  } catch (error) {
+    rect = null;
+  }
+  if (probe.parentNode) {
+    probe.parentNode.removeChild(probe);
+  }
+  if (!rect || !rect.width || !rect.height) {
+    return false;
+  }
+  const rects = mascotContentRects();
+  for (let i = 0; i < rects.length; i += 1) {
+    const r = rects[i];
+    const iw = Math.min(rect.right, r.right) - Math.max(rect.left, r.left);
+    const ih = Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top);
+    if (iw > 0 && ih > 0) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -17236,6 +17498,12 @@ function mascotSay(sceneKey, options) {
   }
   const text = mascotPickLine(sceneKey, pool);
   if (!text) {
+    return null;
+  }
+  // v0.16.25（S1）：手机端主动问候会压住正文时，这次就不说。
+  // 放在写 sceneAt 之前 → 不消耗「同类 60s 冷却」，也不消耗每小时配额，
+  // 等页面滚到气泡有地方放的时候还能再说。
+  if (options.type === "greet" && mascotGreetWouldCoverContent(text)) {
     return null;
   }
   mascotState.sceneAt[sceneKey] = now;

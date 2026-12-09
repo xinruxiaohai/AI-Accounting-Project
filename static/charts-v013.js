@@ -155,10 +155,16 @@
     categoryMode: "pie",
     // v0.16.20（F9）：资金流向桑基图 / 降级雷达图，共用同一个画布与实例
     sankeyChart: null,
+    // X1（2026-12-09）：资金流向卡的形态切换。"auto"=数据够走桑基、不够走雷达（默认，与旧行为一致）；
+    // "sankey" / "radar"=用户手动强制。**不持久化**，刷新回 auto —— 与 U3「饼图 / 环形」的约定一致。
+    flowMode: "auto",
     records: null,
     loading: false,
     // v0.16.20（F9）：正在补拉哪个月份的洞察数据（防重复请求 / 防翻页竞态）
     insightFetchingKey: null,
+    // v0.16.25（U10）：洞察请求代际。快速连切月份时，只有最后一次请求允许写缓存，
+    // 避免旧月份的响应后到、把新月份的数据覆盖掉（表现就是「切月不刷新」）
+    insightGeneration: 0,
     // v0.16.20（F9）：当前渲染用的断点档位（窄屏 / 宽屏），用于识别「跨档需要重算 option」
     narrow: null,
   };
@@ -912,6 +918,12 @@
    * 一次拉齐 4 个洞察接口并按锚点月缓存。
    * 每个请求都带 ?month=YYYY-MM —— 少带这个参数会让「翻到 11 月」的页面拿到 12 月的数据
    * （首轮联调就踩到了：卡片标题是 11 月、桑基里却是 12 月的账户）。
+   *
+   * v0.16.25（U10）：加「请求代际」。
+   * 快速连点 10→11→12 时会同时存在多个在途请求，先发的 10 月响应可能后落地，
+   * 把 12 月的缓存整个覆盖掉 —— 之后任何一次重绘都会拿 10 月的数据画 12 月的卡片
+   * （用户看到的就是「切了月份，数字一直不变」）。
+   * 现在只有「最后一次发起的请求」允许写缓存，过期响应一律丢弃。
    */
   function loadInsights(force) {
     var key = insightMonthKey();
@@ -921,6 +933,8 @@
     if (insights.pending && insights.pendingKey === key) {
       return insights.pending;
     }
+    pageState.insightGeneration = (pageState.insightGeneration || 0) + 1;
+    var generation = pageState.insightGeneration;
     insights.pendingKey = key;
     insights.pending = Promise.all([
       insightGet(INSIGHT_URLS.monthTrend + "?month=" + key),
@@ -929,17 +943,25 @@
       insightGet(INSIGHT_URLS.categoryRank + "?month=" + key),
     ])
       .then(function (results) {
+        // 过期响应（已经有更新的请求发出去了）直接丢掉，不覆盖缓存
+        if (generation !== pageState.insightGeneration) {
+          return insights;
+        }
         insights.monthTrend = results[0];
         insights.monthCompare = results[1];
         insights.sankey = results[2];
         insights.categoryRank = results[3];
         insights.key = key;
         insights.pending = null;
+        insights.pendingKey = null;
         return insights;
       })
       .catch(function () {
-        insights.key = key;
-        insights.pending = null;
+        if (generation === pageState.insightGeneration) {
+          insights.key = key;
+          insights.pending = null;
+          insights.pendingKey = null;
+        }
         return insights;
       });
     return insights.pending;
@@ -949,6 +971,10 @@
    * 渲染前确保「当前锚点月」的洞察数据已就位：
    * 已经对上了就同步返回（正常重绘零开销）；没对上就异步补一次，回来再整体重绘一次。
    * 不在同步渲染路径里 await，避免翻页时整页卡住。
+   *
+   * v0.16.25（U10）：回写后必须两个条件同时成立才重绘 ——
+   * ① 页面仍停在发起请求的那个月（否则是过期响应）；② 缓存确实已经是这个月的
+   * （否则被代际保护丢掉过，重绘等于用旧数据再画一遍，会永远卡住）。
    */
   function ensureInsights() {
     var key = insightMonthKey();
@@ -957,8 +983,10 @@
     }
     pageState.insightFetchingKey = key;
     loadInsights(false).then(function () {
-      pageState.insightFetchingKey = null;
-      if (insightMonthKey() === key) {
+      if (pageState.insightFetchingKey === key) {
+        pageState.insightFetchingKey = null;
+      }
+      if (insightMonthKey() === key && insights.key === key) {
         renderAll();
       }
     });
@@ -1917,6 +1945,34 @@
   }
 
   /**
+   * 桑基节点名去重（v0.16.25 U10 修复）。
+   *
+   * ECharts 5.5.1 的 sankey 要求节点名全局唯一：一旦出现两个同名节点，
+   * `getInitialData()` 里会把 `nodesMap[name]` 解成 undefined，直接抛
+   * `Cannot set properties of undefined (setting 'dataIndex')`。
+   * 更糟的是抛错后实例会变成「没有 series 的空壳」，连 clear() 都救不回来
+   * —— 标题 / 文案继续更新，画布却永远停在上一张图，这就是「切换页面数据一直不刷新」。
+   *
+   * 这里保证落进 option 的 name 唯一，展示用原名放 display 字段
+   * （sankeyOption 的 label / tooltip 都优先读 display，所以用户看到的还是干净分类名）。
+   */
+  function uniqueSankeyName(rawName, used) {
+    var base = String(rawName || "未分类");
+    if (!used[base]) {
+      used[base] = true;
+      return base;
+    }
+    var index = 2;
+    var candidate = base + "·" + index;
+    while (used[candidate]) {
+      index += 1;
+      candidate = base + "·" + index;
+    }
+    used[candidate] = true;
+    return candidate;
+  }
+
+  /**
    * 本地兜底桑基：收入分类 → 「本月可用资金」 → 支出分类。
    * 收支差额单独成一条「结余留存」边，保证三条腿的流量守恒（桑基图失衡会很难看）。
    */
@@ -1929,29 +1985,67 @@
     var incomeList = topGroupsWithRest(groups.income, incomeLimit);
     var expenseList = topGroupsWithRest(groups.expense, expenseLimit);
     if (!incomeList.length || !expenseList.length) {
-      return { nodes: [], links: [], meta: meta };
+      return { nodes: [], links: [], meta: meta, from: "local" };
     }
-    var poolName = "本月可用资金";
+    // 中间层名称先占位，避免某个用户分类恰好叫「本月可用资金」时撞名
+    var used = {};
+    var poolLabel = "本月可用资金";
+    var poolName = uniqueSankeyName(poolLabel, used);
     var nodes = [];
     var links = [];
     incomeList.forEach(function (item) {
-      nodes.push({ name: item.name, kind: "income", depth: 0, value: item.value });
-      links.push({ source: item.name, target: poolName, value: item.value });
+      var nodeName = uniqueSankeyName(item.name, used);
+      nodes.push({
+        name: nodeName,
+        display: item.name,
+        kind: "income",
+        depth: 0,
+        value: item.value,
+      });
+      links.push({ source: nodeName, target: poolName, value: item.value });
     });
-    nodes.push({ name: poolName, kind: "pool", depth: 1, value: groups.incomeTotal });
+    nodes.push({
+      name: poolName,
+      display: poolLabel,
+      kind: "pool",
+      depth: 1,
+      value: groups.incomeTotal,
+    });
     expenseList.forEach(function (item) {
-      nodes.push({ name: item.name, kind: "expense", depth: 2, value: item.value });
-      links.push({ source: poolName, target: item.name, value: item.value });
+      var nodeName = uniqueSankeyName(item.name, used);
+      nodes.push({
+        name: nodeName,
+        display: item.name,
+        kind: "expense",
+        depth: 2,
+        value: item.value,
+      });
+      links.push({ source: poolName, target: nodeName, value: item.value });
     });
     var rest = round2(groups.incomeTotal - groups.expenseTotal);
     if (rest > 0) {
       // 有结余：池子 → 留存
-      nodes.push({ name: "结余留存", kind: "rest", depth: 2, value: rest });
-      links.push({ source: poolName, target: "结余留存", value: rest });
+      var restLabel = "结余留存";
+      var restName = uniqueSankeyName(restLabel, used);
+      nodes.push({
+        name: restName,
+        display: restLabel,
+        kind: "rest",
+        depth: 2,
+        value: rest,
+      });
+      links.push({ source: poolName, target: restName, value: rest });
     } else if (rest < 0) {
       // 花超了：补一条「动用结余」流入，让桑基依然守恒
-      var deficitName = "动用结余";
-      nodes.push({ name: deficitName, kind: "rest", depth: 0, value: Math.abs(rest) });
+      var deficitLabel = "动用结余";
+      var deficitName = uniqueSankeyName(deficitLabel, used);
+      nodes.push({
+        name: deficitName,
+        display: deficitLabel,
+        kind: "rest",
+        depth: 0,
+        value: Math.abs(rest),
+      });
       links.push({ source: deficitName, target: poolName, value: Math.abs(rest) });
     }
     return { nodes: nodes, links: links, meta: meta, from: "local" };
@@ -1981,14 +2075,19 @@
       return null;
     }
     var cleanNodes = [];
+    // U10 修复：节点名必须全局唯一，否则 ECharts sankey 会抛错并把实例打成空壳。
+    // 后端已经会给撞名节点加后缀，这里再兜一层：同名节点只保留第一个，
+    // 指向它的连线仍然能正确挂到唯一那个节点上（绝不把重名数据塞进 option）。
+    var names = {};
     nodes.forEach(function (node) {
       if (!node) {
         return;
       }
       var name = typeof node === "string" ? node : String(node.name || node.id || "");
-      if (!name) {
+      if (!name || names[name]) {
         return;
       }
+      names[name] = true;
       // layer → kind：收入=绿、账户=品牌色、支出=红，沿用全站语义色
       var layer = String(node.layer || "");
       var kind = node.kind || "auto";
@@ -2008,10 +2107,6 @@
         display: String(node.display || name),
         depth: typeof node.depth === "number" ? node.depth : undefined,
       });
-    });
-    var names = {};
-    cleanNodes.forEach(function (node) {
-      names[node.name] = true;
     });
     var cleanLinks = [];
     links.forEach(function (link) {
@@ -2154,16 +2249,20 @@
           if (!params) {
             return "";
           }
+          // 切月重绘的瞬间，ECharts 可能把上一张图的 params 传给新 formatter，
+          // params.data 会短暂变 undefined —— 这里必须容错，否则每次悬停切月都会
+          // 抛 "Cannot read properties of undefined (reading 'source')"。
+          var data = params.data || {};
           if (params.dataType === "edge") {
             return (
-              (displayMap[params.data.source] || params.data.source) +
+              (displayMap[data.source] || data.source || "") +
               " → " +
-              (displayMap[params.data.target] || params.data.target) +
+              (displayMap[data.target] || data.target || "") +
               "<br/>" +
-              moneySafe(params.data.value)
+              moneySafe(data.value)
             );
           }
-          return (displayMap[params.name] || params.name) + "<br/>" + moneySafe(params.value);
+          return (displayMap[params.name] || params.name || "") + "<br/>" + moneySafe(params.value);
         },
       },
       series: [
@@ -2263,8 +2362,285 @@
   }
 
   /**
+   * 资金流向卡的「视图计算」：纯计算，不碰 DOM、不碰 ECharts 实例。
+   * 返回 {mode, title, noteText, noteVisible, source, month, option} —— 四要素同一份来源，
+   * 保证标题 / 副标题 / 说明 / 画布永远同一个模式（v0.16.25 U10 修复的核心）。
+   *
+   * X1（2026-12-09）：形态由 pageState.flowMode 决定，不再只由「数据够不够」自动降级：
+   *   - "auto"  ：数据够走桑基、不够走雷达（默认，与旧行为完全一致）
+   *   - "sankey"：强制桑基。**数据不足时不出破图**，返回 mode="empty" 的引导态
+   *   - "radar" ：强制雷达（不看数据够不够）
+   *
+   * @param {object} info  anchorMonthInfo()
+   * @param {boolean} forceRadar 渲染兜底：桑基画不出来时强制走雷达（优先级最高）
+   */
+  function sankeyView(info, forceRadar) {
+    var meta = info || anchorMonthInfo();
+    var key = meta.key;
+    // ① 只用「当前锚点月」的后端数据：切换月份的瞬间 insights 还停在上个月，
+    //    直接拿来用会让 11 月的卡片里出现 10 月的账户 / 合计（异步回来之前一直是错的）。
+    //    月份对不上就先走本地聚合，等异步数据回来再覆盖一次。
+    var remote = insights.key === key ? insights.sankey : null;
+    if (remote && remote.month && String(remote.month).indexOf(key) !== 0) {
+      remote = null;
+    }
+    var data = normalizeRemoteSankey(remote) || localSankey(meta);
+    var hasEnough =
+      !!data &&
+      data.nodes.length >= SANKEY_MIN_NODES &&
+      data.links.length >= SANKEY_MIN_LINKS;
+    // ② 形态决策：forceRadar（渲染兜底）> 用户手动选择 > 自动
+    var want = forceRadar ? "radar" : pageState.flowMode || "auto";
+    if (want === "sankey" && !hasEnough) {
+      // ③ 强制桑基但数据不够：给引导，不画破图、不白屏（option 留 null，由 renderSankey 出引导层）
+      return {
+        mode: "empty",
+        requested: "sankey",
+        title: "资金流向",
+        noteText: "本月数据太少，画不出资金流向",
+        noteVisible: true,
+        source: (data && data.from) || "local",
+        month: key,
+        option: null,
+      };
+    }
+    var enough = !forceRadar && want !== "radar" && hasEnough;
+    if (enough) {
+      var counts = { income: 0, account: 0, pool: 0, expense: 0, rest: 0, auto: 0 };
+      data.nodes.forEach(function (node) {
+        counts[node.kind] = (counts[node.kind] || 0) + 1;
+      });
+      var parts = [];
+      if (counts.income) {
+        parts.push("收入 " + counts.income + " 类");
+      }
+      if (counts.account) {
+        parts.push("账户 " + counts.account + " 个");
+      }
+      if (counts.pool) {
+        parts.push("资金池 " + counts.pool + " 个");
+      }
+      if (counts.expense) {
+        parts.push("支出 " + counts.expense + " 类");
+      }
+      if (counts.rest) {
+        parts.push("结余 " + counts.rest + " 支");
+      }
+      var total = data.totalExpense || monthFlowGroups(meta).expenseTotal;
+      return {
+        mode: "sankey",
+        requested: want,
+        title: "资金流向",
+        noteText: parts.join(" → ") + (total > 0 ? " · 合计 " + moneySafe(total) : ""),
+        noteVisible: true,
+        source: data.from || "local",
+        month: key,
+        option: sankeyOption(data),
+      };
+    }
+    var result = balanceScores(meta);
+    return {
+      mode: "radar",
+      requested: want,
+      title: "消费均衡度",
+      noteText: result.tracked > 0
+        ? "均衡得分 " + result.score + " / 100 · 可归类支出 " + moneySafe(result.tracked)
+        : "本月支出太少，还画不出资金流向",
+      noteVisible: result.tracked > 0,
+      source: "local",
+      month: key,
+      option: radarOption(result),
+    };
+  }
+
+  /**
+   * X1：资金流向卡头部的「自动 / 桑基 / 雷达」切换按钮。
+   *
+   * 模板 templates/index.html 不归本文件管（也不允许改），所以按钮由 JS 注入，
+   * class 沿用 U3「饼图 / 环形」那一套（.chart-series-switch / .chart-series-btn），
+   * 样式、响应式换行、深色模式全部自动对齐，视觉上与分类占比卡一致。
+   * 幂等：已注入过就直接返回。
+   */
+  function ensureFlowButtons() {
+    var card = $("chart-sankey-card");
+    if (!card) {
+      return;
+    }
+    var head = card.querySelector(".chart-card-head");
+    if (!head || head.querySelector("[data-chart-flow-mode]")) {
+      return;
+    }
+    var wrap = document.createElement("div");
+    wrap.className = "chart-series-switch";
+    wrap.setAttribute("role", "group");
+    wrap.setAttribute("aria-label", "切换资金流向图表形态");
+    [
+      ["auto", "自动"],
+      ["sankey", "桑基"],
+      ["radar", "雷达"],
+    ].forEach(function (item) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "chart-series-btn";
+      button.setAttribute("data-chart-flow-mode", item[0]);
+      button.setAttribute("aria-pressed", "false");
+      button.textContent = item[1];
+      wrap.appendChild(button);
+    });
+    // 插到标题后面：与分类占比卡的结构（h3 → switch → sub → 全屏按钮）保持一致
+    var title = head.querySelector("h3");
+    if (title && title.nextSibling) {
+      head.insertBefore(wrap, title.nextSibling);
+    } else {
+      head.insertBefore(wrap, head.firstChild);
+    }
+  }
+
+  /** X1：同步「自动 / 桑基 / 雷达」按钮的高亮与 aria-pressed（与 syncCategoryModeButtons 同约定） */
+  function syncFlowModeButtons() {
+    var buttons = document.querySelectorAll("[data-chart-flow-mode]");
+    Array.prototype.forEach.call(buttons, function (button) {
+      var active = button.getAttribute("data-chart-flow-mode") === pageState.flowMode;
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+  }
+
+  /** X1：清掉画布上的引导层（重绘成图之前必须清，否则会叠在图上面） */
+  function clearFlowGuide(element) {
+    if (!element) {
+      return;
+    }
+    var old = element.querySelector("[data-flow-guide]");
+    while (old) {
+      old.parentNode.removeChild(old);
+      old = element.querySelector("[data-flow-guide]");
+    }
+  }
+
+  /**
+   * X1：强制桑基但数据不足时的引导层。
+   * 只在 mode === "empty" 时出现。**不渲染破图、不白屏**。
+   * 文案「本月数据太少，画不出资金流向」已经由 #chart-sankey-note 那一行承载
+   * （.chart-insight-line 只要有文字就一定显示），这里只放「切到雷达」这个动作，
+   * 避免同一句话在卡上出现两次。
+   * 引导按钮同样带 data-chart-flow-mode，走全局 click 委托，不需要单独绑定。
+   */
+  function paintFlowGuide(element) {
+    if (!element) {
+      return;
+    }
+    clearFlowGuide(element);
+    var box = document.createElement("div");
+    box.setAttribute("data-flow-guide", "1");
+    box.style.cssText =
+      "height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;" +
+      "gap:12px;padding:16px;text-align:center;";
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "chart-series-btn active";
+    button.setAttribute("data-chart-flow-mode", "radar");
+    button.setAttribute("aria-pressed", "false");
+    button.textContent = "切到雷达";
+    box.appendChild(button);
+    element.appendChild(box);
+  }
+
+  /**
+   * 把「视图」一次性写到卡片上：文案 + data-* 属性 + 画布。
+   * 顺序很关键 —— 先算完整体，再一次性落地，任何一步失败都不会留下
+   * 「标题是桑基、画布还是雷达」的中间态。
+   */
+  function paintSankey(view, element, title, sub, note, info) {
+    if (sub) {
+      sub.textContent = (info || anchorMonthInfo()).month + 1 + " 月";
+    }
+    if (title) {
+      title.textContent = view.title;
+    }
+    if (note) {
+      note.textContent = view.noteText;
+      note.classList.toggle("is-visible", view.noteVisible !== false);
+    }
+    if (element) {
+      element.setAttribute("data-chart-mode", view.mode);
+      element.setAttribute("data-chart-source", view.source || "local");
+      element.setAttribute("data-chart-month", view.month || "");
+      // X1：额外记一份「用户请求的形态」，验收脚本可直接断言三态（auto / sankey / radar）
+      element.setAttribute("data-flow-mode", pageState.flowMode || "auto");
+    }
+  }
+
+  /**
+   * 安全地 setOption（每次重绘换一个干净实例）。
+   *
+   * 两个坑都必须堵住：
+   *
+   * ① **实例被打成空壳**：ECharts 5.5.1 的 sankey 遇到异常数据（典型：同名节点）会抛
+   *    `Cannot set properties of undefined (setting 'dataIndex')`，之后实例变成「没有
+   *    series 的空壳」——再 setOption 不报错也不画东西，连 clear() 都救不回来。
+   *    这就是「切了页面数据一直不刷新」的物理原因。只能 dispose() 重建。
+   *
+   * ② **残留 tooltip 视图**：`setOption(option, true)`（notMerge）会在内部重建组件，
+   *    而旧的 tooltip DOM 只有在 dispose 时才真正回收。鼠标停在卡片上切月份时，
+   *    残留的 tooltip 视图会对着已销毁的节点写 innerHTML，抛出
+   *    `Cannot set properties of null (setting 'innerHTML')`。
+   *
+   * 两者用同一个办法解决：**重绘前先 dispose，再 init 一个全新实例**。
+   * 代价是一次 init（毫秒级），换来的是画布、tooltip、事件绑定全部干净，
+   * 也顺带让「桑基 ↔ 雷达」切换时旧图元素彻底消失。
+   *
+   * 返回 true=已按该 option 渲染；false=渲染失败（调用方负责降级雷达）。
+   */
+  function applySankeyOption(element, option) {
+    if (!element || typeof window.echarts === "undefined") {
+      return false;
+    }
+    try {
+      if (pageState.sankeyChart) {
+        try {
+          pageState.sankeyChart.dispose();
+        } catch (disposeError) {
+          // 已经是销毁态，忽略
+        }
+        pageState.sankeyChart = null;
+      }
+      // X1：引导层是纯 DOM，必须在 init 之前清掉，否则会叠在新图上面
+      clearFlowGuide(element);
+      var chart = window.echarts.init(element, null, { renderer: "canvas" });
+      pageState.sankeyChart = chart;
+      chart.resize();
+      chart.setOption(option, true);
+      var current = chart.getOption();
+      if (!current || !current.series || !current.series.length) {
+        throw new Error("sankey chart lost its series");
+      }
+      return true;
+    } catch (error) {
+      try {
+        if (pageState.sankeyChart) {
+          pageState.sankeyChart.dispose();
+        }
+      } catch (disposeError) {
+        // 忽略
+      }
+      pageState.sankeyChart = null;
+      return false;
+    }
+  }
+
+  /**
    * 资金流向卡：桑基优先，节点/连线不足或后端 insufficient 时降级雷达。
-   * 实际渲染模式写到画布的 data-chart-mode 上，验收脚本可直接断言。
+   *
+   * v0.16.25（U10）修复三件事：
+   *   1. 四要素同步：title / note / option / data-chart-mode 全部来自同一个 sankeyView()，
+   *      不再「先设标题、再算 option、最后 setOption」分三步落地。
+   *   2. 切月立刻用本地数据出图，不等异步 insights；后端数据只在月份对得上时才参与计算。
+   *   3. 画布渲染失败自动降级雷达并整卡重写，杜绝「标题桑基 / 图是雷达」的矛盾态。
+   *
+   * X1（2026-12-09）：接入「自动 / 桑基 / 雷达」手动切换。切换按钮、强制形态、
+   * 数据不足时的引导态全部走同一条「先算 view，再一次性落地」的路径，
+   * 所以手动切换与切月共用同一套四要素同步保证。
    */
   function renderSankey() {
     var element = $("chart-sankey-main");
@@ -2272,68 +2648,39 @@
     var sub = $("chart-sankey-sub");
     var note = $("chart-sankey-note");
     var info = anchorMonthInfo();
-    if (sub) {
-      sub.textContent = info.month + 1 + " 月";
-    }
+    ensureFlowButtons();
     if (!element || typeof window.echarts === "undefined") {
+      if (sub) {
+        sub.textContent = info.month + 1 + " 月";
+      }
       return;
     }
-    var data = normalizeRemoteSankey(insights.sankey) || localSankey(info);
-    var mode =
-      data && data.nodes.length >= SANKEY_MIN_NODES && data.links.length >= SANKEY_MIN_LINKS
-        ? "sankey"
-        : "radar";
-    var option;
-    if (mode === "sankey") {
-      if (title) {
-        title.textContent = "资金流向";
+    var view = sankeyView(info, false);
+    if (view.mode === "empty") {
+      // 强制桑基但本月数据不够：销毁实例、出引导层，绝不画破图 / 白屏
+      if (pageState.sankeyChart) {
+        try {
+          pageState.sankeyChart.dispose();
+        } catch (disposeError) {
+          // 已经是销毁态，忽略
+        }
+        pageState.sankeyChart = null;
       }
-      if (note) {
-        var counts = { income: 0, account: 0, pool: 0, expense: 0, rest: 0, auto: 0 };
-        data.nodes.forEach(function (node) {
-          counts[node.kind] = (counts[node.kind] || 0) + 1;
-        });
-        var parts = [];
-        if (counts.income) {
-          parts.push("收入 " + counts.income + " 类");
-        }
-        if (counts.account) {
-          parts.push("账户 " + counts.account + " 个");
-        }
-        if (counts.pool) {
-          parts.push("资金池 " + counts.pool + " 个");
-        }
-        if (counts.expense) {
-          parts.push("支出 " + counts.expense + " 类");
-        }
-        if (counts.rest) {
-          parts.push("结余 " + counts.rest + " 支");
-        }
-        var total = data.totalExpense || monthFlowGroups(info).expenseTotal;
-        note.textContent = parts.join(" → ") + (total > 0 ? " · 合计 " + moneySafe(total) : "");
-        note.classList.add("is-visible");
-      }
-      option = sankeyOption(data);
-    } else {
-      var result = balanceScores(info);
-      if (title) {
-        title.textContent = "消费均衡度";
-      }
-      if (note) {
-        note.textContent = result.tracked > 0
-          ? "均衡得分 " + result.score + " / 100 · 可归类支出 " + moneySafe(result.tracked)
-          : "本月支出太少，还画不出资金流向";
-        note.classList.toggle("is-visible", result.tracked > 0);
-      }
-      option = radarOption(result);
+      clearFlowGuide(element);
+      paintFlowGuide(element);
+      paintSankey(view, element, title, sub, note, info);
+      syncFlowModeButtons();
+      return;
     }
-    if (!pageState.sankeyChart) {
-      pageState.sankeyChart = window.echarts.init(element, null, { renderer: "canvas" });
+    var rendered = applySankeyOption(element, view.option);
+    if (!rendered && view.mode === "sankey") {
+      // 桑基画不出来（数据异常 / ECharts 内部报错）：连标题文案一起退回雷达，
+      // 保证用户在卡上看到的永远是一个自洽的图，而不是「标题桑基、tooltip 雷达」。
+      view = sankeyView(info, true);
+      applySankeyOption(element, view.option);
     }
-    pageState.sankeyChart.resize();
-    pageState.sankeyChart.setOption(option, true);
-    element.setAttribute("data-chart-mode", mode);
-    element.setAttribute("data-chart-source", (data && data.from) || "local");
+    paintSankey(view, element, title, sub, note, info);
+    syncFlowModeButtons();
   }
 
   /* ============ v0.16.20（F9）：消费人格徽章卡（镜像 dashboard-v017.js 的源节点） ============ */
@@ -2582,6 +2929,17 @@
     });
   }
 
+  /** 单卡渲染隔离：一张卡炸了不能拖垮整页，也不能挡住后面的「补拉洞察再重绘」 */
+  function safeCardRender(label, render) {
+    try {
+      render();
+    } catch (error) {
+      if (window.console && typeof window.console.warn === "function") {
+        window.console.warn("[charts] " + label + " 渲染失败，已跳过该卡", error);
+      }
+    }
+  }
+
   function renderAll() {
     var records = pageState.records || [];
     var range = periodRange(pageState.period, pageState.anchor);
@@ -2598,13 +2956,19 @@
     // v0.15.4：分类占比同样吃 range（start/end 过滤）+ palette（换肤重算）
     renderCategory(range);
     // v0.16.20（F9）：资金流向（桑基 / 降级雷达）
-    renderSankey();
+    // v0.16.25（U10）：这一卡曾经因为 ECharts 抛错把整个 renderAll 打断，
+    // 结果连末尾的 ensureInsights() 都没跑到 → 异步数据永远不补 → 卡面永久停在旧数据。
+    // 现在单卡失败只影响这一卡。
+    safeCardRender("资金流向", renderSankey);
     renderSummary(buckets, range);
     // v0.16.20（F9）：人格徽章卡跟着数据 / 主题一起刷新
     watchPersona();
     syncPeriodButtons();
     syncSeriesButtons();
     syncCategoryModeButtons();
+    // X1：资金流向「自动 / 桑基 / 雷达」按钮高亮
+    ensureFlowButtons();
+    syncFlowModeButtons();
     // B3-01：进页面 / 重绘时温和恢复上次选中的子菜单高亮（不强制滚动，避免打断阅读）
     syncSectionButtons(readStoredSection());
     // v0.16.20（F9）：记下本次渲染用的断点档位（resize 时据此判断要不要整页重绘）
@@ -2873,6 +3237,20 @@
           pageState.categoryMode = mode === "donut" ? "donut" : "pie";
           syncCategoryModeButtons();
           renderCategory(periodRange(pageState.period, pageState.anchor));
+        }
+        return;
+      }
+      // X1（2026-12-09）：资金流向「自动 / 桑基 / 雷达」切换，仅重绘该卡，不动其它图。
+      // 引导层里的「切到雷达」按钮用的是同一个 data-chart-flow-mode，走同一条委托。
+      var flowModeButton = event.target.closest("[data-chart-flow-mode]");
+      if (flowModeButton) {
+        var flowMode = flowModeButton.getAttribute("data-chart-flow-mode");
+        var nextFlow =
+          flowMode === "sankey" || flowMode === "radar" ? flowMode : "auto";
+        if (nextFlow !== pageState.flowMode) {
+          pageState.flowMode = nextFlow;
+          syncFlowModeButtons();
+          safeCardRender("资金流向", renderSankey);
         }
         return;
       }

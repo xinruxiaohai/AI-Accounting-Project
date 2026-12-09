@@ -179,16 +179,75 @@
     return { main: "公历 " + item.date, sub: "" };
   }
 
+  /* ---------- 重复规则：必须带「起始日」约束 ----------
+   * v0.16.24-C3 修复：原实现只比「月-日」，导致起始年在未来的「元旦 2027」
+   * 也在 2026-01-01 被判为发生。正确语义：
+   *   yearly  = 从起始日期起，每年同月同日发生（起始年之前不发生）
+   *   monthly = 从起始日期起，每月同日发生（起始日之前不发生）
+   */
   function occursOn(item, key) {
     if (!item || !/^\d{4}-\d{2}-\d{2}$/.test(key)) return false;
     if (item.date === key) return true;
+    if (item.repeat === "none") return false;
+    if (key < item.date.slice(0, 4) + "-01-01") return false; // 起始年之前一律不发生
     if (item.repeat === "yearly") {
-      return item.date.slice(5) === key.slice(5);
+      if (item.date.slice(0, 4) > key.slice(0, 4)) return false;
+      return item.date.slice(5) === key.slice(5) && !isVariableDateHoliday(item);
     }
     if (item.repeat === "monthly") {
-      return item.date.slice(8) === key.slice(8);
+      return item.date.slice(8) === key.slice(8) && item.date <= key;
     }
     return false;
+  }
+
+  /* 春节 / 端午 / 中秋这类农历节日，公历日期逐年在变，但后端默认数据统一写的是
+   * repeat=yearly。纯按「同月同日」重复会让「春节 2026（02-17）」在 2027-02-17 假发生。
+   * 这里按数据自身判断：同名节假日出现两种以上「月-日」→ 视为日期逐年变的节日，
+   * 只在精确那一天发生。元旦 / 劳动节 / 国庆节月日恒定，重复行为不受影响。
+   */
+  var holidayGuard = { for: null, titles: {} };
+
+  function holidayGuardMap() {
+    if (holidayGuard.for === state.items) return holidayGuard.titles;
+    var map = {};
+    var seen = {};
+    for (var i = 0; i < state.items.length; i += 1) {
+      var it = state.items[i];
+      if (!it.is_holiday) continue;
+      var base = stripYear(it.title);
+      if (!base) continue;
+      if (!seen[base]) seen[base] = {};
+      seen[base][it.date.slice(5)] = 1;
+    }
+    for (var name in seen) {
+      if (Object.prototype.hasOwnProperty.call(seen, name) &&
+          Object.keys(seen[name]).length > 1) {
+        map[name] = 1;
+      }
+    }
+    holidayGuard.for = state.items;
+    holidayGuard.titles = map;
+    return map;
+  }
+
+  function isVariableDateHoliday(item) {
+    if (!item || !item.is_holiday) return false;
+    var map = holidayGuardMap();
+    return !!map[stripYear(item.title)];
+  }
+
+  /* 标题里的年份对日历格子是冗余信息（格子本身就在某年某月里），去掉后再截断，
+   * 这样「元旦 2026」在格子里显示为「元旦」，一屏能看清内容。 */
+  function stripYear(title) {
+    var t = String(title == null ? "" : title).trim();
+    var m = t.match(/^(.*?)[\s·・\-—~至]*((?:19|20|21)\d{2})\s*年?$/);
+    if (m && m[1] && m[1].replace(/\s+/g, "")) return m[1].trim();
+    return t;
+  }
+  /* 供格子/列表复用：把标题压成「去掉年份 + 去多余空格」的短标签 */
+  function shortTitle(item) {
+    var t = stripYear(item && item.title).replace(/\s+/g, "");
+    return t || String((item && item.title) || "提醒");
   }
 
   function sortedItems(list) {
@@ -713,26 +772,123 @@
     }
   }
 
-  /* ---------- 日历叠加层：圆点 + 当日日程 ---------- */
+  /* ---------- 日历格子叠加层：日程标题碎片（圆点升级版） ----------
+   * 用户反馈「日历上显示的信息太少了，还必须看下面才知道是什么内容」，
+   * 所以把原来的小圆点换成真·文字：每格最多 2 行、每行按可用宽度截断，
+   * 节假日优先、超出条数用 +N 角标。
+   * 铁律：格子高度绝对不能变 —— 全部节点 position:absolute，不参与 flex 布局。
+   */
+  var CELL_FONT = 9;       // px，与 .zhz-sched-celllabel 的 font-size 一致
+  var CELL_LINE = 10;      // px，与 .zhz-sched-celllabel 的 line-height 一致
+  var CELL_MAX_LINES = 2;  // 桌面最多 2 行
+  var CELL_MAX_CHARS = 4;  // 桌面每条最多 4 个字（超出补 …）
+
+  function toChars(text) {
+    var str = String(text == null ? "" : text);
+    if (typeof Array.from === "function") {
+      try { return Array.from(str); } catch (e) { /* 老内核降级 */ }
+    }
+    return str.split("");
+  }
+
+  function clipText(text, budget) {
+    var chars = toChars(text);
+    var max = Math.max(1, budget);
+    if (chars.length <= max) return chars.join("");
+    return chars.slice(0, Math.max(1, max - 1)).join("") + "…";
+  }
+
+  /* 手机窄格专用：不加省略号，硬取前 n 个字。
+     21px 内宽放不下「银…」（省略号自己就占一格），但放得下「银行」两个字。 */
+  function clipTight(text, n) {
+    var chars = toChars(text);
+    return chars.slice(0, Math.max(1, n)).join("");
+  }
+
+  /* 格子内排序：节假日优先 → 当天精确命中的优先（比"重复推导出来的"更可信）
+     → 时间早的优先 → 标题短的优先（窄格里更可能完整显示） */
+  function cellOrder(list, key) {
+    return list.slice().sort(function (a, b) {
+      return (Number(!!b.is_holiday) - Number(!!a.is_holiday)) ||
+        (Number(b.date === key) - Number(a.date === key)) ||
+        String(a.time || "99:99").localeCompare(String(b.time || "99:99")) ||
+        shortTitle(a).length - shortTitle(b).length;
+    });
+  }
+
   function applyDots() {
     var cells = document.querySelectorAll("#calendar-grid .cal-cell[data-date]");
     for (var i = 0; i < cells.length; i += 1) {
       var cell = cells[i];
-      var old = cell.querySelector("." + TAG + "-dots");
-      if (old) old.parentNode.removeChild(old);
+      var olds = cell.querySelectorAll("." + TAG + "-dots, ." + TAG + "-celllabels, ." +
+        TAG + "-cellmore");
+      for (var o = 0; o < olds.length; o += 1) {
+        if (olds[o].parentNode) olds[o].parentNode.removeChild(olds[o]);
+      }
       var key = cell.getAttribute("data-date");
       var list = state.items.filter(function (it) { return occursOn(it, key); });
-      if (!list.length) continue;
+      if (!list.length) continue; // 无日程日：不留任何占位符
+
       var wrap = document.createElement("span");
-      wrap.className = TAG + "-dots";
+      wrap.className = TAG + "-celllabels";
       wrap.setAttribute("aria-hidden", "true");
-      wrap.title = list.length + " 条日程";
-      for (var j = 0; j < Math.min(list.length, 3); j += 1) {
-        var dot = document.createElement("i");
-        dot.className = TAG + "-dot";
-        wrap.appendChild(dot);
-      }
       cell.appendChild(wrap);
+
+      // 量出真实可用空间：从日期数字下方，到「收支结」数字上方（没有数字就到格子底部）
+      var dayEl = cell.querySelector(".cal-day");
+      var dayBottom = dayEl ? dayEl.offsetTop + dayEl.offsetHeight : 18;
+      var top = Math.ceil(dayBottom + 1);
+      var fig = cell.querySelector(".cal-figures");
+      var limit = fig && fig.offsetTop > top ? fig.offsetTop : cell.clientHeight;
+      // 手机窄格：右下角留给 +N 角标，字数区域再往上收 9px，避免和角标贴在一起
+      var compact = cell.clientWidth < 46;
+      var reserve = compact ? 9 : 0;
+      wrap.style.top = top + "px";
+      var avail = limit - top - 2 - reserve;
+      var lines = Math.floor(avail / CELL_LINE);
+      if (lines > CELL_MAX_LINES) lines = CELL_MAX_LINES;
+      if (lines < 0) lines = 0;
+      var rest = 0;
+      wrap.style.maxHeight = (lines * CELL_LINE) + "px";
+
+      if (lines > 0) {
+        // 桌面按「最多 4 个字 + …」截断；手机窄格只放得下 2 个字，就不浪费一格放省略号
+        var budget = compact ? 2 : CELL_MAX_CHARS;
+        var ordered = cellOrder(list, key);
+        // 只对「节假日」去重：跨年重复的「元旦 2026 / 元旦 2027」在格子里都只是「元旦」，
+        // 显示两遍会像 BUG。普通日程即便标题相同也逐条列出（可能是两件不同的事），
+        // 超出的部分交回 +N 角标，条数不丢。
+        var uniq = [];
+        var seenLabel = {};
+        for (var u = 0; u < ordered.length; u += 1) {
+          var txt = compact ? clipTight(shortTitle(ordered[u]), 2)
+            : clipText(shortTitle(ordered[u]), budget);
+          var dupKey = ordered[u].is_holiday ? "H:" + txt : "";
+          if (dupKey && seenLabel[dupKey]) continue;
+          if (dupKey) seenLabel[dupKey] = 1;
+          uniq.push({ text: txt, holiday: !!ordered[u].is_holiday });
+        }
+        var shown = Math.min(lines, uniq.length);
+        var html = "";
+        for (var j = 0; j < shown; j += 1) {
+          html += '<b class="' + TAG + '-celllabel' +
+            (uniq[j].holiday ? " is-holiday" : "") + '">' +
+            esc(uniq[j].text) + "</b>";
+        }
+        wrap.innerHTML = html;
+        rest = uniq.length - shown;
+      } else {
+        // 一点空间都没有（极少见）：撤掉文字，只留 +N 角标
+        if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+        rest = list.length;
+      }
+
+      if (rest > 0) {
+        var more = document.createElement("i");
+        more.className = TAG + "-cellmore";
+        more.textContent = "+" + rest;
+        cell.appendChild(more);
+      }
     }
   }
 

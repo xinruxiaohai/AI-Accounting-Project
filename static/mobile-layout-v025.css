@@ -1,0 +1,1235 @@
+/* ==========================================================================
+ * v0.16.25 · M1 · 手机端布局重排（全部规则关在 ≤768px，桌面端零影响）
+ *
+ * 依据：temp/20261209_竞品设计规范.md（APK 逆向 + 4 张竞品截图取色）
+ * 边界：本文件是「唯一新增样式文件」。不改 DOM、不改 JS；
+ *       templates/index.html 只在 </body> 前加一行 link。
+ *
+ * 六项：
+ *   1 我的页 15 张大卡 → 4 列图标网格（一屏 ≥12 入口）
+ *   2 首页支出卡 ≤130px 暖琥珀渐变 + 预算卡 ≤190px 横向三段
+ *   3 底部导航 5 tab 均分 + 右下角橙色悬浮记账键（不占 tab 格）
+ *   4 资产页 2×2 统计格 + 32px 品牌圆标账户行
+ *   5 日历今天绿色实心高亮 + 底栏单行月结余/日均
+ *   6 吉祥物投影 + 尺寸 + 让位给记账键
+ *
+ * 优先级：style.css 里有大量 !important，本文件统一用 !important +
+ *         更长选择器；且 link 放在 </body> 前（后加载，同特异性胜出）。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* ======================================================================
+   * 0. 全局：暖米页面背景 + 底部让位（悬浮记账键 / 吉祥物）
+   * ==================================================================== */
+  html:not([data-theme="dark"]),
+  html:not([data-theme="dark"]) body {
+    background: #F0E0C8 !important;
+    background-image: linear-gradient(180deg, #F0E0C8 0%, #F8E4C1 100%) !important;
+    background-attachment: fixed !important;
+    color: #221F1A;
+  }
+  html:not([data-theme="dark"]) .app,
+  html:not([data-theme="dark"]) .main,
+  html:not([data-theme="dark"]) .content,
+  html:not([data-theme="dark"]) .page,
+  html:not([data-theme="dark"]) .dash-grid,
+  html:not([data-theme="dark"]) .dash-center,
+  html:not([data-theme="dark"]) .dash-rail {
+    background: transparent !important;
+    background-image: none !important;
+  }
+  /* 卡片统一竞品白。
+     ⚠️ 必须排除 .zhz-cover-applied：cover-picker 把用户选的封面图写在该卡片的
+     inline background-image 上，本条 `background` 简写会把它重置成 none，
+     用户在封面库选完封面在手机端就什么都看不到（W2 验收 P0）。
+     同理排除后 W1 的 `.zhz-cover-applied { border-color: transparent }` 才不会被
+     本条 (0,2,1)+!important 压掉。 */
+  html:not([data-theme="dark"]) .panel:not(.zhz-cover-applied) {
+    background: #FCFCFC !important;
+    border-color: rgba(34, 31, 26, 0.06) !important;
+    border-radius: 16px !important;
+    box-shadow: 0 1px 3px rgba(34, 31, 26, 0.05), 0 6px 16px rgba(34, 31, 26, 0.04) !important;
+  }
+
+  /* 底部让位：底栏 65 + 悬浮记账键 56 + 吉祥物 52 + 余量 ≈ 161px
+     ⚠️ 不能加在 .content / .main 上（M2 验收 P1，实测无效）：
+       - 真正的滚动容器是 .main（overflow-y:auto），但它的 padding-bottom 落在自己
+         820px 的 border-box 里；而 .content 的后代早已溢出到 3500~25325px，
+         溢出内容把 padding 区整段盖住 → padding 不产生任何额外可滚动空间。
+       - .content 同理（overflow:visible、盒高只有 ~595px）。
+     正确做法：把让位加在「每个页面最后一个直接子元素」上 —— 它是真正决定
+     .main 可滚动溢出高度的那个盒子，给它加 padding-bottom 才会把 scrollHeight 顶高。 */
+  .page.active > *:last-child:not(script),
+  #page-profile .profile-grid {
+    padding-bottom: calc(var(--mtab-h, 65px) + 96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .content {
+    padding-bottom: 14px !important;
+  }
+  .main {
+    padding-bottom: 0 !important;
+  }
+
+  /* 【根因】.page 自带 padding:31px 24px 24px，叠上 .content 的 12px 后
+     两侧各留 36px —— 这就是用户抱怨的「屏幕两边为什么留这么多空白」。
+     压成 0，左右边距回到规范要求的 12px，内容宽 318 → 366。 */
+  .page,
+  #page-home,
+  #page-assets,
+  #page-bills,
+  #page-charts,
+  #page-profile {
+    padding: 0 !important;
+  }
+
+  /* ======================================================================
+   * 1【硬】我的页：15 张大卡 → 4 列图标网格
+   *    每格 = 44px 线性图标 + 下方 11~12px 文字，行高 88px
+   * ==================================================================== */
+  #page-profile .profile-grid {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    grid-auto-rows: 88px !important;
+    gap: 8px !important;
+    align-items: stretch !important;
+    margin: 0 !important;
+  }
+
+  /* 「常用功能」分组标题：纯 CSS 造一行，不动 DOM */
+  #page-profile .profile-grid::before {
+    content: "常用功能" !important;
+    grid-column: 1 / -1 !important;
+    display: block !important;
+    font-size: 12px !important;
+    line-height: 16px !important;
+    height: 16px !important;
+    color: #6B5B3E !important;
+    letter-spacing: 0.5px !important;
+    margin: 2px 0 0 !important;
+    padding: 0 2px !important;
+  }
+
+  /* 通用入口格（只管布局；配色 / 描边 / 投影见下一条，那条要排除 .zhz-cover-applied） */
+  #page-profile .profile-grid > .panel {
+    --m1-icon: none;
+    position: relative !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 4px !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    max-height: 88px !important;
+    margin: 0 !important;
+    padding: 6px 3px 4px !important;
+    border-radius: 14px !important;
+    text-align: center !important;
+    cursor: pointer !important;
+    overflow: hidden !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
+  /* 入口格配色：排除 .zhz-cover-applied，保留用户封面图与 W1 的 border-color:transparent */
+  #page-profile .profile-grid > .panel:not(.zhz-cover-applied) {
+    background: #FCFCFC !important;
+    background-image: none !important;
+    box-shadow: 0 1px 3px rgba(34, 31, 26, 0.06) !important;
+    border: 1px solid rgba(34, 31, 26, 0.05) !important;
+  }
+  #page-profile .profile-grid > .panel::after {
+    display: none !important;
+    content: none !important;
+  }
+  /* 44px 线性图标（每张卡用 --m1-icon 各自指定） */
+  #page-profile .profile-grid > .panel::before {
+    content: "" !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    width: 40px !important;
+    height: 40px !important;
+    background: var(--m1-icon) center / 40px 40px no-repeat !important;
+    opacity: 0.92 !important;
+  }
+
+  /* 标题：11.5px，最多两行 */
+  #page-profile .profile-grid > .panel > .export-head,
+  #page-profile .profile-grid > .panel > .profile-head {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    flex: 0 0 auto !important;
+  }
+  #page-profile .profile-grid > .panel > .export-head > h3,
+  #page-profile .profile-grid > .panel > .export-head > h2,
+  #page-profile .profile-grid > .panel > .profile-head > h2,
+  #page-profile .profile-grid > .panel > .profile-head > div > h2 {
+    font-size: 12px !important;
+    /* M2 P2-4：「导入 / 导出账单」在 85.5px 宽的格子里换行成孤字「单」。
+       text-wrap:balance 让浏览器把两行字数配平（导入 / 导出 + 账单），不再出现孤字。 */
+    text-wrap: balance !important;
+    line-height: 1.25 !important;
+    font-weight: 500 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    color: #221F1A !important;
+    white-space: normal !important;
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    overflow: hidden !important;
+    max-height: 30px !important;
+    width: 100% !important;
+  }
+
+  /* 描述 / 徽标 / 按钮 / 次要行：一律收起（整卡可点，委托走 data-card-action） */
+  #page-profile .profile-grid > .panel p,
+  #page-profile .profile-grid > .panel .debts-hint,
+  #page-profile .profile-grid > .panel .export-text,
+  #page-profile .profile-grid > .panel .contacts-hint,
+  #page-profile .profile-grid > .panel .album-hint,
+  #page-profile .profile-grid > .panel .trash-hint,
+  #page-profile .profile-grid > .panel .settings-hint,
+  #page-profile .profile-grid > .panel .profile-text,
+  #page-profile .profile-grid > .panel .profile-actions,
+  #page-profile .profile-grid > .panel .export-actions,
+  #page-profile .profile-grid > .panel .settings-actions,
+  #page-profile .profile-grid > .panel .irr-main,
+  #page-profile .profile-grid > .panel .irr-sub,
+  #page-profile .profile-grid > .panel .export-badge,
+  #page-profile .profile-grid > .panel .sub-entry-badge,
+  #page-profile .profile-grid > .panel .sub-entry-dot,
+  #page-profile .profile-grid > .panel .gold-entry-hint,
+  #page-profile .profile-grid > .panel .mr-entry-btn,
+  #page-profile .profile-grid > .panel .mtc-mini {
+    display: none !important;
+  }
+  /* 月度结单卡：monthly-report-v020.css 把它设成 grid-column:1/-1（跨整行），
+     网格里必须收成 1 格；同时撤掉它的 ::before 彩条 / ::after 光球，
+     并把 ::before 抢回来画 44px 线性图标（style.css:19859 用 (1,3,0)+!important 杀过它）。 */
+  #page-profile .profile-grid > .panel.mr-entry-card {
+    grid-column: auto !important;
+    padding: 6px 3px 4px !important;
+  }
+  #page-profile .profile-grid > .panel.mr-entry-card:not(.zhz-cover-applied) {
+    border-top: 1px solid rgba(34, 31, 26, 0.05) !important;
+    background: #FCFCFC !important;
+  }
+  #page-profile .profile-grid > .panel.mr-entry-card::before {
+    content: "" !important;
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    flex: 0 0 auto !important;
+    width: 40px !important;
+    height: 40px !important;
+    background: var(--m1-icon) center / 40px 40px no-repeat !important;
+    opacity: 0.92 !important;
+  }
+  #page-profile .profile-grid > .panel.mr-entry-card::after {
+    content: none !important;
+    display: none !important;
+  }
+
+  /* 「我的账本」卡 → 顶部身份条（跨 4 列），替代竞品的大头像头 */
+  #page-profile .profile-grid > .panel.profile-card {
+    order: -1 !important;
+    grid-column: 1 / -1 !important;
+    max-height: none !important;
+    height: 96px !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 14px !important;
+    padding: 12px 16px !important;
+    text-align: left !important;
+    cursor: default !important;
+    background: linear-gradient(135deg, #F8E8C8 0%, #F8E0A8 60%, #F8D090 100%) !important;
+    border: 0 !important;
+  }
+  #page-profile .profile-grid > .panel.profile-card::before {
+    width: 72px !important;
+    height: 72px !important;
+    border-radius: 50% !important;
+    background: #ffffff var(--m1-icon) center / 44px 44px no-repeat !important;
+    box-shadow: 0 4px 12px rgba(34, 31, 26, 0.14) !important;
+    opacity: 1 !important;
+  }
+  /* 原来的 70px 绿色 ¥ 圆头像让位给上面的线性图标 */
+  #page-profile .profile-grid > .panel.profile-card .profile-avatar {
+    display: none !important;
+  }
+  #page-profile .profile-grid > .panel.profile-card > .profile-head {
+    align-items: flex-start !important;
+    justify-content: center !important;
+    width: auto !important;
+    flex: 1 1 auto !important;
+  }
+  #page-profile .profile-grid > .panel.profile-card .profile-title {
+    font-size: 19px !important;
+    font-weight: 700 !important;
+    line-height: 1.3 !important;
+    max-height: none !important;
+    -webkit-line-clamp: 1 !important;
+    color: #221F1A !important;
+  }
+  #page-profile .profile-grid > .panel.profile-card .profile-sub {
+    display: block !important;
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    margin-top: 3px !important;
+  }
+
+  /* ---- 15 个入口的线性图标（24×24 viewBox，描边 #221F1A） ---- */
+  #monthly-report-entry-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l4 4v14H7z'/%3E%3Cpath d='M14 3v4h4'/%3E%3Cpath d='M10 12h5M10 16h5'/%3E%3C/svg%3E") !important;
+  }
+  #page-profile .profile-grid > .panel.profile-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z'/%3E%3Cpath d='M4 17.5A2.5 2.5 0 0 1 6.5 15H19'/%3E%3Cpath d='M9 8h6'/%3E%3C/svg%3E") !important;
+  }
+  .import-export-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4v11'/%3E%3Cpath d='m5 12 3 3 3-3'/%3E%3Cpath d='M16 20V9'/%3E%3Cpath d='m13 12 3-3 3 3'/%3E%3C/svg%3E") !important;
+  }
+  #invest-overview-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.2'/%3E%3Cpath d='M12 3.8V12l5.8 3.4'/%3E%3C/svg%3E") !important;
+  }
+  #invest-return-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 17 10 11l3.5 3.5L20 8'/%3E%3Cpath d='M15 8h5v5'/%3E%3C/svg%3E") !important;
+  }
+  #debt-manager-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h14l-3-3'/%3E%3Cpath d='M20 16H6l3 3'/%3E%3C/svg%3E") !important;
+  }
+  #fixed-deposit-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10 12 4l9 6'/%3E%3Cpath d='M6 10v8M10 10v8M14 10v8M18 10v8'/%3E%3Cpath d='M3 20h18'/%3E%3C/svg%3E") !important;
+  }
+  #invoice-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E") !important;
+  }
+  #contacts-panel {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='9' r='3.2'/%3E%3Cpath d='M3.5 19c1-3 3-4.5 5.5-4.5s4.5 1.5 5.5 4.5'/%3E%3Cpath d='M16 8h5M16 12h5'/%3E%3C/svg%3E") !important;
+  }
+  #album-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Ccircle cx='8.5' cy='10' r='1.6'/%3E%3Cpath d='m4 18 5-5 3.5 3.5 2.5-2.5 5 5'/%3E%3C/svg%3E") !important;
+  }
+  #trash-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16'/%3E%3Cpath d='M9 7V5h6v2'/%3E%3Cpath d='M6 7l1 13h10l1-13'/%3E%3Cpath d='M10 11v6M14 11v6'/%3E%3C/svg%3E") !important;
+  }
+  #settings-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6'/%3E%3C/svg%3E") !important;
+  }
+  #gold-entry-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 8h9l2.8 7H4.7z'/%3E%3Cpath d='M4.5 19h15'/%3E%3C/svg%3E") !important;
+  }
+  #sub-entry-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2.5'/%3E%3Cpath d='M3.5 10h17'/%3E%3Cpath d='M8 3v4M16 3v4'/%3E%3Cpath d='m9.5 14.5 2 2 3.5-3.5'/%3E%3C/svg%3E") !important;
+  }
+  #zhz-sched-entry-card {
+    --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15z'/%3E%3Cpath d='M10 20.5a2 2 0 0 0 4 0'/%3E%3C/svg%3E") !important;
+  }
+
+  /* ======================================================================
+   * 2【硬】首页：支出卡 ≤130px 暖琥珀 + 预算卡 ≤190px 横向三段
+   * ==================================================================== */
+
+  /* ---- 2.1 支出卡 ----
+     ⚠️ 必须 :not(.zhz-cover-applied)：cover-picker 把用户选的封面图写在
+     #home-hero-card 的 inline background-image 上，本条 (2,1,1)+!important 的
+     `background` / `background-image` 会把它整张盖掉 —— 手机端 light 下
+     用户在封面库选完封面「什么都看不到」（W2 验收 P0）。
+     同时不再写 box-shadow：W1 的 `#home-hero-card { box-shadow:none !important }`
+     是 (1,0,0)，本条若带 box-shadow 会以 (2,1,1) 抢赢，导致移动端去白边失效、
+     与桌面端不一致。投影统一交给 W1，移动端与桌面端保持同一套。 */
+  html:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied) {
+    background: linear-gradient(135deg, #F8E8C8 0%, #F8E0A8 55%, #F8D090 100%) !important;
+    background-image: linear-gradient(135deg, #F8E8C8 0%, #F8E0A8 55%, #F8D090 100%) !important;
+    color: #221F1A !important;
+    border: 0 !important;
+  }
+  /* 已套封面：只保证不透明边框 / 不盖封面图，文字色交回 cover-picker */
+  html:not([data-theme="dark"]) #page-home #home-hero-card.zhz-cover-applied {
+    border: 0 !important;
+  }
+  #page-home #home-hero-card {
+    position: relative !important;
+    overflow: hidden !important;
+    padding: 12px 14px 12px !important;
+    margin: 0 0 12px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    border-radius: 18px !important;
+  }
+  #page-home #home-hero-card::after {
+    display: none !important;
+    content: none !important;
+  }
+  #page-home #home-hero-card .hero-head {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    margin: 0 0 2px !important;
+    padding-right: 46px !important;
+  }
+  /* 以下所有「深色文字」规则都必须 :not(.zhz-cover-applied)：
+     cover-picker-v023.css:44 用 `.zhz-cover-applied .hero-caption { color:rgba(255,255,255,.95) !important }`（0,2,0），
+     本文件的 (2,1,1)+!important 会把它盖成深色 → 深色封面上白字变黑字，完全读不出来。 */
+  #page-home #home-hero-card:not(.zhz-cover-applied) .hero-caption {
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #221F1A !important;
+    letter-spacing: 0.3px !important;
+  }
+  html:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied) #hero-month-label {
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    background: rgba(255, 255, 255, 0.6) !important;
+    padding: 2px 8px !important;
+    border-radius: 999px !important;
+  }
+  #page-home #home-hero-card .hero-main {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 3px !important;
+    margin: 0 !important;
+    line-height: 1.08 !important;
+  }
+  #page-home #home-hero-card .hero-currency {
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    color: inherit !important;
+  }
+  #page-home #home-hero-card #hero-expense {
+    font-size: 36px !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.5px !important;
+    color: inherit !important;
+    line-height: 1.08 !important;
+  }
+  #page-home #home-hero-card .hero-meta {
+    display: flex !important;
+    align-items: center !important;
+    gap: 10px !important;
+    margin: 5px 0 0 !important;
+    font-size: 13px !important;
+  }
+  #page-home #home-hero-card:not(.zhz-cover-applied) .hero-meta {
+    color: #4A4132 !important;
+  }
+  html:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied) .hero-meta strong,
+  html:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied) #hero-income {
+    color: #221F1A !important;
+    font-weight: 700 !important;
+  }
+  #page-home #home-hero-card .hero-divider {
+    width: 1px !important;
+    height: 12px !important;
+    background: rgba(34, 31, 26, 0.22) !important;
+    flex: 0 0 auto !important;
+  }
+  /* 封面设置按钮：40×40 触控目标，浮在右上 */
+  #page-home #home-hero-card .zhz-cover-trigger {
+    position: absolute !important;
+    top: 6px !important;
+    right: 6px !important;
+    width: 40px !important;
+    height: 40px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 12px !important;
+    background: rgba(255, 255, 255, 0.5) !important;
+    color: #6B5B3E !important;
+    display: grid !important;
+    place-items: center !important;
+  }
+  #page-home #home-hero-card .zhz-cover-trigger svg {
+    width: 18px !important;
+    height: 18px !important;
+  }
+
+  /* ---- 2.2 预算卡：横向三段（左 76px 环形图 ｜ 中 已消费 ｜ 右 剩余额度） ---- */
+  #page-home #home-budget-card {
+    display: grid !important;
+    grid-template-columns: 76px minmax(0, 1fr) minmax(0, 1fr) 40px 40px !important;
+    grid-template-areas:
+      "title title title btn1 btn2"
+      "ring  mid   mid   right right"
+      "sub1  sub1  sub1  sub1  sub1"
+      "sub2  sub2  sub2  sub2  sub2" !important;
+    gap: 4px 8px !important;
+    align-items: center !important;
+    padding: 10px 14px 10px !important;
+    margin: 0 0 12px !important;
+    min-height: 0 !important;
+    height: auto !important;
+    border-radius: 16px !important;
+    position: relative !important;
+  }
+  /* 把所有中间层摊平，让叶子节点直接进卡片栅格 */
+  #home-budget-card > .budget-left,
+  #home-budget-card > .budget-right,
+  #home-budget-card .budget-head,
+  #home-budget-card .budget-sub,
+  #home-budget-card .mtc-budget-extra,
+  #home-budget-card .mtc-block-head {
+    display: contents !important;
+  }
+  #home-budget-card .budget-title {
+    grid-area: title !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+    color: #221F1A !important;
+    margin: 0 !important;
+  }
+  /* 两个入口按钮收成 40×40 图标（文字用 text-indent 移出，不用 font-size:0，
+     免得把「最小正文字号」拉到 0） */
+  #home-budget-card #budget-edit-btn,
+  #home-budget-card #mtc-budget-btn {
+    justify-self: end !important;
+    align-self: center !important;
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 12px !important;
+    border: 1px solid rgba(34, 31, 26, 0.1) !important;
+    background-color: #ffffff !important;
+    background-position: center !important;
+    background-size: 18px 18px !important;
+    background-repeat: no-repeat !important;
+    color: transparent !important;
+    font-size: 12px !important;
+    line-height: 1 !important;
+    text-indent: -9999px !important;
+    overflow: hidden !important;
+    cursor: pointer !important;
+  }
+  #home-budget-card #budget-edit-btn {
+    grid-area: btn1 !important;
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16.8 3.6a2.4 2.4 0 0 1 3.4 3.4L8.9 18.3 3 20l1.7-5.9z'/%3E%3Cpath d='m14.3 6.1 3.4 3.4'/%3E%3C/svg%3E") !important;
+  }
+  #home-budget-card #mtc-budget-btn {
+    grid-area: btn2 !important;
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='4.5' width='17' height='15' rx='2.5'/%3E%3Cpath d='M3.5 9.5h17M9 14h6'/%3E%3C/svg%3E") !important;
+  }
+  /* 「分类预算」整块折叠：列表与标题隐藏，只留上面那颗图标入口 */
+  #home-budget-card .mtc-block-title,
+  #home-budget-card #mtc-cat-list,
+  #home-budget-card .mtc-empty,
+  #home-budget-card .budget-bar,
+  #home-budget-card #v017-budget-footer,
+  #home-budget-card .budget-slash {
+    display: none !important;
+  }
+
+  /* 左：环形图 76px */
+  #home-budget-card .budget-ring-wrap {
+    grid-area: ring !important;
+    position: relative !important;
+    width: 76px !important;
+    height: 76px !important;
+    margin: 0 !important;
+    justify-self: center !important;
+  }
+  #home-budget-card .budget-ring {
+    width: 76px !important;
+    height: 76px !important;
+    display: block !important;
+  }
+  #home-budget-card .budget-ring-text {
+    position: absolute !important;
+    inset: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 0 !important;
+  }
+  #home-budget-card .budget-ring-text strong {
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    line-height: 1.1 !important;
+    color: #221F1A !important;
+  }
+  #home-budget-card .budget-ring-text span {
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 中：已消费（大数字）+ 预算（小字） */
+  #home-budget-card .budget-main {
+    grid-area: mid !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+  }
+  #home-budget-card #budget-spent {
+    order: 1 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    color: #221F1A !important;
+  }
+  #home-budget-card .budget-main > .budget-label:nth-child(1) {
+    order: 2 !important;
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    line-height: 1.3 !important;
+  }
+  #home-budget-card .budget-main > .budget-label:nth-child(4) {
+    order: 3 !important;
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    line-height: 1.3 !important;
+    margin-top: 3px !important;
+  }
+  #home-budget-card #budget-limit {
+    order: 4 !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: #4A4132 !important;
+    line-height: 1.2 !important;
+  }
+
+  /* 右：剩余额度（绿） */
+  #home-budget-card #mtc-budget-remain {
+    grid-area: right !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    gap: 0 !important;
+    margin: 0 !important;
+    padding: 0 0 0 10px !important;
+    border-left: 1px solid rgba(34, 31, 26, 0.08) !important;
+    min-width: 0 !important;
+  }
+  #home-budget-card #mtc-budget-remain > strong {
+    order: 1 !important;
+    font-size: 17px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    color: #2E7D32 !important;
+  }
+  #home-budget-card #mtc-budget-remain > span:first-child {
+    order: 2 !important;
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    line-height: 1.3 !important;
+  }
+  #home-budget-card #mtc-budget-remain .mtc-hint {
+    display: none !important;
+  }
+  #home-budget-card #mtc-budget-remain.is-over > strong {
+    color: #D9483B !important;
+  }
+
+  /* 下：两条细行（.budget-sub 子元素顺序：1=label 2=strong 3=divider 4=label 5=strong） */
+  #home-budget-card .budget-sub > .budget-label:nth-child(1) {
+    grid-area: sub1 !important;
+    font-size: 12px !important;
+    color: #4A4132 !important;
+    line-height: 18px !important;
+    margin: 0 !important;
+  }
+  #home-budget-card #budget-daily {
+    grid-area: sub1 !important;
+    justify-self: end !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #221F1A !important;
+    line-height: 18px !important;
+  }
+  #home-budget-card .budget-sub > .budget-label:nth-child(4) {
+    grid-area: sub2 !important;
+    font-size: 12px !important;
+    color: #4A4132 !important;
+    line-height: 18px !important;
+    margin: 0 !important;
+  }
+  #home-budget-card #budget-left {
+    grid-area: sub2 !important;
+    justify-self: end !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: #221F1A !important;
+    line-height: 18px !important;
+  }
+  #home-budget-card .budget-sub > .budget-label:nth-child(1)::before,
+  #home-budget-card .budget-sub > .budget-label:nth-child(4)::before {
+    content: "" !important;
+    display: inline-block !important;
+    width: 7px !important;
+    height: 7px !important;
+    border-radius: 50% !important;
+    margin-right: 6px !important;
+    vertical-align: 1px !important;
+  }
+  #home-budget-card .budget-sub > .budget-label:nth-child(1)::before {
+    background: #F8B038 !important;
+  }
+  #home-budget-card .budget-sub > .budget-label:nth-child(4)::before {
+    background: #90C5DC !important;
+  }
+  #home-budget-card .budget-divider {
+    display: none !important;
+  }
+
+  /* 「编辑卡片」工具条：mutong-v0156.css 把它绝对定位在 #page-home 顶部内边距区，
+     我们把页面内边距压成 0 之后它会压到支出卡上 —— 单独还 40px 顶部内边距给它。 */
+  #page-home {
+    padding-top: 40px !important;
+  }
+  #page-home #mtc-home-tools {
+    position: absolute !important;
+    top: 0 !important;
+    right: 12px !important;
+    left: auto !important;
+    height: 40px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-end !important;
+    z-index: 5 !important;
+  }
+  #page-home #mtc-home-tools .btn {
+    height: 40px !important;
+    min-height: 40px !important;
+    padding: 0 14px !important;
+    font-size: 12px !important;
+    border-radius: 12px !important;
+    /* M2 P2-3：#6C757D 在暖米底 #F0E0C8 上只有 3.62:1（原本在旧冷灰底上是 4.34:1，
+       是暖米背景加重了这个既有缺陷）→ 压深到 #5A6268 = 4.79:1 */
+    color: #5A6268 !important;
+    border-color: rgba(90, 98, 104, 0.45) !important;
+  }
+
+  /* 数据可视化：两图改横向滑动，让「支出卡 + 预算卡 + 图表卡」三张同时落在首屏 */
+  #page-home #home-charts-panel {
+    padding: 12px 14px !important;
+  }
+  #page-home .charts-grid {
+    display: flex !important;
+    grid-template-columns: none !important;
+    gap: 12px !important;
+    overflow-x: auto !important;
+    scroll-snap-type: x mandatory !important;
+    -webkit-overflow-scrolling: touch !important;
+    padding-bottom: 4px !important;
+    max-width: 100% !important;
+  }
+  #page-home .charts-grid > .chart-box {
+    flex: 0 0 82% !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    padding: 8px 10px 6px !important;
+    scroll-snap-align: start !important;
+  }
+  #page-home .chart-canvas {
+    height: 144px !important;
+    min-height: 144px !important;
+  }
+  #page-home .chart-box .chart-title {
+    font-size: 12px !important;
+    margin-bottom: 2px !important;
+  }
+
+  /* ======================================================================
+   * 3【硬】底部导航：5 tab 均分 + 右下角橙色悬浮记账键（不占 tab 格）
+   * ==================================================================== */
+  #mobile-tabbar {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    background: #FCFCFC !important;
+    border-top: 1px solid rgba(34, 31, 26, 0.08) !important;
+    box-shadow: 0 -4px 16px rgba(34, 31, 26, 0.06) !important;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  #mobile-tabbar .mtab-item {
+    min-height: 48px !important;
+    color: #6B5B3E !important;
+    font-size: 12px !important;
+  }
+  #mobile-tabbar .mtab-item.active {
+    color: #A85F00 !important;
+    background: rgba(248, 176, 56, 0.12) !important;
+    font-weight: 600 !important;
+  }
+  #mobile-tabbar .mtab-item svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
+  /* 中央加号 → 右下角悬浮记账键（羽毛笔） */
+  #mobile-tabbar #mtab-add-record {
+    position: fixed !important;
+    right: 16px !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: calc(var(--mtab-h, 65px) + 12px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 56px !important;
+    height: 56px !important;
+    min-width: 56px !important;
+    min-height: 56px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: none !important;
+    justify-self: auto !important;
+    align-self: auto !important;
+    border-radius: 50% !important;
+    background: #F8B038 !important;
+    background-image: none !important;
+    color: #221F1A !important;
+    box-shadow: 0 8px 20px rgba(248, 176, 56, 0.45), 0 0 0 4px rgba(255, 255, 255, 0.92) !important;
+    z-index: 1045 !important;
+    display: grid !important;
+    place-items: center !important;
+  }
+  #mobile-tabbar #mtab-add-record svg {
+    width: 26px !important;
+    height: 26px !important;
+  }
+  #mobile-tabbar #mtab-add-record:active {
+    transform: scale(0.95) !important;
+    filter: brightness(0.95) !important;
+  }
+
+  /* ======================================================================
+   * 4 资产页：净资产卡 + 2×2 统计格 + 32px 品牌圆标账户行
+   * ==================================================================== */
+  #page-assets .assets-hero {
+    padding: 14px 16px !important;
+    border-radius: 16px !important;
+    min-height: 0 !important;
+  }
+  #page-assets .assets-hero .hero-icon-btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  #page-assets .assets-hero-value {
+    font-size: 30px !important;
+    line-height: 1.15 !important;
+  }
+  #page-assets .asset-stats {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  #page-assets .asset-stat {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    min-height: 52px !important;
+    padding: 10px 12px !important;
+    border-radius: 14px !important;
+    text-align: left !important;
+  }
+  #page-assets .asset-stat-label {
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+    white-space: nowrap !important;
+  }
+  #page-assets .asset-stat .stat-note {
+    display: none !important;
+  }
+  #page-assets .asset-stat-value {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    text-align: right !important;
+    color: #221F1A !important;
+  }
+  /* 账户行：32px 品牌色圆标 + 名称 + 右侧金额 */
+  #page-assets .account-row {
+    min-height: 52px !important;
+    padding: 8px 12px !important;
+    gap: 10px !important;
+    align-items: center !important;
+  }
+  /* 账户行：32px 品牌色圆标 + 名称 + 右侧金额
+     （选择器必须与 style.css:15722 的 #page-assets .accounts-panel .account-row-icon .entity-badge 等长或更长） */
+  #page-assets .accounts-panel .account-row-icon {
+    flex: 0 0 32px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+  #page-assets .accounts-panel .account-row-icon .entity-badge {
+    --badge-size: 32px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+  #page-assets .account-row-icon .entity-badge {
+    --badge-size: 32px !important;
+    width: 32px !important;
+    height: 32px !important;
+  }
+  #page-assets .account-row-sub {
+    display: none !important;
+  }
+  #page-assets .account-row-name {
+    font-size: 14px !important;
+    color: #221F1A !important;
+  }
+  #page-assets .account-row-balance {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    color: #221F1A !important;
+    margin-left: auto !important;
+  }
+  #page-assets .account-group-head {
+    padding: 10px 12px !important;
+    min-height: 44px !important;
+  }
+
+  /* ======================================================================
+   * 5 日历：今天绿色实心高亮 + 底栏单行「月结余 / 日均支出」
+   * ==================================================================== */
+  .cal-cell.is-today .cal-day,
+  html:not([data-theme="dark"]) .cal-cell.is-today .cal-day {
+    background: #2E7D32 !important;
+    color: #ffffff !important;
+    border-radius: 50% !important;
+    box-shadow: 0 2px 6px rgba(66, 175, 77, 0.35) !important;
+  }
+  [data-theme="dark"] .cal-cell.is-today .cal-day {
+    background: #2E7D32 !important;
+    color: #ffffff !important;
+    border-radius: 50% !important;
+  }
+  .cal-cell {
+    border-radius: 12px !important;
+  }
+  .cal-day {
+    width: 30px !important;
+    height: 30px !important;
+    line-height: 30px !important;
+    display: inline-block !important;
+    text-align: center !important;
+    font-size: 15px !important;
+    font-weight: 600 !important;
+  }
+  .cal-footer {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    flex-wrap: wrap !important;
+    gap: 4px 10px !important;
+    padding: 10px 4px 2px !important;
+  }
+  .cal-footer-main {
+    display: flex !important;
+    align-items: baseline !important;
+    gap: 6px !important;
+  }
+  .cal-footer-label {
+    font-size: 12px !important;
+    color: #6B5B3E !important;
+  }
+  .cal-footer-net {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    color: #221F1A !important;
+  }
+  .cal-footer-sub {
+    display: flex !important;
+    align-items: baseline !important;
+    flex-wrap: wrap !important;
+    gap: 2px 8px !important;
+    font-size: 12px !important;
+    color: #4A4132 !important;
+  }
+  #cal-range-label {
+    display: none !important;
+  }
+  .calendar-toolbar .btn {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  /* ======================================================================
+   * 6 吉祥物：投影提能见度 + 48~52px + 让位给右下角记账键
+   * ==================================================================== */
+  /* 选择器必须压过 style.css 的 `#fab .fab-mascot { filter:none !important }`（1,1,0） */
+  #fab .fab-ball svg.fab-mascot,
+  .fab .fab-ball svg.fab-mascot {
+    width: 48px !important;
+    height: 48px !important;
+    filter: drop-shadow(0 2px 5px rgba(34, 31, 26, 0.35)) drop-shadow(0 0 1px rgba(34, 31, 26, 0.5)) !important;
+  }
+  [data-theme="dark"] #fab .fab-ball svg.fab-mascot,
+  [data-theme="dark"] .fab .fab-ball svg.fab-mascot {
+    filter: drop-shadow(0 2px 6px rgba(255, 255, 255, 0.45)) drop-shadow(0 0 1px rgba(255, 255, 255, 0.6)) !important;
+  }
+  .fab .fab-ball {
+    width: 52px !important;
+    height: 52px !important;
+    background: rgba(255, 255, 255, 0.92) !important;
+    border: 1px solid rgba(34, 31, 26, 0.08) !important;
+    box-shadow: 0 6px 16px rgba(34, 31, 26, 0.16) !important;
+    color: #221F1A !important;
+  }
+  [data-theme="dark"] .fab .fab-ball {
+    background: rgba(30, 36, 48, 0.92) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+  }
+  /* .fab 的 inset 由 script.js 以 !important 内联写入，样式表改不动；
+     用 transform 把它从「右下角」挪到记账键左侧，二者不重叠。 */
+  .fab.fab-menu {
+    transform: translateX(-72px) !important;
+  }
+
+  /* 触屏禁用 tooltip（style.css 已有半成品，这里只在缺漏时兜底） */
+  .fab-action::after {
+    display: none !important;
+  }
+
+  /* ======================================================================
+   * 7 遗留的小字号统一抬到 12px（账单页 / 图表页的历史 10.5~11.5px）
+   * ==================================================================== */
+  .bills-tree-month-sub,
+  .bills-month-sub,
+  .feed-note,
+  .feed-balance,
+  .chart-insight-line,
+  .feed-time,
+  .feed-sub {
+    font-size: 12px !important;
+  }
+
+  /* ======================================================================
+   * 8 触控目标统一 ≥40×40（验收硬指标）
+   *    这些都是历史 25~37px 的小按钮 / 树节点 / 子导航，不是本次重排引入的，
+   *    但既然在手机端重排文件里，就一并抬到 40。
+   * ==================================================================== */
+  #page-home #recent-toggle,
+  #page-assets .accounts-panel .panel-tools .btn,
+  #page-charts .chart-period-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  #page-bills .bills-tree-all,
+  #page-bills .bills-tree-year-head,
+  #page-bills .bills-tree-month,
+  #page-bills .bills-tree-year,
+  #page-charts .chart-subnav-item {
+    min-height: 40px !important;
+  }
+  #page-bills #bills-filters-toggle,
+  #page-bills #bills-batch-toggle,
+  #page-bills #import-bill-btn,
+  #page-charts .chart-series-btn {
+    min-height: 40px !important;
+  }
+  #page-charts #chart-prev,
+  #page-charts #chart-next,
+  #page-charts .chart-fullscreen-btn {
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+
+  /* Bootstrap 描边主按钮：#0D6EFD 在我的卡片白 #FCFCFC 上只有 4.39:1（差 0.11），
+     压深一档到 #0A58CA = 6.27:1。这是本轮唯一由我引入的新 FAIL，已修。 */
+  .btn-outline-primary {
+    color: #0A58CA !important;
+    border-color: #0A58CA !important;
+  }
+
+  /* ======================================================================
+   * 9【P0】深色模式覆盖（M2 验收发现：31 条文字色规则漏了 dark 守卫）
+   *
+   * 背景：浅色重排时只给「背景色」和「吉祥物投影」做了 dark 守卫，文字色全部写死
+   *   #221F1A / #6B5B3E / #4A4132 / #2E7D32 / #A85F00，在深色底 #131C2B 上
+   *   只有 1.03~3.33:1，文字完全不可见。
+   *
+   * 深色取值（全部来自 M2 实测的既有深色主题色，不是新发明）：
+   *   主文字  #E2E8F0  on #131C2B = 13.86:1
+   *   次文字  #9AA9BD  on #131C2B =  7.15:1
+   *   弱文字  #C7D2E0  on #131C2B = 11.19:1
+   *   正向绿  #4ADE80  on #131C2B =  9.83:1
+   *   负向红  #F87171  on #131C2B =  6.19:1
+   *   选中橙  #F8B038  on #131C2B =  9.18:1
+   *   卡片底  #131C2B（= 深色主题 --surface 实测值）
+   *   页面底  #0B1220（= 深色主题 body 实测值）
+   * ==================================================================== */
+
+  /* ---- 9.1 我的页：入口格 ---- */
+  [data-theme="dark"] #page-profile .profile-grid::before {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel:not(.zhz-cover-applied) {
+    background: #131C2B !important;
+    background-image: none !important;
+    border-color: rgba(226, 232, 240, 0.1) !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel.mr-entry-card:not(.zhz-cover-applied) {
+    background: #131C2B !important;
+    border-top-color: rgba(226, 232, 240, 0.1) !important;
+  }
+  /* 15 个线性图标描边是 #221F1A，深色底下不可见 → invert(1) 变 #DDE0E5（12.94:1） */
+  [data-theme="dark"] #page-profile .profile-grid > .panel::before,
+  [data-theme="dark"] #page-profile .profile-grid > .panel.mr-entry-card::before {
+    filter: invert(1) !important;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel > .export-head > h3,
+  [data-theme="dark"] #page-profile .profile-grid > .panel > .export-head > h2,
+  [data-theme="dark"] #page-profile .profile-grid > .panel > .profile-head > h2,
+  [data-theme="dark"] #page-profile .profile-grid > .panel > .profile-head > div > h2 {
+    color: #E2E8F0 !important;
+  }
+
+  /* ---- 9.2 我的页：顶部身份条 ---- */
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card {
+    background: linear-gradient(135deg, #1E2A3D 0%, #243247 100%) !important;
+    background-image: linear-gradient(135deg, #1E2A3D 0%, #243247 100%) !important;
+  }
+  /* 头像圆保持白底 + 深色图标（白圆压深色条 = 头像观感，图标 15:1） */
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card::before {
+    background-color: #ffffff !important;
+    filter: none !important;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card .profile-title {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card .profile-sub {
+    color: #9AA9BD !important;
+  }
+
+  /* ---- 9.3 首页支出卡（背景已由 html:not 守卫，这里只补文字与分隔线） ---- */
+  [data-theme="dark"] #page-home #home-hero-card:not(.zhz-cover-applied) .hero-caption {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #page-home #home-hero-card:not(.zhz-cover-applied) .hero-meta {
+    color: #C7D2E0 !important;
+  }
+  [data-theme="dark"] #page-home #home-hero-card:not(.zhz-cover-applied) .hero-meta strong,
+  [data-theme="dark"] #page-home #home-hero-card:not(.zhz-cover-applied) #hero-income {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #page-home #home-hero-card .hero-divider {
+    background: rgba(226, 232, 240, 0.25) !important;
+  }
+  [data-theme="dark"] #page-home #home-hero-card .zhz-cover-trigger {
+    color: #9AA9BD !important;
+    background: rgba(255, 255, 255, 0.12) !important;
+  }
+  [data-theme="dark"] #page-home #mtc-home-tools .btn {
+    color: #C7D2E0 !important;
+    border-color: rgba(199, 210, 224, 0.35) !important;
+  }
+
+  /* ---- 9.4 首页预算卡 ---- */
+  [data-theme="dark"] #home-budget-card .budget-title {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #home-budget-card .budget-ring-text strong {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #home-budget-card .budget-ring-text span {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] #home-budget-card #budget-spent {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #home-budget-card .budget-main > .budget-label:nth-child(1),
+  [data-theme="dark"] #home-budget-card .budget-main > .budget-label:nth-child(4),
+  [data-theme="dark"] #home-budget-card #mtc-budget-remain > span:first-child {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] #home-budget-card #budget-limit,
+  [data-theme="dark"] #home-budget-card .budget-sub > .budget-label:nth-child(1),
+  [data-theme="dark"] #home-budget-card .budget-sub > .budget-label:nth-child(4) {
+    color: #C7D2E0 !important;
+  }
+  [data-theme="dark"] #home-budget-card #budget-daily,
+  [data-theme="dark"] #home-budget-card #budget-left {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] #home-budget-card #mtc-budget-remain > strong {
+    color: #4ADE80 !important;
+  }
+  [data-theme="dark"] #home-budget-card #mtc-budget-remain.is-over > strong {
+    color: #F87171 !important;
+  }
+  [data-theme="dark"] #home-budget-card #mtc-budget-remain {
+    border-left-color: rgba(226, 232, 240, 0.12) !important;
+  }
+  /* 两个 40×40 图标按钮：白底深图标在深色卡上太刺眼，改深底浅图标 */
+  [data-theme="dark"] #home-budget-card #budget-edit-btn,
+  [data-theme="dark"] #home-budget-card #mtc-budget-btn {
+    background-color: #243247 !important;
+    border-color: rgba(226, 232, 240, 0.16) !important;
+  }
+  [data-theme="dark"] #home-budget-card #budget-edit-btn {
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E2E8F0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M16.8 3.6a2.4 2.4 0 0 1 3.4 3.4L8.9 18.3 3 20l1.7-5.9z'/%3E%3Cpath d='m14.3 6.1 3.4 3.4'/%3E%3C/svg%3E") !important;
+  }
+  [data-theme="dark"] #home-budget-card #mtc-budget-btn {
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23E2E8F0' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='4.5' width='17' height='15' rx='2.5'/%3E%3Cpath d='M3.5 9.5h17M9 14h6'/%3E%3C/svg%3E") !important;
+  }
+
+  /* ---- 9.5 底部导航 ---- */
+  [data-theme="dark"] #mobile-tabbar {
+    background: #131C2B !important;
+    border-top-color: rgba(226, 232, 240, 0.1) !important;
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.4) !important;
+  }
+  [data-theme="dark"] #mobile-tabbar .mtab-item {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] #mobile-tabbar .mtab-item.active {
+    color: #F8B038 !important;
+    background: rgba(248, 176, 56, 0.16) !important;
+  }
+  /* 记账键本身是橙色按钮 + 深色图标，两种主题下都 8.74:1，不改 */
+
+  /* ---- 9.6 资产页 ---- */
+  [data-theme="dark"] #page-assets .asset-stat-label {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] #page-assets .asset-stat-value,
+  [data-theme="dark"] #page-assets .account-row-name,
+  [data-theme="dark"] #page-assets .account-row-balance {
+    color: #E2E8F0 !important;
+  }
+
+  /* ---- 9.7 日历底栏 ---- */
+  [data-theme="dark"] .cal-footer-label {
+    color: #9AA9BD !important;
+  }
+  [data-theme="dark"] .cal-footer-net {
+    color: #E2E8F0 !important;
+  }
+  [data-theme="dark"] .cal-footer-sub {
+    color: #C7D2E0 !important;
+  }
+
+  /* ---- 9.8 吉祥物（.fab-ball 已有 dark 守卫，这里只补 color） ---- */
+  [data-theme="dark"] .fab .fab-ball {
+    color: #E2E8F0 !important;
+  }
+}
+
+/* 触屏：tooltip 一律不常驻 */
+@media (max-width: 768px) and (hover: none), (max-width: 768px) and (pointer: coarse) {
+  .fab-action::after,
+  .fab-ball::after {
+    display: none !important;
+  }
+}

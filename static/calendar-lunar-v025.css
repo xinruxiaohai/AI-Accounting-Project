@@ -1,0 +1,52 @@
+/* 智汇账 · v0.16.25（S1）：日历格「农历 / 节日」小字样式
+ * ------------------------------------------------------------------
+ * 硬约束：全部 position:absolute，不参与 .cal-cell 的 flex 布局，
+ *         绝不把日历格撑高（格子高度由 style.css 的 min-height 决定）。
+ * 颜色：一律走语义变量，深浅色自动跟随，不硬编码。
+ */
+
+#calendar-grid .cal-cell {
+  position: relative;
+}
+
+.zhz-lunar {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  font-size: 10px;
+  line-height: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+/* 节日：主题强调色（浅 #b91c1c / 深 #fca5a5，两套都 ≥4.5:1） */
+.zhz-lunar.is-fest {
+  color: var(--color-expense-strong, var(--color-expense));
+  font-weight: 700;
+}
+
+/* 节气：比普通农历日重一档，仍用正文色 */
+.zhz-lunar.is-jieqi {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* 农历初一显示月份名：与节气同级 */
+.zhz-lunar.is-month {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* 手机窄格：字号保持 ≥10px（辅助信息，竞品同为小字） */
+@media (max-width: 767.98px) {
+  .zhz-lunar {
+    font-size: 10px;
+    line-height: 11px;
+  }
+}

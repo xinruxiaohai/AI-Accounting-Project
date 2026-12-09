@@ -397,11 +397,74 @@
   flex: 1 1 0;
 }
 
-/* ---------- 日历叠加：日程圆点 ---------- */
+/* ---------- 日历叠加：日程标题碎片 ----------
+ * v0.16.24-C3：用户反馈「日历上显示的信息太少了，还必须看下面才知道是什么内容」，
+ * 所以把原来的小圆点换成文字摘要。
+ * 硬约束：格子高度绝对不能变 —— 所有叠加节点 position:absolute，不参与 flex 布局，
+ * 也不设 white-space 换行，永远不把 .cal-cell 撑高。
+ */
 #calendar-grid .cal-cell {
   position: relative;
 }
 
+.zhz-sched-celllabels {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  pointer-events: none;
+  line-height: 0;
+}
+
+.zhz-sched-celllabel {
+  display: block;
+  max-width: 100%;
+  font-size: 9px;
+  line-height: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 节假日：主题强调色，浅/深两套都由变量给足对比度 */
+.zhz-sched-celllabel.is-holiday {
+  color: var(--color-expense-strong, var(--color-expense));
+  font-weight: 700;
+}
+
+/* 条数超出时的小角标：桌面放右上角（左下是日期、底部是收/支/结，都不碰） */
+.zhz-sched-cellmore {
+  position: absolute;
+  top: 1px;
+  right: 3px;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+@media (max-width: 767.98px) {
+  /* 手机格子里没有收/支/结数字，底部是空的，角标挪到底部右侧，避开两位数日期 */
+  .zhz-sched-celllabels {
+    left: 4px;
+    right: 4px;
+  }
+
+  .zhz-sched-cellmore {
+    top: auto;
+    bottom: 2px;
+    right: 2px;
+    font-size: 8px;
+  }
+}
+
+/* 旧版圆点样式：保留定义，若别处引用不至于掉色（当前已由文字摘要替代） */
 .zhz-sched-dots {
   position: absolute;
   top: 4px;
