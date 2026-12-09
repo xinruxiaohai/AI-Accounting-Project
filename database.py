@@ -11925,4 +11925,110 @@ def save_home_cards(user_id, cards):
     return normalized
 
 
+# ---------------- 攒钱 / 省钱目标（复用 app_settings，零 DDL） ----------------
+#
+# 存储方案沿用首页卡片偏好 / 主题的既定契约：只用现有 app_settings(key, value)，
+# app_settings 没有 user_id 列，所以 **key 必须带 uid**（user_goal:<uid>），
+# 否则多用户会互相覆盖。值是一段 JSON：
+#   {"type":"savings","name":"旅行基金","targetAmount":100000.0,"updatedAt":"..."}
+# type=savings → targetAmount 是攒钱目标金额；type=expense → targetAmount 是月度支出上限。
+# 未设置 = key 不存在；get_user_goal 对脏数据一律回落 None，绝不抛错（结单页不可崩）。
+
+USER_GOAL_TYPE_SAVINGS = "savings"
+USER_GOAL_TYPE_EXPENSE = "expense"
+USER_GOAL_TYPES = (USER_GOAL_TYPE_SAVINGS, USER_GOAL_TYPE_EXPENSE)
+USER_GOAL_NAME_MAX = 30
+USER_GOAL_AMOUNT_MIN = 0.01
+USER_GOAL_AMOUNT_MAX = 99999999.99
+_USER_GOAL_DEFAULT_NAME = {
+    USER_GOAL_TYPE_SAVINGS: "攒钱目标",
+    USER_GOAL_TYPE_EXPENSE: "省钱目标",
+}
+
+
+def _user_goal_key(user_id):
+    """目标存储 key，必须带 uid（app_settings 无 user_id 列）。"""
+    return "user_goal:%d" % int(user_id)
+
+
+def get_user_goal(user_id=None):
+    """读当前用户目标；未设置 / 脏数据一律返回 None（结单据此隐藏目标区）。"""
+    uid = _resolve_user_id(user_id)
+    data = _load_setting_json(_user_goal_key(uid), None)
+    if not isinstance(data, dict):
+        return None
+    gtype = data.get("type")
+    if gtype not in USER_GOAL_TYPES:
+        return None
+    try:
+        amount = round(float(data.get("targetAmount")), 2)
+    except (TypeError, ValueError):
+        return None
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        return None
+    if amount < USER_GOAL_AMOUNT_MIN or amount > USER_GOAL_AMOUNT_MAX:
+        return None
+    name = str(data.get("name") or "").strip()[:USER_GOAL_NAME_MAX]
+    if not name:
+        name = _USER_GOAL_DEFAULT_NAME[gtype]
+    return {
+        "type": gtype,
+        "name": name,
+        "targetAmount": amount,
+        "updatedAt": str(data.get("updatedAt") or ""),
+    }
+
+
+def set_user_goal(user_id, goal):
+    """校验并写入目标；非法值抛 RecordError（路由转 400）。返回规范化后的目标。"""
+    if not isinstance(goal, dict):
+        raise RecordError("目标必须是对象")
+    gtype = goal.get("type")
+    if gtype not in USER_GOAL_TYPES:
+        raise RecordError("type 只能是 %s" % " / ".join(USER_GOAL_TYPES))
+    try:
+        amount = round(float(goal.get("targetAmount")), 2)
+    except (TypeError, ValueError):
+        raise RecordError("targetAmount 必须是数字")
+    if amount != amount or amount in (float("inf"), float("-inf")):
+        raise RecordError("targetAmount 必须是有效数字")
+    if amount < USER_GOAL_AMOUNT_MIN:
+        raise RecordError("targetAmount 必须大于 0")
+    if amount > USER_GOAL_AMOUNT_MAX:
+        raise RecordError("targetAmount 不能大于 %s" % USER_GOAL_AMOUNT_MAX)
+    name = goal.get("name")
+    if name is None:
+        name = ""
+    if not isinstance(name, str):
+        raise RecordError("name 必须是字符串")
+    name = name.strip()
+    if len(name) > USER_GOAL_NAME_MAX:
+        raise RecordError("name 不能超过 %d 个字符" % USER_GOAL_NAME_MAX)
+    if not name:
+        name = _USER_GOAL_DEFAULT_NAME[gtype]
+    payload = {
+        "type": gtype,
+        "name": name,
+        "targetAmount": amount,
+        "updatedAt": _feedback_now(),
+    }
+    set_app_setting(
+        _user_goal_key(_resolve_user_id(user_id)),
+        json.dumps(payload, ensure_ascii=False),
+    )
+    return payload
+
+
+def delete_user_goal(user_id):
+    """只删当前 uid 自己的目标 key，返回是否删到（幂等：删不到返回 False）。"""
+    key = _user_goal_key(_resolve_user_id(user_id))
+    conn = get_conn()
+    try:
+        with conn:
+            cursor = conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
 # ---------------- Phase 2 数据层到此结束（后续新增功能请继续往下追加，勿插在上方） ----------------

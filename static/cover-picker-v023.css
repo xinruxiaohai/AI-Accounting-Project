@@ -1,0 +1,288 @@
+/* 智汇账 · v0.16.23（C1）卡片封面选择器样式
+ * 独立文件，加载在 style.css / 其它模块 CSS 之后；只作用于封面选择器与 .zhz-cover-applied 状态。
+ * 窗口尺寸遵守全局规约：桌面 min(720px,92vw) × min(78vh,780px)，
+ *                      手机 calc(100vw-24px) × min(86vh,760px)，内容多时 body 内部滚动。
+ */
+
+/* ---------- 卡片上的封面入口 ---------- */
+#home-cover-btn.zhz-cover-trigger {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  border-radius: 50%;
+  background: rgba(9, 14, 30, 0.28);
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.16s, transform 0.16s;
+}
+#home-cover-btn.zhz-cover-trigger:hover {
+  background: rgba(9, 14, 30, 0.48);
+  transform: translateY(-1px);
+}
+#home-cover-btn.zhz-cover-trigger:focus-visible,
+.zhz-cover__close:focus-visible,
+.zhz-cover__done:focus-visible,
+.zhz-cover__reset:focus-visible,
+.zhz-cover__item:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+#home-cover-btn.zhz-cover-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 封面应用后的文字可读性：标题/数值强制纯白 + 轻阴影，dim 文字提到 .95。
+   每张官方封面自带 0.62 深青遮罩，最坏合成亮度 ~0.144，白字对比度 >5:1。 */
+.zhz-cover-applied .hero-caption,
+.zhz-cover-applied .hero-month,
+.zhz-cover-applied .hero-main,
+.zhz-cover-applied .hero-meta,
+.zhz-cover-applied .hero-currency,
+.zhz-cover-applied .assets-hero-label,
+.zhz-cover-applied .assets-hero-sub {
+  color: rgba(255, 255, 255, 0.95) !important;
+}
+.zhz-cover-applied .hero-number,
+.zhz-cover-applied .hero-meta strong,
+.zhz-cover-applied .assets-hero-value,
+.zhz-cover-applied .assets-hero-sub strong {
+  color: #fff !important;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+}
+.zhz-cover-applied .hero-meta .text-success {
+  color: #dcfce7 !important;
+}
+
+/* ---------- 选择器弹窗 ---------- */
+.zhz-cover {
+  position: fixed;
+  inset: 0;
+  z-index: 10850;
+  display: grid;
+  place-items: center;
+}
+.zhz-cover[hidden] {
+  display: none !important;
+}
+body.zhz-cover-open {
+  overflow: hidden;
+}
+.zhz-cover__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 12, 20, 0.66);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.zhz-cover__panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: min(720px, 92vw);
+  height: min(78vh, 780px);
+  max-height: min(78vh, 780px);
+  border-radius: 18px;
+  background: #fff;
+  color: #0f172a;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+  overflow: hidden;
+}
+[data-theme="dark"] .zhz-cover__panel {
+  background: #111827;
+  color: #e5e7eb;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+.zhz-cover__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px 12px;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.18);
+  flex: 0 0 auto;
+}
+.zhz-cover__headtxt h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.2px;
+}
+.zhz-cover__sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  opacity: 0.72;
+}
+.zhz-cover__close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(100, 116, 139, 0.14);
+  color: inherit;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+.zhz-cover__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 20px 18px;
+}
+.zhz-cover__section {
+  margin-top: 16px;
+}
+.zhz-cover__secttl {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.zhz-cover__count {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.13);
+  color: #2563eb;
+}
+[data-theme="dark"] .zhz-cover__count {
+  background: rgba(96, 165, 250, 0.18);
+  color: #93c5fd;
+}
+.zhz-cover__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.zhz-cover__item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s, transform 0.16s;
+}
+.zhz-cover__item:hover {
+  transform: translateY(-2px);
+}
+.zhz-cover__item.is-selected {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.08);
+}
+.zhz-cover__thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+  border: 1px solid rgba(100, 116, 139, 0.2);
+  background-size: cover;
+  background-position: center;
+}
+.zhz-cover__name {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.zhz-cover__upload {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 10px 14px;
+  border: 1.5px dashed rgba(100, 116, 139, 0.5);
+  border-radius: 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.zhz-cover__upload:hover {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.06);
+}
+.zhz-cover__upload-ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+  font-size: 18px;
+}
+.zhz-cover__tip {
+  margin: 8px 0 0;
+  font-size: 11.5px;
+  opacity: 0.7;
+}
+.zhz-cover__reset {
+  padding: 8px 14px;
+  border: 1px solid rgba(100, 116, 139, 0.42);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.zhz-cover__reset:hover {
+  background: rgba(100, 116, 139, 0.12);
+}
+.zhz-cover__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid rgba(100, 116, 139, 0.18);
+  flex: 0 0 auto;
+}
+.zhz-cover__status {
+  font-size: 12px;
+  opacity: 0.78;
+}
+.zhz-cover__done {
+  flex: 0 0 auto;
+  padding: 8px 22px;
+  border: 0;
+  border-radius: 9px;
+  background: #2563eb;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.zhz-cover__done:hover {
+  background: #1d4ed8;
+}
+
+/* ---------- 手机 390 ---------- */
+@media (max-width: 575.98px) {
+  .zhz-cover__panel {
+    width: calc(100vw - 24px);
+    height: min(86vh, 760px);
+    max-height: min(86vh, 760px);
+    border-radius: 14px;
+  }
+  .zhz-cover__head { padding: 14px 14px 10px; }
+  .zhz-cover__body { padding: 2px 14px 14px; }
+  .zhz-cover__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .zhz-cover__foot { padding: 10px 14px; }
+  .zhz-cover__status { max-width: 62%; font-size: 11px; }
+}

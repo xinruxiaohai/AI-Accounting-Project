@@ -90,14 +90,9 @@ PERSONA_FALLBACK = {"name": "精打细算", "emoji": "💰", "kind": "thrifty"}
 # humor.topCategoryLine（事实句）+ humor.diversifiedLine（分散时的趣味补足）承担。
 # 若产品以后确实要放开，必须"本文件 + dashboard-v017.js"同一次提交一起改。
 
-# 幽默文案池。**不编造用户的真实目标**（契约模块三要求）：这里全是与真实财务
-# 目标无关的自嘲式文案，按月份做确定性取模，同一个月的结单文案稳定不变。
-GOAL_LINES = (
-    "距离「不用记账也心里有数」还差 3 个月坚持，加油。",
-    "理财小目标进度：已解锁「说得出本月最大一笔」，下一关「记得写备注」。",
-    "距离「月底不用看余额」还差一点点自律，主要是差一点点。",
-    "距离存够第一桶金还差 ¥ 一个更努力的自己（本条文案不构成理财建议）。",
-)
+# 【v0.16.22 已移除】原 GOAL_LINES 自嘲文案池（"距离存够第一桶金…"等）不再使用：
+# 用户从没设过首付目标，任何"目标进度"文案都必须来自 /api/goals 的真实设置。
+# 没设目标 → goalLine 空串（前端据此隐藏目标区），绝不编造用户的财务目标。
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +228,51 @@ def _pct(part, whole):
     if whole <= 0:
         return 0.0
     return round(part / whole * 100.0, 2)
+
+
+def _goal_money(value):
+    """目标文案金额：不带千分位、整数免小数（¥3000 / ¥100000），便于审计对拍。"""
+    v = _money(value)
+    if abs(v - round(v)) < 1e-9:
+        return "%d" % int(round(v))
+    return "%.2f" % v
+
+
+def _goal_line_for(user_id, income, expense):
+    """基于用户真实目标生成结单文案；没设目标 / 目标脏数据 → 空串。
+
+    口径（v0.16.22 契约，简化版，不累计历史月份）：
+      savings → 本月结余 = 收入 - 支出；进度 = 结余 / 目标；剩余 = 目标 - 结余。
+      expense → 本月支出 直接与目标月度上限对比，达成 / 超出都说真实数字。
+    只按当月切片，与结单其它数字（income/expense/net）同口径，避免两处打架。
+    """
+    goal = database.get_user_goal(user_id)
+    if not goal:
+        return ""
+    name = goal.get("name") or ""
+    target = _money(goal.get("targetAmount"))
+    if target <= 0:
+        return ""
+    gtype = goal.get("type")
+    if gtype == database.USER_GOAL_TYPE_SAVINGS:
+        net = _money(income - expense)
+        pct = round(net / target * 100.0, 1)
+        remain = round(target - net, 2)
+        if remain < 0:
+            remain = 0.0
+        return "「%s」目标 ¥%s，这个月结余 ¥%s，已完成 %s%%（还差 ¥%s）。" % (
+            name, _goal_money(target), _goal_money(net), pct, _goal_money(remain)
+        )
+    if gtype == database.USER_GOAL_TYPE_EXPENSE:
+        spent = _money(expense)
+        if spent <= target:
+            return "「%s」目标每月 ≤¥%s，本月已花 ¥%s，达成！" % (
+                name, _goal_money(target), _goal_money(spent)
+            )
+        return "「%s」目标每月 ≤¥%s，本月已花 ¥%s，超出 ¥%s。" % (
+            name, _goal_money(target), _goal_money(spent), _goal_money(spent - target)
+        )
+    return ""
 
 
 def _change_pct(current, previous):
@@ -1012,7 +1052,9 @@ def _monthly_report_impl(user_id, month_key):
             )
     else:
         persona_line = "这个月还没有任何支出。"
-    goal_line = GOAL_LINES[_month_index(year, month) % len(GOAL_LINES)]
+    # v0.16.22：goalLine 只反映用户真实设置的目标；没设目标返回空串，
+    # 前端 U8 据此不渲染目标区，绝不再出现硬编码的"首付 / 100 万 / 买房"。
+    goal_line = _goal_line_for(user_id, income, expense)
 
     # 追加（F10 联调反馈）：真实用户的分类通常很分散，严格阈值（0.3~0.5）命中不了，
     # 「是当之无愧的 XX」那句梗就出不来。这里**不新造第二套人格规则**（那会让图表页和

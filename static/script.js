@@ -9685,7 +9685,7 @@ function bindEvents() {
     });
   }
 
-  // v0.16.2 借贷管理台账：入口 / 列表业务按钮 / 类型与状态筛选
+  // v0.16.2 借贷管理台账：入口 / 列表业务按钮 / 汇总卡切换与状态筛选
   if ($("open-debt-manager-btn")) {
     $("open-debt-manager-btn").addEventListener("click", openDebtManager);
   }
@@ -9702,29 +9702,37 @@ function bindEvents() {
         });
         return;
       }
-      const typeChip = event.target.closest("[data-debt-type]");
-      if (typeChip) {
-        debtManagerType = typeChip.getAttribute("data-debt-type");
-        Array.prototype.forEach.call(
-          document.querySelectorAll("[data-debt-type]"),
-          function (item) {
-            item.classList.toggle("active", item === typeChip);
-          }
-        );
+      const typeCard = event.target.closest("#debt-summary [data-debt-type]");
+      if (typeCard) {
+        const nextType = typeCard.getAttribute("data-debt-type");
+        // 再点一次当前卡回到默认分组视图，Toggle 语义与 aria-pressed 一致
+        debtManagerType = debtManagerType === nextType ? "grouped" : nextType;
+        syncDebtManagerFilterUi();
         renderDebtManagerList();
         return;
       }
-      const statusChip = event.target.closest("[data-debt-status]");
+      const statusChip = event.target.closest(
+        "#debt-manager-modal [data-debt-status].debt-filter-chip"
+      );
       if (statusChip) {
         debtManagerStatus = statusChip.getAttribute("data-debt-status");
-        Array.prototype.forEach.call(
-          document.querySelectorAll("[data-debt-status]"),
-          function (item) {
-            item.classList.toggle("active", item === statusChip);
-          }
-        );
+        syncDebtManagerFilterUi();
         renderDebtManagerList();
       }
+    });
+  }
+  // 汇总卡支持键盘 Enter / Space 切换，与鼠标点击走同一条委托逻辑
+  if ($("debt-summary")) {
+    $("debt-summary").addEventListener("keydown", function (event) {
+      if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") {
+        return;
+      }
+      const card = event.target.closest("[data-debt-type]");
+      if (!card) {
+        return;
+      }
+      event.preventDefault();
+      card.click();
     });
   }
   // 还款 / 编辑弹窗关闭后，若台账仍打开则刷新，保证数字与列表一致
@@ -10808,32 +10816,112 @@ function accountTotalValue(account) {
   return Math.round((balance + market) * 100) / 100;
 }
 
-/** 净资产卡背景图本地缓存键（旧版 本地存储；TODO 云端：后续接账号体系后把同一 dataURL 上传对象存储并随用户同步） */
+/* ==================== v0.16.23（C1）卡片封面：uid + 卡片 id 双重隔离 ====================
+ * 只改这一段（旧 HERO_BG_KEY / applyHeroBg / onHeroBgPick 三处），不碰其它业务区域。
+ * 旧 key "dsh.assetsHeroBg" 不含 uid → 首次读到时迁移到 "dsh.assetsHeroBg.u<uid>.<cardId>" 并删除旧 key。
+ */
 const HERO_BG_KEY = "dsh.assetsHeroBg";
+const COVER_CARD_IDS = ["assets-hero", "home-hero-card"];
+const COVER_SCRIM = "linear-gradient(rgba(9,14,30,0.62),rgba(9,14,30,0.62))";
 
-function applyHeroBg() {
-  const hero = $("assets-hero");
-  if (!hero) {
-    return;
-  }
-  let raw = "";
-  try {
-    raw = window.localStorage.getItem(HERO_BG_KEY) || "";
-  } catch (error) {
-    raw = "";
-  }
-  if (!raw) {
-    hero.style.backgroundImage = "";
-    hero.classList.remove("has-bg");
-    return;
-  }
-  hero.style.backgroundImage =
-    'linear-gradient(160deg, rgba(2,6,23,.18), rgba(2,6,23,.58)), url("' + raw + '")';
-  hero.classList.add("has-bg");
+/** 封面存储键：必须带 uid 与卡片 id，严禁跨账号串封面 */
+function coverStorageKey(cardId) {
+  return "dsh.assetsHeroBg.u" + currentUserId() + "." + cardId;
 }
 
-/** 用户自选背景图：等比缩到 1600px 内再转 JPEG，尽量塞进 localStorage */
-function onHeroBgPick(event) {
+/** 一次性迁移旧 key（幂等）：旧图挂到资产卡的新 uid key 上，随后清掉旧 key */
+function migrateLegacyHeroBg() {
+  let legacy = "";
+  try {
+    legacy = window.localStorage.getItem(HERO_BG_KEY) || "";
+  } catch (error) {
+    return;
+  }
+  if (!legacy) {
+    return;
+  }
+  try {
+    const key = coverStorageKey("assets-hero");
+    if (!window.localStorage.getItem(key)) {
+      window.localStorage.setItem(key, JSON.stringify({
+        v: 1, kind: "custom", id: "legacy", name: "原自定义背景",
+        image: COVER_SCRIM + ', url("' + legacy + '")',
+        size: "cover", position: "center", repeat: "no-repeat", ts: Date.now()
+      }));
+    }
+  } catch (error) {
+    /* 写不进去就不迁移，保留旧 key 待下次重试 */
+    return;
+  }
+  try {
+    window.localStorage.removeItem(HERO_BG_KEY);
+  } catch (error) {
+    /* ignore */
+  }
+}
+
+function readCover(cardId) {
+  migrateLegacyHeroBg();
+  try {
+    const raw = window.localStorage.getItem(coverStorageKey(cardId));
+    if (!raw) {
+      return null;
+    }
+    const cover = JSON.parse(raw);
+    return cover && cover.image ? cover : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function writeCover(cardId, cover) {
+  try {
+    window.localStorage.setItem(coverStorageKey(cardId), JSON.stringify(cover));
+    return true;
+  } catch (error) {
+    toastValidation("本地空间不足，换一张小一点的图片");
+    return false;
+  }
+}
+
+function removeCover(cardId) {
+  try {
+    window.localStorage.removeItem(coverStorageKey(cardId));
+  } catch (error) {
+    /* ignore */
+  }
+}
+
+/** 把某个卡片的封面应用到 DOM；无封面时清掉内联样式，回落到主题默认渐变 */
+function applyCoverTo(cardId) {
+  const el = $(cardId);
+  if (!el) {
+    return;
+  }
+  const cover = readCover(cardId);
+  if (!cover) {
+    el.style.backgroundImage = "";
+    el.style.backgroundSize = "";
+    el.style.backgroundPosition = "";
+    el.style.backgroundRepeat = "";
+    el.classList.remove("zhz-cover-applied");
+    return;
+  }
+  el.style.backgroundImage = cover.image;
+  el.style.backgroundSize = cover.size || "cover";
+  el.style.backgroundPosition = cover.position || "center";
+  el.style.backgroundRepeat = cover.repeat || "no-repeat";
+  el.classList.add("zhz-cover-applied");
+}
+
+/** 兼容旧调用点（renderAssetsHero 末尾），同时把首页 hero 的封面也应用上 */
+function applyHeroBg() {
+  COVER_CARD_IDS.forEach(applyCoverTo);
+}
+
+/** 用户自选背景图：等比缩到 1600px 内再转 JPEG（≤300KB），存当前 uid + 当前卡片的 key */
+function onHeroBgPick(event, cardId) {
+  const targetCard = cardId || "assets-hero";
   const file = event.target.files && event.target.files[0];
   if (!file) {
     return;
@@ -10856,20 +10944,38 @@ function onHeroBgPick(event) {
       const ctx = canvas.getContext("2d");
       ctx.drawImage(img, 0, 0, width, height);
       let dataUrl = "";
-      try {
-        dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-      } catch (error) {
+      // 单图 ≤~300KB：质量从 0.82 逐级下调，仍超限则友好提示、不写入
+      [0.82, 0.68, 0.55].forEach(function (quality) {
+        if (dataUrl && dataUrl.length <= 300 * 1024) {
+          return;
+        }
+        try {
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        } catch (error) {
+          dataUrl = "";
+        }
+      });
+      if (!dataUrl) {
         toastValidation("图片读取失败，换一张试试");
         return;
       }
-      try {
-        window.localStorage.setItem(HERO_BG_KEY, dataUrl);
-      } catch (error) {
-        toastValidation("图片太大，换一张小一点的");
+      if (dataUrl.length > 300 * 1024) {
+        toastValidation("图片太大（压缩后仍超过 300KB），换一张小一点的");
         return;
       }
-      applyHeroBg();
-      toast("背景已更新", "success");
+      const cover = {
+        v: 1, kind: "custom", id: "custom", name: "自定义图片",
+        image: COVER_SCRIM + ', url("' + dataUrl + '")',
+        size: "cover", position: "center", repeat: "no-repeat", ts: Date.now()
+      };
+      if (!writeCover(targetCard, cover)) {
+        return;
+      }
+      applyCoverTo(targetCard);
+      toast("封面已更新", "success");
+      window.dispatchEvent(new CustomEvent("zhz:coverchange", {
+        detail: { cardId: targetCard, cover: cover }
+      }));
     };
     img.onerror = function () {
       toastValidation("图片读取失败，换一张试试");
@@ -10879,6 +10985,18 @@ function onHeroBgPick(event) {
   reader.readAsDataURL(file);
   event.target.value = "";
 }
+
+/** 暴露给独立封面选择器 cover-picker-v023.js，避免在其它行改 script.js */
+window.ZhzCoverStore = {
+  uid: currentUserId,
+  keyOf: coverStorageKey,
+  read: readCover,
+  write: writeCover,
+  remove: removeCover,
+  apply: applyHeroBg,
+  applyCard: applyCoverTo,
+  pick: onHeroBgPick
+};
 
 function updateEyeButton() {
   const btn = $("hero-eye-btn");
@@ -11294,10 +11412,12 @@ async function submitDebtEdit() {
 
 /* ============================================================================
  * v0.16.2 借贷管理台账（对标木木记账 LoanManagerPage）
- * 汇总（待收/待还/已结清）+ 类型筛选（全部/借出/借入）+ 状态筛选（全部/未结清/已结清）
+ * 汇总卡即切换器：待收（借出）/ 待还（借入）/ 已结清，默认按借出、借入分组展示；
+ * 另有状态筛选（全部/未结清/已结清），与汇总卡切换组合生效。
  * 完全复用现有 /api/debts、debtStatCardHtml、openRepayModal、openDebtEditModal
  * ========================================================================== */
-let debtManagerType = "all";
+// grouped（默认，借出/借入分组）| lend | borrow | settled
+let debtManagerType = "grouped";
 let debtManagerStatus = "all";
 let debtManagerCache = [];
 let debtManagerInstance = null;
@@ -11349,20 +11469,50 @@ async function loadDebtManager() {
   renderDebtManagerList();
 }
 
+function debtManagerMatches(debt) {
+  if (debtManagerStatus !== "all" && debt.status !== debtManagerStatus) {
+    return false;
+  }
+  if (debtManagerType === "lend" || debtManagerType === "borrow") {
+    return debt.type === debtManagerType;
+  }
+  if (debtManagerType === "settled") {
+    return debt.status === "paid";
+  }
+  return true; // grouped：借出 / 借入都保留，稍后按类型分组渲染
+}
+
+function debtManagerGroupHtml(title, key, rows) {
+  const body = rows.length
+    ? '<div class="debt-group-list">' + rows.map(debtStatCardHtml).join("") + "</div>"
+    : '<div class="debt-group-empty">暂无' + title + "记录</div>";
+  return (
+    '<section class="debt-group" data-debt-group="' + key + '">' +
+    '<h3 class="debt-group-title">' + title +
+    '<span class="debt-group-count">' + rows.length + " 笔</span></h3>" + body + "</section>"
+  );
+}
+
 function renderDebtManagerList() {
   const list = $("debt-manager-list");
   if (!list) {
     return;
   }
-  const rows = debtManagerCache.filter(function (debt) {
-    if (debtManagerType !== "all" && debt.type !== debtManagerType) {
-      return false;
+  const rows = debtManagerCache.filter(debtManagerMatches);
+  if (debtManagerType === "grouped") {
+    if (!debtManagerCache.length) {
+      list.innerHTML = emptyBlockHtml("还没有借贷记录；在「记一笔」里选「借贷」即可记录");
+      return;
     }
-    if (debtManagerStatus !== "all" && debt.status !== debtManagerStatus) {
-      return false;
+    if (!rows.length) {
+      list.innerHTML = emptyBlockHtml("当前筛选下没有借贷记录");
+      return;
     }
-    return true;
-  });
+    list.innerHTML =
+      debtManagerGroupHtml("借出", "lend", rows.filter(function (d) { return d.type === "lend"; })) +
+      debtManagerGroupHtml("借入", "borrow", rows.filter(function (d) { return d.type === "borrow"; }));
+    return;
+  }
   if (!rows.length) {
     list.innerHTML = emptyBlockHtml(
       debtManagerCache.length
@@ -11371,7 +11521,34 @@ function renderDebtManagerList() {
     );
     return;
   }
-  list.innerHTML = rows.map(debtStatCardHtml).join("");
+  const labels = { lend: "借出", borrow: "借入", settled: "已结清" };
+  list.innerHTML = debtManagerGroupHtml(labels[debtManagerType] || "借贷", debtManagerType, rows);
+}
+
+function syncDebtManagerFilterUi() {
+  const summary = $("debt-summary");
+  if (summary) {
+    Array.prototype.forEach.call(
+      summary.querySelectorAll("[data-debt-type]"),
+      function (card) {
+        const active = card.getAttribute("data-debt-type") === debtManagerType;
+        card.classList.toggle("is-active", active);
+        card.setAttribute("aria-pressed", active ? "true" : "false");
+      }
+    );
+  }
+  const modal = $("debt-manager-modal");
+  if (modal) {
+    Array.prototype.forEach.call(
+      modal.querySelectorAll("[data-debt-status].debt-filter-chip"),
+      function (chip) {
+        chip.classList.toggle(
+          "active",
+          chip.getAttribute("data-debt-status") === debtManagerStatus
+        );
+      }
+    );
+  }
 }
 
 function openDebtManager() {
@@ -11382,6 +11559,10 @@ function openDebtManager() {
   if (!debtManagerInstance) {
     debtManagerInstance = new window.bootstrap.Modal(el);
   }
+  // 每次打开回到默认视图：借出 / 借入分组，状态不限
+  debtManagerType = "grouped";
+  debtManagerStatus = "all";
+  syncDebtManagerFilterUi();
   loadDebtManager();
   debtManagerInstance.show();
 }
