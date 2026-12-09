@@ -3300,6 +3300,21 @@ def _mascot_money(value):
     return ("-¥%.2f" % abs(amount)) if amount < 0 else ("¥%.2f" % amount)
 
 
+def _mascot_days_left(now=None):
+    """本月剩余天数（**含今天**）；最少返回 1，绝不返回 0（下游要做除法，除零必崩）。
+
+    只依赖 datetime（项目没有引入 calendar，不为一行代码加 import）。
+    月末最后一天返回 1：用户当天还有一整天可用，说“剩 1 天”比“剩 0 天”准确。
+    """
+    today = now or datetime.datetime.now()
+    next_year = today.year + (1 if today.month == 12 else 0)
+    next_month = 1 if today.month == 12 else today.month + 1
+    last_day = (
+        datetime.date(next_year, next_month, 1) - datetime.timedelta(days=1)
+    ).day
+    return max(1, last_day - today.day + 1)
+
+
 def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
     """「近 N 个月逐月收支」事实行：**复用 insight_api.month_compare_data**，不写新 SQL。
 
@@ -3397,13 +3412,14 @@ def _mascot_months_facts(uid, period, window=_MASCOT_MONTHS_WINDOW):
     except (TypeError, ValueError):
         total_income = total_expense = 0.0
     lines.append(
-        "- %d 个月合计（%s，含 %d 个无记录月份）：支出 %s，收入 %s"
+        "- %d 个月合计（%s，含 %d 个无记录月份）：支出 %s，收入 %s，结余 %s"
         % (
             int(len(months)),
             _ym_range(window_months),
             len(empty),
             _mascot_money(total_expense),
             _mascot_money(total_income),
+            _mascot_money(total_income - total_expense),
         )
     )
     return lines, latest
@@ -3540,52 +3556,131 @@ def _mascot_facts(uid, monthly_budget=None):
                 % (page_budget["amount"], page_budget["used"], page_budget["pct"], tail)
             )
         else:
-            lines.append("- 本月总预算：这个月还没设预算")
+            # Z2（v0.16.24）：原来是「本月总预算：这个月还没设预算」，和上面「本月预算：¥2000.00」
+            # 那种**已设置**的行用了同一个「本月总预算：」前缀，prompt 没法用前缀判断"设没设"，
+            # 模型就会把这两条混着说（截图里的自相矛盾）。改成独立标签「预算状态：…」，
+            # 前缀只表示状态，不再冒充"已设置的预算金额行"。
+            lines.append(
+                "- 预算状态：本月没有设置总预算"
+                "（用户问预算就直接说“你还没设置本月预算”，别报任何已用百分比、别说“没拿到数据”）"
+            )
+
+        # Z2（v0.16.24）：预算节奏 = 剩余 ÷ 本月剩余天数。**必须由后端算进事实块**：
+        # 主 prompt 禁止模型自己推算，若不给，模型就只能说“记得合理规划”这种空话，
+        # 或者自己除一下算出事实块里没有的数字（验收要求：回复里的每个数字都能对拍）。
+        rhythm_remaining = None
+        if budget_override:
+            rhythm_remaining = round(budget_override - expense, 2)
+        elif page_budget:
+            rhythm_remaining = float(page_budget["remaining"])
+        if rhythm_remaining is not None and rhythm_remaining > 0:
+            days_left = _mascot_days_left()
+            lines.append(
+                "- 预算节奏：本月还剩 %d 天（含今天），剩余 ¥%.2f，平均每天可花 ¥%.2f"
+                % (days_left, rhythm_remaining, rhythm_remaining / days_left)
+            )
 
         # 最近 N 笔：list_records 已是本用户 + 未删除 + id DESC，多取几条再按日期排，
         # 保证「最近」= 时间上最近 5 笔（v0.16.21：3 笔 → 5 笔，让「最近记了什么」
         # 「这段时间都花哪了」有据可依）；这里只切片，不新增 SQL。
         try:
-            recent = list(database.list_records() or [])[: _MASCOT_RECENT_LIMIT * 3]
+            recent = list(database.list_records() or [])[: _MASCOT_RECENT_LIMIT * 12]
             # 列表本来就按 id DESC，这里再按日期兜一层，保证「最近」= 时间上最近
             recent.sort(key=lambda item: str((item or {}).get("date") or ""), reverse=True)
+
+            # Z2（v0.16.24）：「本月记录中的最大一笔」——给「建议类问题」一个具体抓手
+            # （“本月最大一笔是 <MM-DD> 的<分类> ¥<金额>”）。数据取自上面**同一批** list_records
+            # 结果，不新增 SQL、不改统计口径；只在「本月确实有支出记录」时才加这一行。
+            month_max = None
+            for record in recent:
+                if not isinstance(record, dict):
+                    continue
+                if str(record.get("type") or "") != "expense":
+                    continue
+                if not str(record.get("date") or "").startswith(period):
+                    continue
+                try:
+                    amount = float(record.get("amount") or 0.0)
+                except (TypeError, ValueError):
+                    continue
+                if amount > 0 and (month_max is None or amount > month_max["amount"]):
+                    month_max = {"amount": amount, "record": record}
+            if month_max:
+                record = month_max["record"]
+                raw_date = str(record.get("date") or "")
+                day = raw_date[5:10] if len(raw_date) >= 10 else raw_date
+                note = str(record.get("note") or "").strip()[:12]
+                lines.append(
+                    # Z3 fix2：这一行只收本月的**支出**，把「支出」二字写死，
+                    # 免得模型把它当成"最大的一笔（含收入）"。
+                    "- 本月记录中的最大一笔支出：%s %s 支出 -¥%.2f%s"
+                    % (
+                        day or "--",
+                        str(record.get("category") or "未分类")[:8],
+                        month_max["amount"],
+                        (" " + note) if note else "",
+                    )
+                )
+
             items = []
             for record in recent[:_MASCOT_RECENT_LIMIT]:
                 if not isinstance(record, dict):
                     continue
                 raw_date = str(record.get("date") or "")
                 day = raw_date[5:10] if len(raw_date) >= 10 else raw_date
+                # Z3 fix2（v0.16.26）：原来只给 MM-DD + 一个 +/- 符号，模型据此把
+                # 「11-05 工资薪酬 +¥22927.83」（**收入**、**上个月**）说成"本月最大一笔**支出**"
+                # （Z4 实测 20 轮中 6 轮，30% 复现率），还基于此给出"制定紧急备用金计划"这类
+                # 有害建议。硬校验管不到——数字是真的，只是归属错了。
+                # 这里把**年月**和**收支方向文字**直接写进事实块，从源头消除歧义。
+                ym = raw_date[:7] if len(raw_date) >= 7 else ""
                 rtype = record.get("type")
-                mark = "+" if rtype == "income" else ("→" if rtype == "transfer" else "-")
+                direction = "收入" if rtype == "income" else ("转账" if rtype == "transfer" else "支出")
                 note = str(record.get("note") or "").strip()[:12]
                 items.append(
-                    "%s %s %s¥%.2f%s"
+                    "%s(%s) %s %s ¥%.2f%s"
                     % (
+                        ym or "????-??",
                         day or "--",
                         str(record.get("category") or "未分类")[:8],
-                        mark,
+                        direction,
                         float(record.get("amount") or 0.0),
                         (" " + note) if note else "",
                     )
                 )
             if items:
-                lines.append("- 最近 %d 笔：" % _MASCOT_RECENT_LIMIT + "；".join(items))
+                lines.append(
+                    "- 最近 %d 笔（每条格式＝年月(MM-DD) 分类 收支方向 金额 备注；"
+                    "**引用时必须连年月和收支方向一起说，不许把收入说成支出、不许把非本月记录说成“本月”**）："
+                    % _MASCOT_RECENT_LIMIT
+                    + "；".join(items)
+                )
         except Exception:
             pass
 
         block = "\n".join(lines).strip()
         if not block:
             return None
-        if len(block) > _MASCOT_FACTS_MAX_CHARS:
+        # Z2（v0.16.24）：「只许引用上面的数字」压成**最后一行**。
+        # 为什么放最后：模型对最后一条 system 的服从度最高（v0.16.9 就是按这个规律排的事实块），
+        # 而“别自己造目标金额”是最容易失守的一条——实测会写出“每天控制在 ¥40 以内”
+        # （40 在事实块里根本没有）。这一行必须留到截断**之后**再拼，保证它永远不会被切掉。
+        tail_rule = (
+            "【硬约束】回复里出现的每个金额/百分比都必须是上面出现过的数："
+            "不许自己加减乘除、不许取整换数、不许编目标金额或“能省下多少钱”。"
+        )
+        budget_chars = _MASCOT_FACTS_MAX_CHARS - len(tail_rule) - 1
+        if len(block) > budget_chars:
             # 按行截断，绝不把某一行切成半句（半句金额比没有金额更能误导模型）
             kept = []
             used = 0
             for line in block.split("\n"):
-                if used + len(line) + 1 > _MASCOT_FACTS_MAX_CHARS:
+                if used + len(line) + 1 > budget_chars:
                     break
                 kept.append(line)
                 used += len(line) + 1
             block = "\n".join(kept).strip()
+        block = block + "\n" + tail_rule
         return block or None
     except Exception:
         # 事实块是「加分项」不是「必需品」：任何异常都静默降级成「本轮无事实」
@@ -3595,6 +3690,573 @@ def _mascot_facts(uid, monthly_budget=None):
 def _mascot_budget_question(text):
     """这句话是否在问预算（本地正则，0 延迟）。只有问预算才发甲令。"""
     return isinstance(text, str) and bool(_MASCOT_BUDGET_QUESTION.search(text))
+
+
+# ---------------- v0.16.24（Z2）：追问口令（「还有吗/再给点」必须换角度） ----------------
+# 只靠主 prompt 写“不许重复上一轮角度”，实测模型仍会重讲同一类（占比最高那条）。
+# 这里用**确定性正则**把「上一轮已经用过哪个角度」算出来，作为最后一条 system 发下去：
+# 模型不用自己回翻历史，只需从「还没用过的角度」里挑一个，稳定性高得多。
+_MASCOT_FOLLOWUP_RE = re.compile(
+    r"还有(?:吗|么|没有|别的|其他|啥|什么)|再来(?:点|条|几个|一些)|再给(?:点|条|些|几)|"
+    r"更多的?建议|别的建议|其他建议|继续|接着来|换点|就这些"
+)
+# 建议角度：(名字, 判定正则)。判定只扫历史里的 assistant 回复，命中即算用过。
+_MASCOT_ANGLE_RULES = (
+    # 判定要宽一点：“餐饮占了本月支出的54%” 这种说法里没有“占比”二字，但确实是分类角度。
+    # Z3：但「分类」二字太宽——“记录更详细的支出分类”这种下一步建议的套话会被误判成用过
+    # 分类占比，所以要求它附近必须出现金额/百分比数字。
+    ("分类占比", re.compile(
+        r"占比|占[^。！？]{0,20}\d{1,3}\s*%|占[^。！？]{0,12}支出|前三|花在哪|"
+        r"分类[^。！？]{0,15}[¥￥\d]|[¥￥\d][^。！？]{0,15}分类"
+    )),
+    # Z3：同样去掉裸「趋势」——“查看更详细的支出趋势”是套话，不是环比；只认带方向的。
+    ("环比上月", re.compile(
+        r"上月|上个月|环比|比上|对比|前几个月|逐月|几个月|"
+        r"下降趋势|上升趋势|上涨趋势|走低趋势|"
+        r"(?:\d{1,2}|上个|上)月[^。！？]{0,10}(?:降到|降了|涨了|升到|比|少于|多于)"
+    )),
+    # Z3（v0.16.25）：「每天」必须紧跟着数字才算日均预算角度。原来的 r"每天|日均|平摊|一天"
+    # 会把“多记几天账，我就能看出每天的走势”这种**下一步建议的套话**误判成"已用过日均预算"，
+    # 导致后面的追问轮把一个还很有用的角度当成用过了。
+    ("日均预算", re.compile(
+        r"日均|平摊|每天可花|每天能花|每天可以花|每天上限|"
+        r"每天[^。！？]{0,8}[¥￥\d]|一天[^。！？]{0,8}[¥￥\d]"
+    )),
+    ("单笔最大", re.compile(r"最大一笔|单笔|那笔|最大的?支出|最大支出")),
+    # Z3 fix2（v0.16.26）：补「最近明细」角度——Z4 指出原来漏了它，导致事实块里明明有
+    # 「最近 5 笔」这一行可讲，口令却从不让模型用。
+    ("最近明细", re.compile(r"最近\s*\d+\s*笔|最近记了|最近这几笔|明细|哪几笔")),
+    # 注意：这里**故意没有「结余率」**。结余率要算（income/expense 相除），而主 prompt
+    # 禁止任何算术；把它列成可选角度只会诱导模型编一个比率（实测写出“结余率七成多”，
+    # 而事实块里本月收入是 ¥0，纯属瞎算）。四个角度已够答满 4 轮追问。
+)
+
+# Z3（v0.16.25）：角度 → **该角度在当轮 facts 里必须真的存在的数据行**。
+# （名字, 事实行正则, 最少命中行数, 下发口令时点名的那一行）
+# 根因（V1 P0）：原来只按「上一轮用过哪个角度」挑 left[0]，**从不校验 facts 里到底有没有
+# 那一行**，于是给模型下发了「用事实块里对应那一行的真实数字」这种**不可能完成的指令**，
+# glm-4-flash 只能把主 prompt 里的示例金额抄出来充数 → 编造。现在先过 facts 再谈角度。
+_MASCOT_ANGLE_FACTS_RULES = (
+    ("分类占比", re.compile(r"^-\s*本月支出(?:前三|分类)：", re.M), 1,
+     "「本月支出前三 / 本月支出分类」那一行"),
+    # 环比至少要有 2 个有数据的月份才谈得上"涨/降"
+    ("环比上月", re.compile(r"^-\s*\d{4}-\d{2}：支出", re.M), 2,
+     "【近 6 个月收支】里「YYYY-MM：支出 …」那几行"),
+    ("日均预算", re.compile(r"^-\s*预算节奏：", re.M), 1,
+     "「预算节奏」那一行"),
+    ("单笔最大", re.compile(r"^-\s*本月记录中的最大一笔(?:支出)?：", re.M), 1,
+     "「本月记录中的最大一笔支出」那一行"),
+    # Z3 fix2（v0.16.26）：补「最近明细」角度（Z4 指出原来漏了）
+    ("最近明细", re.compile(r"^-\s*最近\s*\d+\s*笔", re.M), 1,
+     "「最近 5 笔」那一行（引用时必须连年月和收支方向一起说）"),
+)
+
+
+def _mascot_angle_available(facts):
+    """当轮 facts 里**真的有数据**的建议角度（保序）。facts 为空 → 空列表。"""
+    text = facts if isinstance(facts, str) else ""
+    if not text.strip():
+        return []
+    out = []
+    for name, pattern, need, _label in _MASCOT_ANGLE_FACTS_RULES:
+        if len(pattern.findall(text)) >= need:
+            out.append(name)
+    return out
+
+
+def _mascot_followup_hint(message, history, facts=None):
+    """用户这句是「还有吗/再给点」→ 返回一条「换角度」system 口令；否则 None。
+
+    判据（两条都满足才算追问）：① 这句话命中追问正则；② 历史里有上一条 assistant
+    回复（没有上一轮就谈不上“换角度”，交给主 prompt 按普通建议问题处理）。
+
+    Z3（v0.16.25）两处硬修正：
+      * facts 传进来，**只有 facts 真含该角度数据行**的角度才进候选；绝不下发
+        「用事实块里对应那一行的真实数字」而那行根本不存在的指令（那是编造的直接来源）。
+      * 候选为空 → 走「维度用尽」分支，只让模型明说"角度就这些"并给下一步，
+        绝不要求它引用不存在的数字。
+    """
+    if not isinstance(message, str) or not _MASCOT_FOLLOWUP_RE.search(message.strip()):
+        return None
+    replies = []
+    for item in history or []:
+        if isinstance(item, dict) and item.get("role") == "assistant":
+            text = str(item.get("content") or "")
+            if text.strip():
+                replies.append(text)
+    if not replies:
+        return None
+    # Z3：扫**全部**历史 assistant 回复而不是只看最后一条——保证连续追问多轮都不重复角度。
+    joined = "\n".join(replies)
+    used = [name for name, pattern in _MASCOT_ANGLE_RULES if pattern.search(joined)]
+    available = _mascot_angle_available(facts)
+    labels = {name: label for name, _p, _n, label in _MASCOT_ANGLE_FACTS_RULES}
+    left = [name for name in available if name not in used]
+
+    if used:
+        head = "前面的回复里你已经用过这些角度：%s——这一轮**一句都不要再提**。" % "、".join(used)
+    else:
+        head = "前面的回复里你没有给出带具体数字的建议。"
+
+    if not available:
+        # facts 里一条能支撑建议的数据行都没有：只许说没有，不许要数字
+        tail = (
+            "**当轮事实块里没有任何能支撑建议的数据行**（没有分类、没有跨月、没有预算节奏、"
+            "没有单笔明细）。这一轮**不许出现任何金额或百分比**，直接明说"
+            "“目前数据里我能看到的角度就这些”，再给一个下一步能做的事"
+            "（例如“你多记几天账，我就能看出每天的走势”“分类记得再细一点，我能指出哪类在涨”）。"
+        )
+    elif not left:
+        tail = (
+            "事实块里能用的角度（%s）都讲过了：就明说“目前数据里我能看到的角度就这些”，"
+            "再给一个下一步能做的事（例如多记几天账就能看出每天的走势），"
+            "不要重复前面说过的话，也不要引用事实块之外的数字。" % "、".join(available)
+        )
+    else:
+        # 只点名**一个**角度：glm-4-flash 对“禁止 A/B/C + 必须挑一个”这种多选题服从度差，
+        # 实测给了 2 个可选角度它还是回头讲占比。点名一个 + 明确说清该用事实块哪一行，最稳。
+        primary = left[0]
+        extra = "（如果这轮还有余量，可以再带一句「%s」，用%s）" % (
+            left[1], labels.get(left[1], "事实块里对应那一行")
+        ) if len(left) > 1 else ""
+        tail = (
+            "本轮**只讲「%s」这一个角度**%s，只许用事实块里%s的真实数字，"
+            "不要重复前面说过的内容。" % (primary, extra, labels.get(primary, "对应那一行"))
+        )
+    return (
+        "【追问口令】用户这句是在要**更多不同角度**的建议，不是让你重复上一轮。"
+        + head
+        + tail
+        + "仍然禁止提“还没设预算/去设一个”（事实块里有预算行时）；"
+        "禁止编造事实块之外的数字；不许只说“没有了”就结束。"
+    )
+
+
+# ---------------- v0.16.25（Z3）：模型编造数字硬校验 ----------------
+# V1 P0：glm-4-flash 不 obey prompt——主 prompt 写了十几条"不许编数字"仍会编出
+# 事实块里没有的金额/百分比。**prompt 约束是软的，只有后端校验是硬的**：
+# 回复在返回前端之前先过一遍「回复里的每个 ¥金额 / X% 是否都能在当轮 facts 里找到」，
+# 对不上 → 重试一次 → 仍对不上 → 用代码生成一句只引用 facts 原文的兜底回复。
+# 绝不把编造的数字发给用户。
+
+# 回复里的金额 token：¥/￥ 前缀，或「数字 + 元/块」后缀（两种写法都覆盖）
+_MASCOT_MONEY_TOKEN = re.compile(
+    r"[¥￥]\s*(-?\d[\d,]*(?:\.\d+)?)|(-?\d[\d,]*(?:\.\d+)?)\s*(?:元|块)"
+)
+_MASCOT_PCT_TOKEN = re.compile(r"(-?\d+(?:\.\d+)?)\s*%")
+# facts 里所有数字（含日期、笔数、天数——宁可放宽，避免把"还剩 22 天"这种照抄误杀）
+_MASCOT_ANY_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+# Z3（v0.16.25）自测踩到的坑：把主 prompt 里的示例金额换成 <金额>/<分类>/<MM-DD> 这类
+# 占位符之后，glm-4-flash 会把**占位符本身原样抄进回复**（实测：“<上月>支出 ¥<金额>、
+# <本月>降到 ¥<金额>”）。这比编数字更糟——用户看到的是一句明显的假话。
+# 所以占位符泄漏和编造数字一样走硬校验：拦下 → 重试 → 兜底。
+# Z3 fix2（v0.16.26）：原来这里是**枚举白名单**（只认 13 个固定词），Z4 构造 9 个用例
+# 漏拦 7 个——`¥<本月支出总额>`、`¥<剩余金额>`、`<amount>`、`< 金额 >` 全部放行，
+# 且真实复现过（空 facts 问金额 → 模型回 `这个月你花了 ¥<本月支出总额>。` 直接发给前端）。
+# 改成**通用尖括号检测**：只要回复里出现 <…> 结构一律算泄漏。
+#   * 允许尖括号内侧有前导空格（覆盖 `< 金额 >`），但必须至少有一个非空白非尖括号字符
+#     （避免把 `<>`、`< >` 这种空结构算进来）；
+#   * 长度上限 20，防止一条超长的 `<` … `>` 跨句误配；
+#   * 同时覆盖全角 ＜…＞（模型偶尔会用）。
+# 误杀风险接近 0：正常中文回复不含尖括号结构；硬校验只查**模型回复**，不查 history/facts。
+_MASCOT_PLACEHOLDER_TOKEN = re.compile(
+    r"<\s*[^<>\s][^<>]{0,20}>|＜\s*[^＜＞\s][^＜＞]{0,20}＞"
+)
+
+
+# ---------------- v0.16.26（Z3 fix2）：语义归属硬校验 ----------------
+# Z4 复现：20 轮中 6 轮（30%）把「2026-11 工资薪酬 收入 ¥22927.83」说成"本月最大一笔**支出**"，
+# 还基于此给出"制定紧急备用金计划"这类有害建议。
+# 第一版修法（facts 加年月+收支方向文字 + prompt 归属禁令）实测**仍然 6/20** —— prompt 约束
+# 对 glm-4-flash 是软的。数字硬校验管不到这里（数字是真的，只是归属错），所以**必须再加一层
+# 确定性归属校验**，与编造数字同等对待：违规 → 重试（附纠正口令）→ 仍违规 → 确定性兜底。
+_MASCOT_RECENT_ITEM_RE = re.compile(
+    r"(\d{4}-\d{2})\((\d{2}-\d{2})\)\s+\S+\s+(收入|支出|转账)\s+[¥￥]?(-?\d[\d,]*(?:\.\d+)?)"
+)
+_MASCOT_SPEND_WORD = re.compile(r"支出|花了|花销|开销|花费|花掉")
+_MASCOT_INCOME_BEFORE = re.compile(r"(?:收入|进账|到账|入账)[^，。；;]{0,6}$")
+_MASCOT_THIS_MONTH = re.compile(r"本月|这个月")
+_MASCOT_SENT_SPLIT = re.compile(r"[。！？!?；;\n]")
+_MASCOT_AMOUNT_IN_TEXT = re.compile(r"[¥￥]?\s*(-?\d[\d,]*(?:\.\d+)?)")
+# Z6（P1 跨句漏检）：「本月之最」措辞——用来把"上一句给的是上个月记录，下一句却说
+# '这是本月最大的一笔'"这种**跨句归属错误**拦住。原同句判据要求金额与"本月"同句，
+# 而真实漏检回复恰好把金额和归属断言拆成两句。只认"最/最多"类强断言，避免把
+# "本月预算还剩 ¥X"这类正常说法误杀。
+_MASCOT_MONTH_MAX_CLAIM = re.compile(
+    r"最大一笔|最大的一笔|最多的一笔|最多一笔|花得最多|花的最多|花费最多|花钱最多"
+    r"|支出最多|支出最大|金额最大|金额最高|最高一笔|最高的一笔|单笔最大|最近最大"
+)
+# facts 里本月空账的可靠信号（由 _mascot_facts 在 count<=0 时逐字生成）：
+# "- 本月(YYYY-MM)还没有记账记录（最近有记账的月份是 …）"
+_MASCOT_EMPTY_MONTH_LINE = re.compile(r"^-\s*本月\((\d{4}-\d{2})\)\s*还没有记账记录", re.M)
+# 误杀防护：模型明确说"本月还没有记账记录"、或把"最大一笔"归给"上个月/上月/非本月"
+# 时，这句里的"本月"不是对别月记录的归属断言，不能判违规。
+_MASCOT_MONTH_EMPTY_SAY = re.compile(
+    r"(?:本月|这个月)[^，。；;]{0,12}(?:还没有|没有|无)\s*(?:记账|记过|任何)?\s*记录"
+)
+_MASCOT_PAST_LABEL_NEAR = re.compile(r"上个月|上月|前一个月|非本月|不是本月|上上月|之前那个")
+
+
+def _mascot_recent_records(facts):
+    """facts 里「最近 N 笔」那一行 → [{ym, direction, amount}]。解析不出来就空列表。"""
+    out = []
+    if not isinstance(facts, str) or not facts:
+        return out
+    for line in facts.split("\n"):
+        if not line.startswith("- 最近"):
+            continue
+        for m in _MASCOT_RECENT_ITEM_RE.finditer(line):
+            ym, _day, direction, amt = m.groups()
+            try:
+                out.append({
+                    "ym": ym,
+                    "direction": direction,
+                    "amount": round(abs(float(amt.replace(",", ""))), 2),
+                })
+            except (TypeError, ValueError):
+                continue
+    return out
+
+
+def _mascot_attribution_violations(reply, facts, period=None):
+    """回复里的**归属错误** → [(类型, 句子片段)]。空列表 = 合格。
+
+    三条判据（都只在「该金额只出现在最近 N 笔里」时才判，避免与预算/合计等数字混淆）：
+      * 收入说成支出：facts 标该金额为「收入」，而同句里出现"支出/花了/花销/开销"，
+        且该金额**不是**紧跟在"收入/进账/到账"后面（"本月收入 ¥X，支出 ¥Y" 不算违规）；
+      * 非本月说成本月：facts 标该金额属于非本月的年月，而同句里出现"本月/这个月"；
+      * 非本月说成本月（跨句，Z6 补）：facts 明确本月空账 + 回复引用了「最近 N 笔」里
+        非本月的金额（且该金额不在 facts 其它行里）+ 回复某句同时出现"本月/这个月"
+        与"最大一笔/花得最多"之类的**本月之最断言**。金额可以在上一句、断言在下一句。
+    """
+    if not isinstance(reply, str) or not reply:
+        return []
+    recents = _mascot_recent_records(facts)
+    if not recents:
+        return []
+    if not period:
+        period = datetime.datetime.now().strftime("%Y-%m")
+
+    recent_line = ""
+    for line in (facts or "").split("\n"):
+        if line.startswith("- 最近"):
+            recent_line = line
+            break
+    # 该金额若在 facts 的**其它行**里也出现过（预算/节奏/逐月/合计），归属无法唯一确定 → 不判
+    other_numbers = _mascot_number_set((facts or "").replace(recent_line, ""))
+
+    by_amount = {}
+    for rec in recents:
+        by_amount.setdefault(rec["amount"], rec)
+
+    bad = []
+    for sentence in _MASCOT_SENT_SPLIT.split(reply):
+        if not sentence.strip():
+            continue
+        for m in _MASCOT_AMOUNT_IN_TEXT.finditer(sentence):
+            try:
+                value = round(abs(float(m.group(1).replace(",", ""))), 2)
+            except (TypeError, ValueError):
+                continue
+            rec = by_amount.get(value)
+            if not rec or value in other_numbers:
+                continue
+            before = sentence[: m.start()]
+            if (
+                rec["direction"] == "收入"
+                and _MASCOT_SPEND_WORD.search(sentence)
+                and not _MASCOT_INCOME_BEFORE.search(before)
+            ):
+                bad.append(("收入说成支出", sentence.strip()[:70]))
+            if rec["ym"] != period and _MASCOT_THIS_MONTH.search(sentence):
+                bad.append(("非本月说成本月", sentence.strip()[:70]))
+
+    # ---- Z6：跨句「本月之最」归属漏检 ----
+    # 触发条件全部满足才判（缺一不可，防误杀）：
+    #   ① facts 明确写了「本月(YYYY-MM)还没有记账记录」——本月根本没有记录，
+    #      因此任何"本月最大一笔"的金额断言都必然是在拿别月的账冒充；
+    #   ② 回复里确实引用了「最近 N 笔」中某个非本月的金额，且该金额没有同时出现在
+    #      facts 其它行（预算/合计/逐月）——复用上面的 by_amount / other_numbers，
+    #      不重新解析 facts；
+    #   ③ 回复某一句同时出现「本月/这个月」和「最大一笔/花得最多」等强断言。
+    # 用户的问句不参与检查（只看 model reply），所以问"本月最大一笔是什么"天然安全。
+    empty = _MASCOT_EMPTY_MONTH_LINE.search(facts or "")
+    if empty:
+        facts_period = empty.group(1) or period
+        past_amount_seen = False
+        for m in _MASCOT_AMOUNT_IN_TEXT.finditer(reply):
+            try:
+                value = round(abs(float(m.group(1).replace(",", ""))), 2)
+            except (TypeError, ValueError):
+                continue
+            rec = by_amount.get(value)
+            if rec and rec["ym"] != facts_period and value not in other_numbers:
+                past_amount_seen = True
+                break
+        if past_amount_seen:
+            for sentence in _MASCOT_SENT_SPLIT.split(reply):
+                if not sentence.strip():
+                    continue
+                claim = _MASCOT_MONTH_MAX_CLAIM.search(sentence)
+                if not (_MASCOT_THIS_MONTH.search(sentence) and claim):
+                    continue
+                if _MASCOT_MONTH_EMPTY_SAY.search(sentence):
+                    continue
+                ctx = sentence[max(0, claim.start() - 14):claim.end() + 14]
+                if _MASCOT_PAST_LABEL_NEAR.search(ctx):
+                    continue
+                item = ("非本月说成本月", sentence.strip()[:70])
+                if item not in bad:
+                    bad.append(item)
+    return bad
+
+
+def _mascot_attribution_fix_hint(violations, period=None):
+    """重试时追加的纠正口令：把具体错在哪一条明说给模型，比空喊"别搞错"有效得多。"""
+    if not violations:
+        return ""
+    if not period:
+        period = datetime.datetime.now().strftime("%Y-%m")
+    kinds = sorted({kind for kind, _ in violations})
+    parts = []
+    if "收入说成支出" in kinds:
+        parts.append("你上一条把**收入**说成了支出/花销。事实块「最近 5 笔」里每条都写着"
+                     "「收入 / 支出 / 转账」三个字之一，**必须照抄那个词**，不许改口。")
+    if "非本月说成本月" in kinds:
+        parts.append("你上一条把**不是 %s 的记录**说成了“本月/这个月”。事实块「最近 5 笔」里"
+                     "每条开头就是它的年月，**该条是哪个年月就只能说哪个年月**，不许说本月；"
+                     "尤其不许把最近几笔里的某一笔说成“本月最大一笔/本月花得最多”。"
+                     % period)
+    return "【纠正口令】" + "".join(parts) + "重新回答这一轮，只改这两处，其余照旧。"
+
+
+def _mascot_number_set(text):
+    """把一段文本里出现的所有数字规范化成 {round(abs(x), 2)}。
+
+    规范化口径（防误杀的关键）：
+      * 去千分位逗号：¥1,880.00 与 ¥1880.00 与 ¥1880 视为同一个数；
+      * 统一保留 2 位小数再比：¥85.45 与 ¥85.450 一致；
+      * 取绝对值：事实块里写「-¥<金额>」，模型写「¥<金额>」不算编造。
+    """
+    out = set()
+    if not isinstance(text, str) or not text:
+        return out
+    for raw in _MASCOT_ANY_NUMBER.findall(text):
+        try:
+            value = float(str(raw).replace(",", ""))
+        except (TypeError, ValueError):
+            continue
+        out.add(round(abs(value), 2))
+    return out
+
+
+def _mascot_fabricated_numbers(reply, facts):
+    """回复里出现、但在当轮 facts 里找不到的金额/百分比 → [(原文片段, 数值)]。
+
+    facts 为 None/空 → 允许集为空 → 回复里**任何**金额/百分比都算编造
+    （对应主 prompt「本轮没有【本轮可用事实】时，回复里不能出现任何具体金额或百分比」）。
+    模型自己加减乘除得出的派生数（"一年能多攒 ¥XXXX"）、取整（¥85.45 → ¥85）、
+    估的目标值（"每天控制在 ¥70 以内"）在这里全部会被判成编造——这是**故意**的。
+    """
+    allowed = _mascot_number_set(facts)
+    bad = []
+    if not isinstance(reply, str) or not reply:
+        return bad
+    for match in _MASCOT_MONEY_TOKEN.finditer(reply):
+        raw = match.group(1) or match.group(2)
+        if not raw:
+            continue
+        try:
+            value = float(str(raw).replace(",", ""))
+        except (TypeError, ValueError):
+            continue
+        if round(abs(value), 2) not in allowed:
+            bad.append((match.group(0), value))
+    for match in _MASCOT_PCT_TOKEN.finditer(reply):
+        try:
+            value = float(match.group(1))
+        except (TypeError, ValueError):
+            continue
+        if round(abs(value), 2) not in allowed:
+            bad.append((match.group(0), value))
+    return bad
+
+
+# 预算「设没设」口径：只认 facts，绝不认模型说了什么。
+_MASCOT_BUDGET_LINE_RE = re.compile(
+    r"^-\s*(本月预算|本月总预算|预算页另设的本月预算)：\s*[¥￥]", re.M
+)
+_MASCOT_BUDGET_LINE_FULL = re.compile(
+    r"^-\s*(?:本月预算|本月总预算|预算页另设的本月预算)：.*$", re.M
+)
+_MASCOT_SAYS_NO_BUDGET_RE = re.compile(
+    r"还没设(?:置|定|过)?预算|没(?:有)?设置(?:过)?预算|未设置预算|预算都没设|"
+    r"先(?:去)?设(?:个|一个|置)?预算|去「?预算」?页设|建议你?去设"
+)
+_MASCOT_SAYS_PCT_RE = re.compile(r"已用\s*\d+(?:\.\d+)?\s*%|已超支|还剩\s*[¥￥]")
+_MASCOT_NO_BUDGET_REPLY = (
+    "你还没设置本月预算，去「预算」页设一个，设好我就能帮你算每天能花多少了。"
+)
+
+
+def _mascot_reply_violations(reply, facts):
+    """回复的**全部**硬校验问题 → [(类型, 原文片段)]。空列表 = 合格。
+
+    两类：编造数字（facts 外金额/百分比）、占位符泄漏（把 prompt 里的 <金额> 抄出来）。
+    """
+    bad = [("fabricated", token) for token, _value in _mascot_fabricated_numbers(reply, facts)]
+    if isinstance(reply, str):
+        bad.extend(("placeholder", m.group(0)) for m in _MASCOT_PLACEHOLDER_TOKEN.finditer(reply))
+    return bad
+
+
+def _mascot_fallback_reply(facts, message):
+    """确定性兜底：只用 facts 里的**原文行**拼一句，绝不产生任何新数字。
+
+    两种入口：硬校验判定模型编造数字（重试后仍编），或预算口径自相矛盾。
+    因为只引用 facts 原文，它必然能再次通过 _mascot_fabricated_numbers。
+    """
+    text = facts if isinstance(facts, str) else ""
+    if not text.strip():
+        return "这轮我没拿到你的账目数据，先记几笔我就能给具体建议了。"
+    if not _MASCOT_BUDGET_LINE_RE.search(text) and _mascot_budget_question(message):
+        return _MASCOT_NO_BUDGET_REPLY
+    match = re.search(r"^-\s*本月\([^)]*\)：.*$", text, re.M)
+    if match:
+        line = match.group(0).lstrip("- ").strip()
+        return "我先只说账本里确定的数：%s。你多记几天账，我就能看出每天的走势了。" % line
+    match = re.search(r"^-\s*本月\([^)]*\)还没有记账记录.*$", text, re.M)
+    if match:
+        return "这个月还没有记账记录，你先记几笔，我就能给具体建议了。"
+    return "这轮我没拿到你的账目数据，先记几笔我就能给具体建议了。"
+
+
+def _mascot_enforce_budget_state(reply, facts, message):
+    """确定性纠正「有没有设预算」口径（V1 P1 + 原 bug 自相矛盾）。
+
+    只认 facts：facts 里有预算金额行 = 已经设过；没有 = 还没设。
+      * 有预算行 + 模型说"还没设预算" → 当场替换（原 bug 的自相矛盾，不给它出口）；
+      * 没预算行 + 用户在问预算 → 统一回同一句确定性文案（monthly_budget=0 与 None
+        两条路径因此**完全一致**，不再靠模型自由发挥）；
+      * 没预算行 + 用户没问预算，但模型同时说了"没设预算"和"已用 X%" → 替换。
+    """
+    text = facts if isinstance(facts, str) else ""
+    if not isinstance(reply, str) or not reply:
+        return reply
+    if _MASCOT_BUDGET_LINE_RE.search(text):
+        if _MASCOT_SAYS_NO_BUDGET_RE.search(reply):
+            match = _MASCOT_BUDGET_LINE_FULL.search(text)
+            if match:
+                line = match.group(0).lstrip("- ").strip()
+                return "你本月是有预算的：%s。" % line
+            return _mascot_fallback_reply(text, message)
+        return reply
+    if _mascot_budget_question(message):
+        return _MASCOT_NO_BUDGET_REPLY
+    if _MASCOT_SAYS_NO_BUDGET_RE.search(reply) and _MASCOT_SAYS_PCT_RE.search(reply):
+        return _mascot_fallback_reply(text, message)
+    return reply
+
+
+def _mascot_finalize_reply(reply, message, history, context, facts, extra):
+    """模型回复 → 硬校验 →（必要时）重试一次 →（仍不合格）确定性兜底 → 预算口径纠正。
+
+    硬校验三类（v0.16.26 起）：
+      1. 编造数字（facts 外的金额/百分比）
+      2. 占位符泄漏（把 prompt 里的 <…> 抄出来）
+      3. **语义归属错误**（把收入说成支出 / 把非本月记录说成本月）
+    命中任一类 → 重试一次；**归属类违规会在重试时追加一条「纠正口令」**，把具体错在
+    哪一条明说给模型（实测比空喊"别搞错"有效）；仍不合格 → 确定性兜底。
+    日志只记**被拦下的 token / 错误类型**，不记正文（正文属用户隐私）。
+    """
+    if not isinstance(reply, str) or not reply:
+        return reply
+
+    def _check(text):
+        """→ (数字/占位符违规, 归属违规)"""
+        return _mascot_reply_violations(text, facts), _mascot_attribution_violations(text, facts)
+
+    bad, attr = _check(reply)
+    if bad or attr:
+        app.logger.warning(
+            "[mascot][guard] attempt=1 violations=%s",
+            ",".join(
+                ["%s:%s" % (kind, token) for kind, token in bad]
+                + ["%s" % kind for kind, _ in attr]
+            )[:200],
+        )
+        # 归属违规时把「错在哪一条」明说给模型；纯数字/占位符违规照旧重试即可。
+        retry_extra = extra
+        if attr:
+            fix = _mascot_attribution_fix_hint(attr)
+            retry_extra = ((extra or "").strip() + "\n" + fix).strip() if extra else fix
+        retry = ""
+        try:
+            retry = ai_service.mascot_chat(message, history, context, facts, retry_extra)
+        except ai_service.AIServiceError:
+            retry = ""
+        if retry:
+            bad2, attr2 = _check(retry)
+            if not bad2 and not attr2:
+                reply = retry
+                retry = None
+        if retry is not None:
+            if retry:
+                b2, a2 = _check(retry)
+                app.logger.warning(
+                    "[mascot][guard] attempt=2 violations=%s",
+                    ",".join(
+                        ["%s:%s" % (kind, token) for kind, token in b2]
+                        + ["%s" % kind for kind, _ in a2]
+                    )[:200],
+                )
+            app.logger.warning("[mascot][guard] fallback=deterministic")
+            reply = _mascot_fallback_reply(facts, message)
+    return _mascot_enforce_budget_state(reply, facts, message)
+
+
+# Z3（v0.16.25）：**建议轮**同样要按 facts 挑角度。
+# 验收实测：第 3 次复跑的「给我点预算建议」被答成“本月支出前三的分类是餐饮，占了你本月支出的 0%”
+# —— 而当轮 facts 里**根本没有「本月支出前三」那一行**（本月 0 笔）。数字 0% 恰好在 facts 里，
+# 硬校验拦不住，但"本月支出前三是餐饮"是凭空捏的事实。追问轮已经按 facts 挑角度了，
+# 建议轮必须同样处理，否则第一轮就带偏。
+_MASCOT_SUGGEST_RE = re.compile(
+    r"给(?:我|点|些|个)?[^。！？]{0,6}建议|建议|怎么省|省钱|怎么规划|怎么花|"
+    r"怎么控制|如何规划"
+)
+
+
+def _mascot_suggestion_hint(message, facts):
+    """用户这句是在**要建议**（且不是追问）→ 返回一条「只许用 facts 真有的角度」口令。"""
+    if not isinstance(message, str) or not _MASCOT_SUGGEST_RE.search(message.strip()):
+        return None
+    if _MASCOT_FOLLOWUP_RE.search(message.strip()):
+        return None  # 追问轮由 _mascot_followup_hint 负责
+    labels = {name: label for name, _p, _n, label in _MASCOT_ANGLE_FACTS_RULES}
+    all_names = [name for name, _p, _n, _l in _MASCOT_ANGLE_FACTS_RULES]
+    available = _mascot_angle_available(facts)
+    if not available:
+        return (
+            "【建议口令】用户这句是在要具体建议，但**当轮事实块里没有任何能支撑建议的数据行**"
+            "（没有分类占比、没有跨月、没有预算节奏、没有单笔明细）。"
+            "这一轮**不许出现任何金额、百分比，也不许说「本月支出前三是 X」「本月最大一笔是 X」这类话**，"
+            "直接说“我这轮没拿到你的账目数据，先记几笔我就能给具体建议了”。"
+        )
+    missing = [n for n in all_names if n not in available]
+    head = "本轮**只允许**从下面这些角度里挑 2~3 个（它们在事实块里都真的有数据）：" + "、".join(
+        "%s（用%s）" % (n, labels[n]) for n in available
+    )
+    ban = ""
+    if missing:
+        ban = (
+            "下面这些角度**当轮事实块里没有对应数据行，本轮一个字都不许提**"
+            "（不许说「本月支出前三是 X」「本月最大一笔是 X」这类话）：%s。" % "、".join(missing)
+        )
+    return (
+        "【建议口令】用户这句是在要具体建议。" + head + "。" + ban
+        + "每条建议都要引用上面点名那一行里的真实数字；不许编事实块之外的数字，"
+        "不许自己加减乘除，不许把没有数据行的角度说得像有一样。"
+    )
 
 
 def _mascot_budget_hint_from_db(uid, monthly_budget=None):
@@ -3755,6 +4417,16 @@ def mascot_stream_api():
     # database.set_current_user() 的 ContextVar 不再可见，此时调 list_records() 会
     # 回落到默认 uid=1 → 把 1 号管理员的账喂给别的用户（严重隐私事故）。
     facts = _mascot_facts(uid, monthly_budget)
+    # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
+    # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
+    # Z3（v0.16.25）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
+    followup = _mascot_followup_hint(message, history, facts)
+    # Z3（v0.16.25）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
+    suggest = _mascot_suggestion_hint(message, facts)
+    if followup is None:
+        followup = suggest
     started = time.perf_counter()
     released = False
 
@@ -3807,10 +4479,18 @@ def mascot_stream_api():
                     drafted = True
 
             if not drafted:
-                # 聊天：直接流式，全程只 1 次模型调用
+                # 聊天：Z3（v0.16.25）起先**整段收齐再下发**。
+                # 为什么不再边生成边推：delta 一旦发出去就撤不回来，而编造数字必须 100% 拦住，
+                # 所以硬校验只能发生在「发出去之前」。meta 帧已经先冲出去了，前端"在思考"
+                # 的状态照旧；收齐后按 9 字一片切开发，SSE 事件序列与老行为完全一致。
                 intent = "chat"
-                for piece in ai_service.mascot_chat_stream(message, history, context, facts):
+                full = ""
+                for piece in ai_service.mascot_chat_stream(message, history, context, facts, followup):
                     full += piece
+                full = _mascot_finalize_reply(
+                    full, message, history, context, facts, followup
+                )
+                for piece in _mascot_draft_chunks(full):
                     yield _mascot_sse("delta", {"text": piece})
 
             ok = True
@@ -3910,11 +4590,25 @@ def mascot_chat_api():
         )
     # v0.16.9：真实事实块（只读聚合）。算不出来就是 None，整块不发，老行为不变。
     facts = _mascot_facts(uid, monthly_budget)
+    # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
+    # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
+    # Z3（v0.16.25）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
+    followup = _mascot_followup_hint(message, history, facts)
+    # Z3（v0.16.25）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
+    suggest = _mascot_suggestion_hint(message, facts)
+    if followup is None:
+        followup = suggest
 
     started = time.perf_counter()
     ok = False
     try:
-        reply = ai_service.mascot_chat(message, history, context, facts)
+        reply = ai_service.mascot_chat(message, history, context, facts, followup)
+        # Z3（v0.16.25）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
+        # 当轮 facts 里找到，对不上就重试一次，仍对不上就换成确定性兜底回复。
+        # prompt 约束是软的，这一步是唯一能真正兜住 glm-4-flash 编造数字的硬手段。
+        reply = _mascot_finalize_reply(reply, message, history, context, facts, followup)
         ok = True
         return jsonify(reply=reply)
     except ai_service.AIServiceUpstreamError as exc:
@@ -6795,7 +7489,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.23.1"
+APP_VERSION_FALLBACK = "v0.16.25"
 
 
 def detect_version():

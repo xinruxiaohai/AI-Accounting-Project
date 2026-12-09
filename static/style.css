@@ -177,21 +177,21 @@ body {
   font-style: normal;
   font-weight: 400;
   font-display: swap;
-  src: url("fonts/Barlow-400.woff2?v=0.16.23.1") format("woff2");
+  src: url("fonts/Barlow-400.woff2?v=0.16.25") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 600;
   font-display: swap;
-  src: url("fonts/Barlow-600.woff2?v=0.16.23.1") format("woff2");
+  src: url("fonts/Barlow-600.woff2?v=0.16.25") format("woff2");
 }
 @font-face {
   font-family: "Barlow";
   font-style: normal;
   font-weight: 700;
   font-display: swap;
-  src: url("fonts/Barlow-700.woff2?v=0.16.23.1") format("woff2");
+  src: url("fonts/Barlow-700.woff2?v=0.16.25") format("woff2");
 }
 
 /* 统一给金额类元素挂 Barlow：与各自原有字体栈一致，仅在最前面多一个 Barlow */
@@ -19970,4 +19970,73 @@ html #page-charts #chart-cumulative-card .chart-canvas {
   position: relative;
   z-index: 1;
   cursor: pointer;
+}
+
+/* ==========================================================================
+ * v0.16.23.2（U12）弹窗叠层（z-index）规范
+ *
+ * 起因：账单详情里点「查看原图」，原图弹窗被详情弹窗盖住（图片被挡掉大半）。
+ * 原因：Bootstrap 5.3 与 BS4 不同，给第二个 modal 不会再递增 z-index —— 两个
+ *       modal 都是 --bs-modal-zindex:1055，z-index 相同时由 DOM 顺序决定上下，
+ *       #record-detail-modal 在 #image-preview-modal 之后，于是详情压住了原图。
+ *
+ * 层级阶梯（数字越大越靠上；新增「弹窗里再开弹窗」前先看这张表）：
+ *   1050  一级弹窗的遮罩（Bootstrap 默认 .modal-backdrop）
+ *   1055  一级弹窗：页面直接打开的（记一笔 / 账单详情 / 相册 / 设置 / 各台账 …）
+ *   1090  二级弹窗：在一级弹窗里再打开的（详情里的 AI 纠错 / 防重复提醒 …）
+ *   1120  三级弹窗：在二级弹窗里再打开的
+ *   1290  全屏看图（#image-preview-modal）：必须高于 1090 那批浮动面板
+ *         （小幽聊天 .mascot-chat、意见反馈 .app-modal 都是 1090），否则同值相遇
+ *         又会按 DOM 顺序被它们盖住。
+ *   7000+ 通知类浮层（跑马灯 / 语音面板 / 订阅提示）与 toast(200000) 不在本规范内，
+ *         它们永远压在弹窗之上，属预期。
+ *
+ * 两条使用约定：
+ *   1) 弹窗本身在这里定层级；
+ *   2) 它同步插入 body 的那层 .modal-backdrop 由 JS 就近抬高（见 script.js 的
+ *      openImagePreview）。不要用 body > .modal-backdrop 的兄弟 / 序位选择器去猜
+ *      —— backdrop 是 Bootstrap 动态插入的，序位不可靠。
+ * ========================================================================== */
+
+/* 全屏看图：压在详情 / 相册等一级弹窗与 1090 浮动面板之上 */
+#image-preview-modal {
+  z-index: 1290;
+}
+
+/* JS 未生效时的兜底：把「最后插入的那层遮罩」抬到一级弹窗之上、原图之下。
+   :has() 不支持时整条规则直接失效，退回 Bootstrap 默认值，不会比改之前更糟。 */
+body:has(#image-preview-modal.show) > .modal-backdrop:last-child {
+  z-index: 1285;
+}
+
+/* 二级弹窗：详情里再打开的（AI 纠错 / 10 分钟防重复提醒）必须盖住详情。
+   这两个弹窗 DOM 本来就在详情之后，这里把层级写死，避免以后有人调 DOM 顺序又踩同一个坑。 */
+body:has(#record-detail-modal.show) #correct-modal,
+body:has(#record-detail-modal.show) #duplicate-modal {
+  z-index: 1090;
+}
+
+/* 兜底：Bootstrap 5.3 关掉「叠在上层的那个弹窗」时会无条件撤掉 body 的 modal-open，
+   哪怕底下还有弹窗开着（详情 → 原图，或相册 → 详情），背景就会重新可滚。
+   只要还有 .modal.show 在，就把滚动锁住；正常路径下与 BS 的 modal-open 行为一致。 */
+body:has(.modal.show) {
+  overflow: hidden;
+}
+
+/* --- U14：触屏设备不显示悬浮球 tooltip（.fab-action::after） ---
+   原因：tooltip 只看 .fab-action:hover / :focus-visible，而触屏没有真正的 hover ——
+   手指在某枚按钮上点完，浏览器把「最后一次触摸点」保留为 :hover 状态（sticky hover），
+   再加上 0.5s 延迟淡入，标签就永久挂在按钮旁边，盖住页面内容（女朋友截图里压在日期/标签上）。
+   display:none 而不是 opacity:0：彻底不生成盒子，不会残留空白占位、也不会被读屏读到。
+   条件用 (hover: none) / (pointer: coarse)：只在触屏生效；桌面 (hover: hover) and (pointer: fine)
+   两个条件都不命中，鼠标悬停仍能正常看到 tooltip。
+   注意窄屏下的 .fab-action-label（span 元素，P1 的设计外置短标签）不在此列 —— 那是给手机
+   手指点选用的正式标签，保留。 */
+@media (hover: none), (pointer: coarse) {
+  .fab-action::after,
+  .fab-action:hover::after,
+  .fab-action:focus-visible::after {
+    display: none !important;
+    content: none !important;
+  }
 }

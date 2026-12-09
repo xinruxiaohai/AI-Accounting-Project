@@ -1584,6 +1584,25 @@
 
   /* ==================== 导出 PNG ==================== */
 
+  /*
+   * U11：导出画布的垫底色不能写死。
+   * 以前的写死值 "#0d1117" 是给「固定深色结单」配的，现在结单跟随用户主题，
+   * 浅色主题下导出图的圆角外侧会露出一圈深蓝黑，非常突兀。
+   * 这里改读主题令牌 --page-bg（由 v0151-theme.css / style.css 按 skin+mode 定义），
+   * 只影响「画布垫底色」，截图与下载逻辑一行未动。
+   */
+  function exportBackdrop() {
+    var fallback = "#0d1117";
+    try {
+      var value = getComputedStyle(document.documentElement)
+        .getPropertyValue("--page-bg");
+      value = (value || "").trim();
+      return value || fallback;
+    } catch (error) {
+      return fallback;
+    }
+  }
+
   function downloadBlob(blob, filename) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement("a");
@@ -1640,7 +1659,8 @@
           /* background-clip:text 的渐变标题已在 .is-exporting 里切成实心，
              发光阴影 / 旋转动画也一并关掉，html2canvas 1.4.1 才画得准。 */
           return window.html2canvas(sheet, {
-            backgroundColor: "#0d1117",
+            /* 垫底色跟当前主题走（浅色主题 → 浅色底，深色主题 → 深色底） */
+            backgroundColor: exportBackdrop(),
             scale: scale,
             useCORS: true,
             logging: false,
@@ -1758,7 +1778,7 @@
 
   /* 给自测 / 未来的调用方留的只读 + 受控入口（不污染业务全局命名空间） */
   window.__zhzMonthlyReport = {
-    version: "0.16.23.1",
+    version: "0.16.25",
     open: open,
     close: close,
     setMonth: function (ym) {

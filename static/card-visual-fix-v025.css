@@ -1,0 +1,97 @@
+/* ==========================================================================
+ * 智汇账 · v0.16.25（W1）卡片视觉修复
+ *
+ * 本文件只做两件事，规则全部基于 CDP 逐像素取色的实测结论，不做盲改。
+ * 加载位置：templates/index.html 的 </body> 前，位于 mobile-layout-v025.css（M1）之后，
+ *          同特异性下后加载者胜出；因此与 M1 的手机端重排不冲突（只覆盖 box-shadow /
+ *          hero-head 右内边距，不动 M1 的配色、尺寸与布局）。
+ *
+ * --------------------------------------------------------------------------
+ * 修 1：彩色 / 封面卡片外侧的「一圈浅白色边」
+ * --------------------------------------------------------------------------
+ * 根因（实测，非猜测）：
+ *   卡片自身没有 border（computed border: 0px none）、没有 outline（outline-style: none），
+ *   父容器链（.dash-center / .assets-left / .assets-split / .page / .content / .main /
+ *   #app / body）全部 background: rgba(0,0,0,0)，只有 body 是页面底色 #f4f6fb。
+ *   真正在卡片外侧画出那圈浅色带的，是卡片自己的 box-shadow 外发光：
+ *     #home-hero-card  桌面  box-shadow: rgba(37,99,235,0.24) 0 12px 30px
+ *                     手机  box-shadow: rgba(15,23,42,0.06) 0 6px 20px（.panel 继承）
+ *     #assets-hero           box-shadow: rgba(37,99,235,0.22) 0 10px 26px
+ *   蓝色光晕以 0.22~0.24 的低透明度叠在近白的页面底色 #f4f6fb 上，合成出
+ *   #cddaf8 ~ #e3eafa（亮度 222~240）的浅蓝白色带，比卡片本身亮 150 个亮度级，
+ *   肉眼就是「一圈浅白色描边」；阴影 offset-y 为 10~12px、blur 26~30px，
+ *   所以可见带宽约 3~5px。W2 全周长扫描进一步确认：这不是均匀的一圈，
+ *   桌面首页卡只有「下边 + 右边」有光晕，资产卡只有「下边」有；上边与左边
+ *   外侧第 1px 已经是纯 #f4f6fb —— 因为阴影向下偏移 10~12px，上/左被吃掉。
+ *   该阴影颜色写死为品牌蓝，不随 data-theme / data-skin / 封面图变化，
+ *   因此「不管是什么主题都会有一圈白边」。
+ *
+ * 排除项（同一批截图逐像素对照，改动后外侧色值完全不变 ⇒ 不是根因）：
+ *   outline: 0  /  background-clip: padding-box  /  ::after 装饰圆 display:none
+ *   /  filter+backdrop-filter: none + transform: translateZ(0) + isolation: isolate
+ *   唯一能让卡片外侧 4 条边全部回到页面底色 #f4f6fb 的，只有 box-shadow: none。
+ *
+ * 修法：彩色卡与「已套封面」的卡片统一去外发光。
+ *   任何外阴影叠在近白底色上都会形成一圈比卡片亮的浅色带（实测已证），
+ *   暗色卡 + 浅色页面这个组合下无解，所以直接置 none，不做「换个阴影颜色」的假修。
+ *   同时把已套封面卡片残留的 .panel 浅色描边（1px solid var(--line)）转透明，
+ *   否则深色封面外仍会留一圈 1px 白线。
+ *
+ * --------------------------------------------------------------------------
+ * 修 2：首页 hero 卡右上角封面按钮压住「2026 年 12 月」
+ * --------------------------------------------------------------------------
+ * #home-cover-btn 是 position:absolute; top:14px; right:14px; 30×30（桌面），
+ * 而 .hero-head 是 flex + justify-content:space-between，月份徽章被推到内容区最右，
+ * 两者在 x 方向重叠 23px、y 方向重叠 22px（重叠面积 506px²，桌面 1920 与手机 390 同样）。
+ * 修法：给 .hero-head 右侧留出「按钮宽度 + 按钮右边距 + 8px 间距」的内边距，
+ *       把月份徽章推到按钮左侧；不改按钮位置，不改 DOM，桌面/手机各算一遍。
+ * ========================================================================== */
+
+/* ---------- 修 1：去外发光 ---------- */
+/* 特异性必须**严格高于** M1 在 mobile-layout-v025.css 里针对这两张卡的规则，
+   否则同为 !important 时高特异性者胜，本条会静默失效且不报错。
+   M1 现行两条：
+     html:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied)
+       html(0,0,1) + :not([attr])(0,1,0) + #page-home(1,0,0) + #home-hero-card(1,0,0)
+       + :not(.cls)(0,1,0)                                          = (2 id, 2 class, 1 type) = (2,2,1)
+   本条用 html:root:root:root + 两个 ID 抬到 (2,3,1)，严格压过 (2,2,1)，
+   不依赖「本文件后加载」—— 后加载只在同特异性时才决定胜负。
+   ⚠️ 曾经写错过两版，这里留个账：
+     · #home-hero-card                              = (1,0,0)  输给 M1，手机+浅色下整条死代码
+     · html:root:root #home-hero-card               = (1,2,1)  只有 1 个 ID，仍然输给 M1 的 (2,1,1)
+       （:root 是伪类，只加 class 列；ID 列 1 < 2 ⇒ 严格更低）
+     · 现在 html:root:root:root #page-home #home-hero-card = (2,3,1)  ✅
+   M1 目前已主动不写 box-shadow（把投影统一交给本文件），所以当前无冲突；
+   但这是协作约定而非 CSS 保障，才需要把特异性做够。 */
+html:root:root:root #page-home #home-hero-card,
+html:root:root:root #page-assets #assets-hero,
+html:root:root:root #page-profile .gold-entry-card.zhz-cover-applied,
+html:root:root:root #page-profile .invest-return-card.zhz-cover-applied,
+html:root:root:root .zhz-cover-applied {
+  box-shadow: none !important;
+}
+
+/* 已套封面的卡片：.panel 的 1px 浅色描边会让深色封面外留一圈白线，转透明（不改盒尺寸） */
+html:root:root:root #page-profile .gold-entry-card.zhz-cover-applied,
+html:root:root:root #page-profile .invest-return-card.zhz-cover-applied,
+html:root:root:root .zhz-cover-applied {
+  border-color: transparent !important;
+}
+
+/* ---------- 修 2：封面按钮与月份徽章不重叠 ---------- */
+/* 桌面：按钮 30×30 + right:14px ⇒ 占用卡片右缘往内 14~44px；卡片 padding-right 26px。
+   .hero-head 再留 52px ⇒ 徽章右缘 = 卡片右缘 - 78px，距按钮左缘 34px，重叠面积 0。 */
+@media (min-width: 769px) {
+  #page-home #home-hero-card .hero-head {
+    padding-right: 52px !important;
+  }
+}
+
+/* 手机（≤768px）：按钮被 M1 放大到 40×40 + right:6px ⇒ 占用右缘往内 6~46px；
+   卡片 padding-right 14px，.hero-head 留 54px ⇒ 徽章右缘 = 卡片右缘 - 68px，
+   距按钮左缘 22px，重叠面积 0。 */
+@media (max-width: 768px) {
+  #page-home #home-hero-card .hero-head {
+    padding-right: 54px !important;
+  }
+}

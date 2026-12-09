@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.23.1";
+const CACHE_NAME = "ai-accounting-v0.16.25";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.23.1";
+const ASSET_VERSION = "0.16.25";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -55,42 +55,55 @@ const PRECACHE_URLS = [
   // v0.16 木桶补短板：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片自定义
   "/static/mutong-v0156.css?v=" + ASSET_VERSION,
   "/static/mutong-v0156.js?v=" + ASSET_VERSION,
-  // v0.16.23.1：语音输入 + 气泡打字视觉 + 高级看板（独立资源，不改版本号）
+  // v0.16.25：语音输入 + 气泡打字视觉 + 高级看板（独立资源，不改版本号）
   "/static/voice-v017.css?v=" + ASSET_VERSION,
   "/static/voice-v017.js?v=" + ASSET_VERSION,
   "/static/dashboard-v017.css?v=" + ASSET_VERSION,
   "/static/dashboard-v017.js?v=" + ASSET_VERSION,
   "/static/ai-prefs-v019.js?v=" + ASSET_VERSION,
-  // v0.16.23.1：金额数字字体（Barlow，OFL 开源），离线也要保持同款观感
+  // v0.16.25：金额数字字体（Barlow，OFL 开源），离线也要保持同款观感
   "/static/fonts/Barlow-400.woff2?v=" + ASSET_VERSION,
   "/static/fonts/Barlow-600.woff2?v=" + ASSET_VERSION,
   "/static/fonts/Barlow-700.woff2?v=" + ASSET_VERSION,
-  // v0.16.23.1：我的专属月度结单（F10 独立资源）+ 导出用 html2canvas（本地 vendor）
+  // v0.16.25：我的专属月度结单（F10 独立资源）+ 导出用 html2canvas（本地 vendor）
   "/static/monthly-report-v020.css?v=" + ASSET_VERSION,
   "/static/monthly-report-v020.js?v=" + ASSET_VERSION,
   "/static/vendor/html2canvas.min.js?v=" + ASSET_VERSION,
-  // v0.16.23.1：卡片封面系统（C1，官方封面 + 自定义上传）
+  // v0.16.25：卡片封面系统（C1，官方封面 + 自定义上传）
   "/static/cover-picker-v023.css?v=" + ASSET_VERSION,
   "/static/cover-picker-v023.js?v=" + ASSET_VERSION,
   // v0.24（D1）：资产明细浮层（只加预缓存路径，不 bump 版本号）
   "/static/asset-detail-v024.css?v=" + ASSET_VERSION,
   "/static/asset-detail-v024.js?v=" + ASSET_VERSION,
-  // v0.16.23.1：黄金每日金价（A2，独立资源，只加预缓存路径，不 bump 版本号）
+  // v0.16.25：黄金每日金价（A2，独立资源，只加预缓存路径，不 bump 版本号）
   "/static/gold-v024.css?v=" + ASSET_VERSION,
   "/static/gold-v024.js?v=" + ASSET_VERSION,
-  // v0.16.23.1（B2）：订阅管理（自动扣款 + 扣款前 5 天提醒），只加路径不 bump 版本号
+  // v0.16.25（B2）：订阅管理（自动扣款 + 扣款前 5 天提醒），只加路径不 bump 版本号
   "/static/subscription-v024.css?v=" + ASSET_VERSION,
   "/static/subscription-v024.js?v=" + ASSET_VERSION,
-  // v0.16.23.1（C2）：日程提醒 + 农历换算库（只加预缓存路径，不 bump 版本号）
+  // v0.16.25（C2）：日程提醒 + 农历换算库（只加预缓存路径，不 bump 版本号）
   "/static/schedule-v024.css?v=" + ASSET_VERSION,
   "/static/schedule-v024.js?v=" + ASSET_VERSION,
   "/static/vendor/lunar-calendar.min.js?v=" + ASSET_VERSION,
-  // v0.16.23.1（E1）：账户管理 / 三类型账户表单（只加预缓存路径，不 bump 版本号）
+  // v0.16.25（E1）：账户管理 / 三类型账户表单（只加预缓存路径，不 bump 版本号）
   "/static/account-manager-v024.css?v=" + ASSET_VERSION,
   "/static/account-manager-v024.js?v=" + ASSET_VERSION,
-  // v0.16.23.1（I1）：投资收益（入口卡 + 收益小窗口，只加预缓存路径，不 bump 版本号）
+  // v0.16.25（I1）：投资收益（入口卡 + 收益小窗口，只加预缓存路径，不 bump 版本号）
   "/static/invest-return-v024.css?v=" + ASSET_VERSION,
-  "/static/invest-return-v024.js?v=" + ASSET_VERSION
+  "/static/invest-return-v024.js?v=" + ASSET_VERSION,
+  // v0.16.25（M1）：手机端布局重排。
+  // ⚠️ 必须写字面量 ?v=0.16.25，与 templates/index.html 的引用完全一致；
+  //    用 ASSET_VERSION（当前 0.16.25）拼出来的 URL 与模板请求不同 → 预缓存永不命中，
+  //    PWA 离线会缺这个样式（v0.15.0 踩过同一个坑）。主控 bump 版本号时这行要一起改。
+  "/static/mobile-layout-v025.css?v=0.16.25",
+  // v0.16.25（W1）：卡片视觉修复（只加预缓存路径，不 bump 版本号）。
+  // 注意：模板请求的是 ?v=0.16.25，与 ASSET_VERSION(0.16.25) 不同，
+  // 用 ASSET_VERSION 拼出来的 URL 永不命中预缓存，故这里写字面量对齐模板。
+  "/static/card-visual-fix-v025.css?v=0.16.25",
+  // v0.16.25（S1）：日历格农历 / 节日叠加层（只加预缓存路径，不 bump 版本号）。
+  // 同样写字面量 ?v=0.16.25，与 templates/index.html 的引用逐字一致。
+  "/static/calendar-lunar-v025.css?v=0.16.25",
+  "/static/calendar-lunar-v025.js?v=0.16.25"
 ];
 
 self.addEventListener("install", function (event) {

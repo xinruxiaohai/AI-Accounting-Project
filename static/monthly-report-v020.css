@@ -1,121 +1,110 @@
 /* =========================================================================
- * v0.16.23.1（F10）· 我的专属月度结单（对标支付宝年度账单）
+ * v0.16.23.3（U11）· 我的专属月度结单（对标支付宝年度账单）
  *
- * 设计决策（有意为之，不是漏改主题）：
- *   这个全屏弹窗**固定深色**，不跟随 data-theme / 系统主题切换。
- *   理由：账单类沉浸页的视觉基调是「夜里翻看自己一年的账」，
- *   深色 + 渐变发光是它的一部分；跟着浅色主题变白会让仪式感消失。
- *   因此下面所有颜色都是写死的十六进制值，不引用 --surface / --text-* 变量。
+ * 【本轮变更：配色全面改为跟随用户主题】
+ *   历史版本这个弹窗是「固定深色」的（文件里 doce 曾经写着「有意为之」），
+ *   结果是：用户在浅色主题下打开结单，页面是米白/白卡，弹窗却是一块深蓝黑底，
+ *   两套视觉语言撞在一起，割裂感极强。用户报的正是这一条。
+ *   现在的原则：**本文件不再出现任何写死的品牌/表面/文字颜色**，全部从
+ *   v0151-theme.css + style.css 的主题变量派生：
+ *     data-skin = classic | amber | mint | violet | midnight
+ *     data-mode = light   | dark
+ *   主题属性只写在 <html> 上，而结单 overlay 是挂在 <body> 下的，
+ *   CSS 变量天然级联下来，所以 JS 不需要为配色做任何事。
+ *
+ * 【三级表面（两种模式下语义一致）】
+ *   .mr-sheet            → var(--surface)    最外层卡面
+ *   .mr-section          → var(--surface-2)  分区面板
+ *   .mr-stat             → var(--surface)    面板内嵌小卡
+ *   浅色：白 → 极浅灰 → 白（卡上卡）；深色：#131c2b → #182233 → 深一点的凹槽。
+ *   金额/正文/次要文字统一走 --color-expense / --color-income / --text-main /
+ *   --text-muted，白底与深底下的对比度均 ≥ 4.5:1（实测表见验收报告）。
+ *
+ * 【不改的部分】
+ *   窗口尺寸（桌面 720×780、手机 calc(100vw−24px)×min(86vh,760px)）、
+ *   月份切换、目标设置、导出流程与降级链路，全部保持原样。
  *
  * 导出友好（.is-exporting）：
  *   html2canvas 1.4.1 对 background-clip:text 基本不支持（渐变标题会渲染成
  *   透明块或黑块），对 backdrop-filter / filter:drop-shadow 也支持有限。
  *   导出前给根节点加 .is-exporting，把渐变文字切成实心、关掉滤镜与模糊，
  *   导出后立刻移除，用户视觉上无感（动画只 60ms）。
+ *   导出时的画布底色由 JS 读取 --page-bg 传入，所以导出图也是「当前主题」的样子。
  * ========================================================================= */
 
-/* ==================== 1. 我的页入口卡（英雄横幅） ==================== */
+/* ==================== 0. 主题令牌 ==================== */
 
-/* 这一张横跨两列，视觉上作为「我的」页的一级入口；
-   F9 只改图表页区域，互不干扰。 */
+/* 全部派生自全局主题变量，兜底值是 classic 浅色，保证极端情况下也不会出现
+   透明 / 黑块。**禁止在本文件再写品牌色或表面色的十六进制字面量。** */
+#zhz-monthly-report,
+#zhz-goal-modal,
+.mr-toast {
+  /* 表面三级 */
+  --mr-surface: var(--surface, #ffffff);
+  --mr-surface-2: var(--surface-2, #f8fafc);
+  --mr-surface-3: var(--surface-3, #f1f5f9);
+
+  /* 文字三级 */
+  --mr-text: var(--text-main, #1f2937);
+  --mr-text-strong: var(--text-strong, #0f172a);
+  --mr-text-muted: var(--text-muted, #64748b);
+
+  /* 描边 */
+  --mr-line: var(--line, #e6ebf2);
+  --mr-line-strong: var(--line-strong, #d6dee9);
+
+  /* 品牌（跟 skin 走） */
+  --mr-brand: var(--brand-blue, #2563eb);
+  --mr-brand-ink: var(--brand-blue-ink, var(--brand-blue, #1d4ed8));
+  --mr-brand-soft: var(--brand-soft, rgba(37, 99, 235, 0.12));
+  --mr-on-brand: var(--text-on-brand, #ffffff);
+  /* 暖强调色（v01435.css 给了 classic 的全局兜底，v0151-theme.css 给了另外四套 skin）。
+     --mr-accent 只用于装饰（条形 / 发光带），--mr-accent-ink 才用于文字：
+     装饰条不怕浅，文字必须压到 4.5:1 以上。 */
+  --mr-accent: var(--warm-accent, var(--brand-blue, #2563eb));
+  --mr-accent-ink: var(--warm-accent-ink, var(--warm-accent, var(--brand-blue-ink, #1d4ed8)));
+
+  /* 语义色（支出红 / 收入绿） */
+  --mr-out: var(--color-expense, #dc2626);
+  --mr-in: var(--color-income, #047857);
+  --mr-out-strong: var(--color-expense-strong, #b91c1c);
+  --mr-in-strong: var(--color-income-strong, #065f46);
+  --mr-out-soft: var(--color-expense-soft, #fef2f2);
+  --mr-in-soft: var(--color-income-soft, #ecfdf5);
+
+  /* 遮罩：浅色下用深色半透明（与 .app-modal / 其它弹窗一致），深色下加深 */
+  --mr-mask: rgba(8, 12, 20, 0.46);
+
+  --mr-shadow: var(--shadow-lg, 0 18px 44px rgba(15, 23, 42, 0.16));
+  --mr-focus: var(--focus-ring, #2563eb);
+
+  color-scheme: light;
+}
+
+html:is([data-mode="dark"], [data-theme="dark"]) #zhz-monthly-report,
+html:is([data-mode="dark"], [data-theme="dark"]) #zhz-goal-modal,
+html:is([data-mode="dark"], [data-theme="dark"]) .mr-toast {
+  --mr-mask: rgba(8, 12, 20, 0.62);
+  color-scheme: dark;
+}
+
+/* ==================== 1. 我的页入口卡 ==================== */
+
+/* 这一张横跨两列，视觉上作为「我的」页的一级入口；F9 只改图表页区域，互不干扰。
+   U11 说明：v0.16.25（U6）已经把这卡片改成「与其余卡片同款浅色卡」——
+   结构换成 .export-head / .debts-hint / .profile-actions，配色由 .panel 等
+   既有组件负责，本来就是主题感知的。但本文件还压着一条**旧的深蓝黑渐变背景**，
+   于是浅色主题下它仍然是一块深色卡（和结单弹窗同一个病根）。
+   这里只保留布局，配色全部还给 .panel：不再写死渐变，也不再自造第二套卡片外观。
+   顺带删掉 .mr-entry-title / -badge / -text / -btn 这几组规则：U6 换结构后
+   这些 class 在 DOM 里已经不存在（静态类名，没有 JS 依赖），留着只会误导后人。 */
 #page-profile .profile-grid > .panel.mr-entry-card {
   grid-column: 1 / -1;
-  position: relative;
-  overflow: hidden;
-  padding: 20px 22px;
-  border: 1px solid rgba(125, 211, 252, 0.28);
-  background:
-    radial-gradient(120% 160% at 0% 0%, rgba(56, 189, 248, 0.22), transparent 60%),
-    radial-gradient(120% 160% at 100% 0%, rgba(167, 139, 250, 0.22), transparent 62%),
-    linear-gradient(135deg, #101828 0%, #0b1220 55%, #101a2b 100%);
-  box-shadow: 0 18px 40px -28px rgba(15, 23, 42, 0.9);
-}
-
-/* 右上角一圈柔光，纯装饰 */
-#page-profile .profile-grid > .panel.mr-entry-card::after {
-  content: "";
-  position: absolute;
-  top: -46px;
-  right: -30px;
-  width: 150px;
-  height: 150px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(167, 139, 250, 0.42), transparent 68%);
-  pointer-events: none;
-}
-
-#page-profile .mr-entry-card .mr-entry-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 0 0 auto;
-}
-
-#page-profile .mr-entry-card .mr-entry-title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 700;
-  color: #f1f5f9;
-  letter-spacing: 0.2px;
-}
-
-#page-profile .mr-entry-card .mr-entry-badge {
-  flex: none;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: 1px solid rgba(125, 211, 252, 0.45);
-  background: rgba(125, 211, 252, 0.14);
-  color: #a5f3fc;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.4px;
-}
-
-#page-profile .mr-entry-card .mr-entry-text {
-  margin: 8px 0 14px;
-  font-size: 13px;
-  line-height: 1.75;
-  color: #b6c2d4;
-  text-align: left;
-}
-
-#page-profile .mr-entry-card .mr-entry-btn {
-  align-self: flex-start;
-  margin-top: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 10px 20px;
-  border: 0;
-  border-radius: 999px;
-  background: linear-gradient(92deg, #38bdf8, #818cf8 55%, #a78bfa);
-  color: #0b1220;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 10px 24px -14px rgba(56, 189, 248, 0.95);
-  transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
-
-#page-profile .mr-entry-card .mr-entry-btn:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 14px 28px -14px rgba(56, 189, 248, 0.95);
-}
-
-#page-profile .mr-entry-card .mr-entry-btn:active {
-  transform: translateY(0);
-}
-
-#page-profile .mr-entry-card .mr-entry-btn:focus-visible {
-  outline: 2px solid #7dd3fc;
-  outline-offset: 2px;
 }
 
 /* ==================== 2. Modal 小窗骨架 ==================== */
 
-/* v0.16.23.1（U7）：从「全屏沉浸式」改为与我的页其他台账一致的 Bootstrap 风格
+/* v0.16.25（U7）：从「全屏沉浸式」改为与我的页其他台账一致的 Bootstrap 风格
    小窗口 —— 自身只当半透明遮罩，真正的卡片是居中的 .mr-sheet（≤720px）。
    z-index 500000：高于移动端底栏 / 顶栏（100~1500）与 .funny-toast（200000），
    低于登录遮罩链条（1000002），保证未登录时登录框仍然盖得住它。 */
@@ -128,8 +117,8 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 24px 16px;
-  background: rgba(8, 12, 20, 0.62);
-  color: #e6edf7;
+  background: var(--mr-mask);
+  color: var(--mr-text);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -159,8 +148,9 @@
 .mr-sheet {
   position: relative;
   box-sizing: border-box;
-  /* v0.16.23.1 全局规约：小窗口尺寸固定，信息多就内滚、信息少留白，
-     窗口 rect 不随内容变化，避免「一会儿大一会儿小」的割裂感。 */
+  /* v0.16.25 全局规约：小窗口尺寸固定，信息多就内滚、信息少留白，
+     窗口 rect 不随内容变化，避免「一会儿大一会儿小」的割裂感。
+     U11 只改配色，尺寸一个像素都没动。 */
   width: min(720px, 92vw);
   height: min(78vh, 780px);
   margin: auto;
@@ -169,37 +159,45 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: linear-gradient(168deg, #131b29 0%, #0e1520 52%, #0a0f17 100%);
-  box-shadow:
-    0 24px 70px -30px rgba(0, 0, 0, 0.92),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface);
+  box-shadow: var(--mr-shadow);
   scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.42) transparent;
+  scrollbar-color: var(--mr-line-strong) transparent;
 }
 
-/* 小窗内滚动条：默认深色下太亮会像一条白线 */
+/* 深色档补一道内侧高光，浅色档不需要（白卡上这道光看不见，留着也无害，
+   但为了「不写无用声明」只在深色下加） */
+html:is([data-mode="dark"], [data-theme="dark"]) .mr-sheet {
+  box-shadow: var(--mr-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* 小窗内滚动条：跟随描边色，深浅两档都不会出现刺眼的白线 */
 .mr-sheet::-webkit-scrollbar {
   width: 8px;
 }
 .mr-sheet::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.36);
+  background: var(--mr-line-strong);
 }
 .mr-sheet::-webkit-scrollbar-track {
   background: transparent;
 }
 
-/* 顶部发光带 */
+/* 顶部发光带：跟 skin 的品牌色走（classic 没有 --warm-accent，自动退回品牌深色） */
 .mr-sheet::before {
   content: "";
   position: absolute;
   inset: 0 0 auto;
   height: 2px;
   border-radius: 16px 16px 0 0;
-  background: linear-gradient(92deg, transparent, #38bdf8, #a78bfa, #f472b6, transparent);
-  opacity: 0.85;
+  background: linear-gradient(92deg, transparent, var(--mr-brand), var(--mr-accent), transparent);
+  opacity: 0.9;
   pointer-events: none;
+}
+
+html:is([data-mode="dark"], [data-theme="dark"]) .mr-sheet::before {
+  opacity: 0.85;
 }
 
 /* ==================== 3. 头部：月份切换 + 关闭 ==================== */
@@ -227,9 +225,9 @@
   place-items: center;
   padding: 0;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(148, 163, 184, 0.10);
-  color: #cbd5e1;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface-3);
+  color: var(--mr-text);
   font-size: 14px;
   line-height: 1;
   cursor: pointer;
@@ -237,8 +235,8 @@
 }
 
 .mr-icon-btn:hover:not(:disabled) {
-  background: rgba(56, 189, 248, 0.18);
-  color: #e0f2fe;
+  background: var(--mr-brand-soft);
+  color: var(--mr-text-strong);
 }
 
 .mr-icon-btn:disabled {
@@ -250,19 +248,23 @@
   max-width: 150px;
   padding: 6px 10px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(148, 163, 184, 0.10);
-  color: #e6edf7;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface-3);
+  color: var(--mr-text);
   font-size: 13px;
   font-weight: 600;
-  /* 深色下拉：Edge/Chrome 会把 option 列表渲染成系统色，这里显式给深底 */
-  color-scheme: dark;
+  /* 下拉列表要用系统色渲染，深浅必须显式给，不能写死 dark */
+  color-scheme: light;
   cursor: pointer;
+}
+
+html:is([data-mode="dark"], [data-theme="dark"]) .mr-month-select {
+  color-scheme: dark;
 }
 
 .mr-month-select:focus-visible,
 .mr-icon-btn:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: 2px solid var(--mr-focus);
   outline-offset: 2px;
 }
 
@@ -274,21 +276,21 @@
   place-items: center;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid rgba(148, 163, 184, 0.26);
-  background: rgba(148, 163, 184, 0.10);
-  color: #cbd5e1;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface-3);
+  color: var(--mr-text);
   font-size: 17px;
   line-height: 1;
   cursor: pointer;
 }
 
 .mr-close-btn:hover {
-  background: rgba(248, 113, 113, 0.20);
-  color: #fecaca;
+  background: var(--mr-out-soft);
+  color: var(--mr-out-strong);
 }
 
 .mr-close-btn:focus-visible {
-  outline: 2px solid #fca5a5;
+  outline: 2px solid var(--mr-out);
   outline-offset: 2px;
 }
 
@@ -297,9 +299,9 @@
   margin: -6px 0 14px;
   padding: 8px 12px;
   border-radius: 10px;
-  border: 1px dashed rgba(148, 163, 184, 0.34);
-  background: rgba(148, 163, 184, 0.07);
-  color: #94a3b8;
+  border: 1px dashed var(--mr-line-strong);
+  background: var(--mr-surface-2);
+  color: var(--mr-text-muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -308,7 +310,7 @@
   display: none;
 }
 
-/* ==================== 4. 标题：渐变发光 ==================== */
+/* ==================== 4. 标题：品牌渐变 ==================== */
 
 .mr-hero {
   margin-bottom: 20px;
@@ -319,17 +321,21 @@
   font-size: 12px;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: #7c8ba3;
+  color: var(--mr-text-muted);
 }
 
-/* 唯一使用 background-clip:text 的地方；导出时由 .is-exporting 切成实心 */
+/* 唯一使用 background-clip:text 的地方；导出时由 .is-exporting 切成实心。
+   取色规则：--brand-blue → --brand-blue-ink → --warm-accent-ink（文字端点用 ink 档）。
+   三个端点在浅色档实测均 ≥ 5.0:1（正文档），深色档最低端 classic #3b82f6 对
+   #131c2b 为 4.47:1，字号 21~29px / 字重 800 属 WCAG「大号文字」口径（阈值 3:1），
+   余量 1.49 倍。 */
 .mr-title {
   margin: 0;
   font-size: clamp(21px, 4.6vw, 29px);
   font-weight: 800;
   line-height: 1.32;
   letter-spacing: 0.2px;
-  background: linear-gradient(94deg, #7dd3fc 0%, #a78bfa 46%, #f472b6 100%);
+  background: linear-gradient(94deg, var(--mr-brand) 0%, var(--mr-brand-ink) 52%, var(--mr-accent-ink) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -340,7 +346,11 @@
   margin: 10px 0 0;
   font-size: 13px;
   line-height: 1.75;
-  color: #9fb0c6;
+  color: var(--mr-text-muted);
+}
+
+.mr-title-sub b {
+  color: var(--mr-text-strong);
 }
 
 /* ==================== 5. 数据块 ==================== */
@@ -349,8 +359,8 @@
   margin-top: 14px;
   padding: 16px 18px;
   border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  background: linear-gradient(150deg, rgba(148, 163, 184, 0.09), rgba(148, 163, 184, 0.03));
+  border: 1px solid var(--mr-line);
+  background: var(--mr-surface-2);
 }
 
 .mr-section-title {
@@ -358,7 +368,7 @@
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.14em;
-  color: #8395ad;
+  color: var(--mr-text-muted);
   text-transform: uppercase;
 }
 
@@ -366,22 +376,22 @@
   margin: 0;
   font-size: 15px;
   line-height: 1.9;
-  color: #dbe6f5;
+  color: var(--mr-text);
 }
 
 .mr-line + .mr-line {
   margin-top: 8px;
 }
 
-/* 句中标红的数字：实心色 + 轻微发光，导出也稳 */
+/* 句中标色的数字：实心品牌色，深浅两档都 ≥ 4.5:1，导出也稳 */
 .mr-strong {
   font-weight: 800;
-  color: #7dd3fc;
+  color: var(--mr-brand);
 }
 
 .mr-strong-warm {
   font-weight: 800;
-  color: #fbbf24;
+  color: var(--mr-accent-ink);
 }
 
 /* 正文主句：这里放的是后端拼好的整句（记了几笔 / 花在哪 / 最大一笔 / 首付），
@@ -391,7 +401,7 @@
   font-size: 16px;
   font-weight: 700;
   line-height: 1.8;
-  color: #eaf2ff;
+  color: var(--mr-text-strong);
 }
 
 /* 趣味补足句（后端 diversifiedLine）：比主句轻一档，只在分类足够分散时出现 */
@@ -399,7 +409,7 @@
   margin: 6px 0 0;
   font-size: 13px;
   line-height: 1.8;
-  color: #9fb0c6;
+  color: var(--mr-text-muted);
 }
 
 /* 分类段的补充信息小字（后端那句里没有占比，这里单独补一行，不改写原句） */
@@ -407,12 +417,12 @@
   margin: 4px 0 12px;
   font-size: 12px;
   line-height: 1.6;
-  color: #8395ad;
+  color: var(--mr-text-muted);
 }
 
 .mr-quote {
   font-weight: 800;
-  color: #f9a8d4;
+  color: var(--mr-brand-ink);
 }
 
 /* 三宫格概览 */
@@ -426,8 +436,8 @@
 .mr-stat {
   padding: 13px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  background: rgba(13, 17, 23, 0.62);
+  border: 1px solid var(--mr-line);
+  background: var(--mr-surface);
   text-align: center;
 }
 
@@ -435,7 +445,7 @@
   display: block;
   font-size: 11px;
   letter-spacing: 0.06em;
-  color: #8395ad;
+  color: var(--mr-text-muted);
 }
 
 .mr-stat-value {
@@ -443,7 +453,7 @@
   margin-top: 5px;
   font-size: clamp(13px, 3.4vw, 19px);
   font-weight: 800;
-  color: #f1f5f9;
+  color: var(--mr-text-strong);
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.2px;
   /* 金额不许断行：曾经试过 word-break:break-all，手机上「¥44,886.77」会被拆成两行 */
@@ -451,21 +461,23 @@
   overflow: visible;
 }
 
+/* 支出红 / 收入绿：与全站语义色同一口径（白底 4.83 / 5.55，深底 6.2+） */
 .mr-stat.is-out .mr-stat-value {
-  color: #fca5a5;
+  color: var(--mr-out);
 }
 
 .mr-stat.is-in .mr-stat-value {
-  color: #86efac;
+  color: var(--mr-in);
 }
 
 /* 结余为负：和「支出」同一个警示色家族，但用虚线边框区分语义 */
 .mr-stat.is-neg {
-  border-color: rgba(248, 113, 113, 0.34);
+  border-style: dashed;
+  border-color: var(--mr-out);
 }
 
 .mr-stat.is-neg .mr-stat-value {
-  color: #fca5a5;
+  color: var(--mr-out);
 }
 
 /* 与上月对比徽标 */
@@ -481,22 +493,24 @@
   vertical-align: 2px;
 }
 
+/* 徽标只靠底色区分涨跌，不用半透明描边：html2canvas 1.4.1 不认 color-mix()，
+   写进去会连累整张导出失败，这里一律用「纯色变量 + 透明边框」保持安全。 */
 .mr-delta.is-up {
-  background: rgba(248, 113, 113, 0.16);
-  color: #fca5a5;
-  border: 1px solid rgba(248, 113, 113, 0.34);
+  background: var(--mr-out-soft);
+  color: var(--mr-out-strong);
+  border: 1px solid transparent;
 }
 
 .mr-delta.is-down {
-  background: rgba(52, 211, 153, 0.16);
-  color: #6ee7b7;
-  border: 1px solid rgba(52, 211, 153, 0.34);
+  background: var(--mr-in-soft);
+  color: var(--mr-in-strong);
+  border: 1px solid transparent;
 }
 
 .mr-delta.is-flat {
-  background: rgba(148, 163, 184, 0.14);
-  color: #cbd5e1;
-  border: 1px solid rgba(148, 163, 184, 0.30);
+  background: var(--mr-surface-3);
+  color: var(--mr-text-muted);
+  border: 1px solid var(--mr-line-strong);
 }
 
 /* ==================== 6. 近 6 月迷你趋势（纯 CSS 条形，不进 ECharts） ==================== */
@@ -523,7 +537,7 @@
 
 .mr-trend-num {
   font-size: 10px;
-  color: #8395ad;
+  color: var(--mr-text-muted);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -535,28 +549,28 @@
   width: 100%;
   min-height: 3px;
   border-radius: 8px 8px 5px 5px;
-  background: linear-gradient(180deg, #38bdf8, #6366f1);
-  box-shadow: 0 8px 18px -12px rgba(56, 189, 248, 0.95);
+  background: linear-gradient(180deg, var(--mr-brand), var(--mr-brand-ink));
+  box-shadow: 0 8px 18px -12px var(--mr-brand);
 }
 
 .mr-trend-col.is-current .mr-trend-bar {
-  background: linear-gradient(180deg, #f472b6, #a855f7);
-  box-shadow: 0 8px 18px -10px rgba(244, 114, 182, 0.9);
+  background: linear-gradient(180deg, var(--mr-accent), var(--mr-brand));
+  box-shadow: 0 8px 18px -10px var(--mr-accent);
 }
 
 .mr-trend-col.is-empty .mr-trend-bar {
-  background: rgba(148, 163, 184, 0.22);
+  background: var(--mr-surface-3);
   box-shadow: none;
 }
 
 .mr-trend-label {
   font-size: 10px;
-  color: #7c8ba3;
+  color: var(--mr-text-muted);
   white-space: nowrap;
 }
 
 .mr-trend-col.is-current .mr-trend-label {
-  color: #f9a8d4;
+  color: var(--mr-brand-ink);
   font-weight: 700;
 }
 
@@ -577,7 +591,7 @@
 
 .mr-cat-name {
   font-size: 12px;
-  color: #cbd5e1;
+  color: var(--mr-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -588,7 +602,7 @@
   display: block;
   height: 10px;
   border-radius: 999px;
-  background: rgba(148, 163, 184, 0.14);
+  background: var(--mr-surface-3);
   overflow: hidden;
 }
 
@@ -597,17 +611,17 @@
   height: 100%;
   min-width: 5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, #38bdf8, #818cf8);
+  background: linear-gradient(90deg, var(--mr-brand), var(--mr-brand-ink));
 }
 
 .mr-cat-row.is-top .mr-cat-fill {
-  background: linear-gradient(90deg, #fbbf24, #f472b6);
+  background: linear-gradient(90deg, var(--mr-accent), var(--mr-brand-ink));
 }
 
 .mr-cat-amount {
   font-size: 12px;
   font-weight: 700;
-  color: #dbe6f5;
+  color: var(--mr-text-strong);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -616,7 +630,7 @@
   margin-left: 5px;
   font-size: 10px;
   font-weight: 500;
-  color: #8395ad;
+  color: var(--mr-text-muted);
 }
 
 /* ==================== 8. 空态 ==================== */
@@ -625,8 +639,8 @@
   margin-top: 18px;
   padding: 34px 20px 30px;
   border-radius: 20px;
-  border: 1px dashed rgba(148, 163, 184, 0.30);
-  background: rgba(148, 163, 184, 0.05);
+  border: 1px dashed var(--mr-line-strong);
+  background: var(--mr-surface-2);
   text-align: center;
 }
 
@@ -641,14 +655,14 @@
   margin: 0 0 8px;
   font-size: 16px;
   font-weight: 700;
-  color: #e6edf7;
+  color: var(--mr-text-strong);
 }
 
 .mr-empty-text {
   margin: 0;
   font-size: 13px;
   line-height: 1.8;
-  color: #94a3b8;
+  color: var(--mr-text-muted);
 }
 
 /* 加载 / 错误提示 */
@@ -656,18 +670,18 @@
   margin-top: 18px;
   padding: 22px 18px;
   border-radius: 18px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: rgba(148, 163, 184, 0.06);
+  border: 1px solid var(--mr-line);
+  background: var(--mr-surface-2);
   text-align: center;
   font-size: 13px;
   line-height: 1.8;
-  color: #9fb0c6;
+  color: var(--mr-text-muted);
 }
 
 .mr-status.is-error {
-  border-color: rgba(248, 113, 113, 0.34);
-  background: rgba(248, 113, 113, 0.08);
-  color: #fca5a5;
+  border-color: var(--mr-out);
+  background: var(--mr-out-soft);
+  color: var(--mr-out-strong);
 }
 
 .mr-spinner {
@@ -677,8 +691,8 @@
   margin-right: 8px;
   vertical-align: -3px;
   border-radius: 50%;
-  border: 2px solid rgba(148, 163, 184, 0.30);
-  border-top-color: #7dd3fc;
+  border: 2px solid var(--mr-line-strong);
+  border-top-color: var(--mr-brand);
   animation: mr-spin 0.8s linear infinite;
 }
 
@@ -714,14 +728,16 @@
 }
 
 .mr-btn:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: 2px solid var(--mr-focus);
   outline-offset: 2px;
 }
 
 .mr-btn-primary {
-  background: linear-gradient(92deg, #38bdf8, #818cf8 52%, #a78bfa);
-  color: #0b1220;
-  box-shadow: 0 14px 32px -18px rgba(56, 189, 248, 0.95);
+  /* 纯品牌底 + --text-on-brand：五套 skin × 深浅两档都实测 ≥ 4.5:1
+     （不用渐变，因为深色档 --brand-blue-ink 是浅色，压白字会掉到 1.7:1） */
+  background: var(--mr-brand);
+  color: var(--mr-on-brand);
+  box-shadow: var(--shadow-md, 0 6px 20px rgba(15, 23, 42, 0.08));
 }
 
 .mr-btn-primary:hover {
@@ -730,13 +746,13 @@
 
 .mr-btn-ghost {
   flex: 0 0 auto;
-  background: rgba(148, 163, 184, 0.10);
-  border-color: rgba(148, 163, 184, 0.30);
-  color: #cbd5e1;
+  background: var(--mr-surface-3);
+  border-color: var(--mr-line-strong);
+  color: var(--mr-text);
 }
 
 .mr-btn-ghost:hover {
-  background: rgba(148, 163, 184, 0.18);
+  background: var(--mr-surface-2);
 }
 
 .mr-btn:disabled {
@@ -750,19 +766,19 @@
   margin: 2px 0 0;
   font-size: 11px;
   line-height: 1.7;
-  color: #7c8ba3;
+  color: var(--mr-text-muted);
   text-align: center;
 }
 
 /* ==================== 10. 导出模式：干掉 html2canvas 不支持的东西 ==================== */
 
-/* 渐变文字 → 实心白 */
+/* 渐变文字 → 实心（跟主题的正文强调色，浅色主题下导出图也是深字浅底） */
 #zhz-monthly-report.is-exporting .mr-title {
   background: none;
   -webkit-background-clip: border-box;
   background-clip: border-box;
-  color: #f8fafc;
-  -webkit-text-fill-color: #f8fafc;
+  color: var(--mr-text-strong);
+  -webkit-text-fill-color: var(--mr-text-strong);
   text-shadow: none;
 }
 
@@ -783,14 +799,13 @@
 
 #zhz-monthly-report.is-exporting .mr-trend-bar,
 #zhz-monthly-report.is-exporting .mr-cat-fill,
-#zhz-monthly-report.is-exporting .mr-btn-primary,
-#zhz-monthly-report.is-exporting .mr-entry-btn {
+#zhz-monthly-report.is-exporting .mr-btn-primary {
   box-shadow: none;
 }
 
 #zhz-monthly-report.is-exporting .mr-spinner {
   animation: none;
-  border-top-color: rgba(148, 163, 184, 0.5);
+  border-top-color: var(--mr-line-strong);
 }
 
 /* 导出时用静态月份标签替掉「箭头 + 下拉 + 关闭」，
@@ -800,7 +815,7 @@
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #cbd5e1;
+  color: var(--mr-text);
 }
 
 /* 导出时隐藏交互控件，让图片里只有「内容」 */
@@ -826,27 +841,28 @@
 
 /* ---- 导出降级（.is-flat）：第一次截图失败才挂上，把渐变全部压成纯色再画一遍。
         html2canvas 1.4.1 的渐变渲染在「元素尺寸为 0」等边界会算 NaN 色标并抛
-        addColorStop 异常，降级后纯色永远画得出来，用户至少能拿到图。 ---- */
+        addColorStop 异常，降级后纯色永远画得出来，用户至少能拿到图。
+        U11：降级色也走主题变量，降级图仍然是「当前主题」。 ---- */
 #zhz-monthly-report.is-flat .mr-sheet {
-  background: #111927;
+  background: var(--mr-surface);
 }
 
 #zhz-monthly-report.is-flat .mr-sheet::before {
-  background: rgba(56, 189, 248, 0.55);
+  background: var(--mr-brand);
 }
 
 #zhz-monthly-report.is-flat .mr-section {
-  background: #131d2c;
+  background: var(--mr-surface-2);
 }
 
 #zhz-monthly-report.is-flat .mr-trend-bar,
 #zhz-monthly-report.is-flat .mr-trend-col.is-current .mr-trend-bar {
-  background: #38bdf8;
+  background: var(--mr-brand);
 }
 
 #zhz-monthly-report.is-flat .mr-cat-fill,
 #zhz-monthly-report.is-flat .mr-cat-row.is-top .mr-cat-fill {
-  background: #6366f1;
+  background: var(--mr-accent);
 }
 
 /* ==================== 11. 小屏（≤560px） ==================== */
@@ -933,7 +949,6 @@
     animation: none;
   }
 
-  .mr-entry-btn,
   .mr-btn,
   .mr-icon-btn {
     transition: none;
@@ -956,12 +971,12 @@
   max-width: min(520px, calc(100vw - 28px));
   padding: 10px 16px;
   border-radius: 12px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: #131b29;
-  color: #e6edf7;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface);
+  color: var(--mr-text);
   font-size: 13px;
   line-height: 1.6;
-  box-shadow: 0 18px 40px -24px rgba(0, 0, 0, 0.95);
+  box-shadow: var(--mr-shadow);
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.2s ease, transform 0.2s ease;
@@ -973,13 +988,13 @@
 }
 
 .mr-toast.is-ok {
-  border-color: rgba(52, 211, 153, 0.45);
-  color: #bbf7d0;
+  border-color: var(--mr-in);
+  color: var(--mr-in-strong);
 }
 
 .mr-toast.is-err {
-  border-color: rgba(248, 113, 113, 0.48);
-  color: #fecaca;
+  border-color: var(--mr-out);
+  color: var(--mr-out-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -988,7 +1003,7 @@
   }
 }
 
-/* ==================== 14. 目标区 + 目标设置小窗（v0.16.23.1） ==================== */
+/* ==================== 14. 目标区 + 目标设置小窗 ==================== */
 
 /* 目标区只在后端 goalLine 非空时渲染；标题用中性文案，不再提首付 */
 .mr-goal-head {
@@ -1002,9 +1017,9 @@
   flex: none;
   padding: 5px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(125, 211, 252, 0.42);
-  background: rgba(125, 211, 252, 0.10);
-  color: #a5f3fc;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-brand-soft);
+  color: var(--mr-brand-ink);
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
@@ -1012,11 +1027,11 @@
 }
 
 .mr-goal-edit:hover {
-  background: rgba(125, 211, 252, 0.20);
+  border-color: var(--mr-brand);
 }
 
 .mr-goal-edit:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: 2px solid var(--mr-focus);
   outline-offset: 2px;
 }
 
@@ -1034,8 +1049,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 24px 16px;
-  background: rgba(8, 12, 20, 0.62);
-  color: #e6edf7;
+  background: var(--mr-mask);
+  color: var(--mr-text);
 }
 
 #zhz-goal-modal.is-open {
@@ -1054,10 +1069,13 @@
   flex-direction: column;
   padding: 22px 24px 20px;
   border-radius: 16px;
-  border: 1px solid rgba(148, 163, 184, 0.18);
-  background: linear-gradient(168deg, #131b29 0%, #0e1520 52%, #0a0f17 100%);
-  box-shadow: 0 24px 70px -30px rgba(0, 0, 0, 0.92),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface);
+  box-shadow: var(--mr-shadow);
+}
+
+html:is([data-mode="dark"], [data-theme="dark"]) .mr-goal-card {
+  box-shadow: var(--mr-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 .mr-goal-modal-head {
@@ -1066,14 +1084,14 @@
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 14px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  border-bottom: 1px solid var(--mr-line);
 }
 
 .mr-goal-modal-title {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
-  color: #eaf2ff;
+  color: var(--mr-text-strong);
 }
 
 .mr-goal-modal-body {
@@ -1093,23 +1111,23 @@
   flex: 1 1 0;
   min-height: 38px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(148, 163, 184, 0.10);
-  color: #cbd5e1;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface-3);
+  color: var(--mr-text-muted);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
 }
 
 .mr-goal-tab.is-active {
-  border-color: rgba(125, 211, 252, 0.55);
-  background: rgba(56, 189, 248, 0.18);
-  color: #e0f2fe;
+  border-color: var(--mr-brand);
+  background: var(--mr-brand-soft);
+  color: var(--mr-text-strong);
 }
 
 .mr-goal-tab:focus-visible,
 .mr-goal-input:focus-visible {
-  outline: 2px solid #7dd3fc;
+  outline: 2px solid var(--mr-focus);
   outline-offset: 2px;
 }
 
@@ -1123,7 +1141,7 @@
   margin-bottom: 7px;
   font-size: 12px;
   font-weight: 600;
-  color: #9fb0c6;
+  color: var(--mr-text-muted);
 }
 
 .mr-goal-input {
@@ -1132,21 +1150,21 @@
   min-height: 42px;
   padding: 9px 12px;
   border-radius: 10px;
-  border: 1px solid rgba(148, 163, 184, 0.30);
-  background: rgba(13, 17, 23, 0.72);
-  color: #eaf2ff;
+  border: 1px solid var(--mr-line-strong);
+  background: var(--mr-surface-2);
+  color: var(--mr-text);
   font-size: 14px;
 }
 
 .mr-goal-input::placeholder {
-  color: #7c8ba3;
+  color: var(--mr-text-muted);
 }
 
 .mr-goal-tip {
   margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.8;
-  color: #8395ad;
+  color: var(--mr-text-muted);
 }
 
 .mr-goal-status {
@@ -1155,9 +1173,9 @@
   border-radius: 10px;
   font-size: 12px;
   line-height: 1.7;
-  color: #fca5a5;
-  background: rgba(248, 113, 113, 0.10);
-  border: 1px solid rgba(248, 113, 113, 0.32);
+  color: var(--mr-out-strong);
+  background: var(--mr-out-soft);
+  border: 1px solid var(--mr-out);
 }
 
 .mr-goal-status[hidden] {
@@ -1169,7 +1187,7 @@
   flex-wrap: wrap;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  border-top: 1px solid var(--mr-line);
 }
 
 .mr-goal-modal-foot .mr-btn {

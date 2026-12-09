@@ -1979,6 +1979,27 @@
     }
   }
 
+  /** 读页面上已经渲染好的金额文本（script.js 的预算卡），解析成数字；读不到返回 null */
+  function readDomMoney(id) {
+    var el = $(id);
+    if (!el) {
+      return null;
+    }
+    var n = parseFloat(String(el.textContent || "").replace(/[^0-9.\-]/g, ""));
+    return isFinite(n) ? n : null;
+  }
+
+  /** 本地预算：script.js 的 readBudget() 读的就是 localStorage 的 ai-accounting-budget */
+  function readLocalBudget() {
+    var n = 0;
+    try {
+      n = num(window.localStorage.getItem("ai-accounting-budget"));
+    } catch (error) {
+      n = 0;
+    }
+    return n > 0 ? n : 0;
+  }
+
   function renderBudgetBlock() {
     var remainEl = $("mtc-budget-remain");
     var listEl = $("mtc-cat-list");
@@ -1990,6 +2011,27 @@
     var amount = total ? num(total.amount) : 0;
     var used = total ? num(total.used) : 0;
     var remain = total ? num(total.remaining) : 0;
+
+    /* v0.16.25（S1）：服务端预算表里没有总预算时，以前这里写「还没有设置总预算」，
+       但同一张卡上面（script.js 的 renderBudget）明明写着「预算 ¥3,000.00」——
+       两处文案自相矛盾，用户会以为页面坏了。
+       现在：只要预算卡上已经显示了一个 > 0 的预算值，就按同一个数算出剩余，
+       两处永远一致；只有连预算卡都读不到预算值时，才退回「还没有设置总预算」。 */
+    var fallbackAmount = 0;
+    var fallbackUsed = 0;
+    var fallbackPending = false;
+    if (!(total && amount > 0)) {
+      var domLimit = readDomMoney("budget-limit");
+      if (domLimit !== null && domLimit > 0) {
+        fallbackAmount = domLimit;
+      } else {
+        fallbackAmount = readLocalBudget();
+        fallbackPending = !(fallbackAmount > 0);
+      }
+      var domSpent = readDomMoney("budget-spent");
+      fallbackUsed = domSpent === null ? 0 : domSpent;
+    }
+
     if (total && amount > 0) {
       remainEl.className = "mtc-budget-remain" + (remain < 0 ? " is-over" : "");
       remainEl.innerHTML =
@@ -1999,11 +2041,32 @@
         '<span class="mtc-hint">已用 ' +
         Math.round(clampPct(total.pct !== undefined ? total.pct : (used / amount) * 100)) +
         "%</span>";
+    } else if (fallbackAmount > 0) {
+      var fbRemain = fallbackAmount - fallbackUsed;
+      var fbPct = (fallbackUsed / fallbackAmount) * 100;
+      remainEl.className = "mtc-budget-remain" + (fbRemain < 0 ? " is-over" : "");
+      remainEl.innerHTML =
+        "<span>剩余</span><strong>" +
+        money(fbRemain) +
+        "</strong>" +
+        '<span class="mtc-hint">已用 ' +
+        Math.round(clampPct(fbPct)) +
+        "%</span>";
     } else {
       remainEl.className = "mtc-budget-remain";
       remainEl.innerHTML =
         "<span>剩余</span><strong>—</strong>" +
         '<span class="mtc-hint">还没有设置总预算</span>';
+      if (fallbackPending) {
+        // 预算卡可能还没渲染出来，稍后再对一次账
+        window.setTimeout(function () {
+          try {
+            renderBudgetBlock();
+          } catch (error) {
+            /* 忽略：下一轮刷新会再算 */
+          }
+        }, 900);
+      }
     }
 
     var cats = status && status.categories ? status.categories : [];
