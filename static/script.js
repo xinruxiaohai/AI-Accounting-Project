@@ -9096,6 +9096,13 @@ async function refresh() {
   if ($("page-bills") && $("page-bills").classList.contains("active")) {
     renderBillsPage();
   }
+  /* v0.16.27.4（性能）：所有写操作最终都会走 refresh()，用它统一宣告「图表缓存脏了」。
+     charts-v013.js 只在脏标记存在时才 force 重取洞察接口；纯切页复用缓存。 */
+  try {
+    window.dispatchEvent(new Event("records:changed"));
+  } catch (error) {
+    /* 老浏览器不支持 Event 构造器时保持旧行为：切图表页仍会 force 刷新 */
+  }
 }
 
 /* ==================== v0.13.7 终极补丁：云同步 ==================== */
@@ -17612,15 +17619,26 @@ function mascotArmGreetFade(bubble) {
  * 当前视口内「可见且带文字」的正文节点矩形。
  * 跳过气泡栈 / 吉祥物 / 底部导航 / 记账键 / toast —— 它们本来就是浮层，不算正文。
  */
+let mascotRectsCache = { key: "", at: 0, data: [] };
 function mascotContentRects() {
   const root = document.querySelector(".main") || document.body;
   if (!root) {
     return [];
   }
+  const activePage = document.querySelector(".page.active");
+  const key = (activePage ? activePage.id : "all") + "|" +
+    Math.round((root.scrollTop || 0) / 8) + "|" + window.innerHeight;
+  const now = Date.now();
+  /* v0.16.27.4（性能）：切页问候会连续调用这里，旧版遍历 .main 下所有页面
+     并对每个有文字的元素读 ComputedStyle + getBoundingClientRect（实测 22 次热点采样）。
+     只扫当前 active 页，并给 200ms 短缓存；切页/滚动超过 8px 自动失效。 */
+  if (mascotRectsCache.key === key && now - mascotRectsCache.at < 200) {
+    return mascotRectsCache.data;
+  }
   const skip = ["bubble-stack", "fab", "mobile-tabbar", "mtab-add-record", "toast-stack"];
   const vh = window.innerHeight || 0;
   const out = [];
-  const all = root.querySelectorAll("*");
+  const all = (activePage || root).querySelectorAll("*");
   for (let i = 0; i < all.length; i += 1) {
     const el = all[i];
     let hasText = false;
@@ -17660,6 +17678,7 @@ function mascotContentRects() {
     }
     out.push(r);
   }
+  mascotRectsCache = { key: key, at: now, data: out };
   return out;
 }
 

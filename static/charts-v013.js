@@ -168,6 +168,7 @@
     // v0.16.20（F9）：当前渲染用的断点档位（窄屏 / 宽屏），用于识别「跨档需要重算 option」
     narrow: null,
   };
+  var chartsDirty = false;
 
   function $(id) {
     return document.getElementById(id);
@@ -3324,7 +3325,9 @@
 
     if (typeof window.addEventListener === "function") {
       window.addEventListener("records:changed", function () {
+        chartsDirty = true;
         if ($("page-charts") && $("page-charts").classList.contains("active")) {
+          chartsDirty = false;
           renderChartsPage(true);
         }
       });
@@ -3333,6 +3336,13 @@
 
   window.renderChartsPage = renderChartsPage;
   window.reloadChartsPage = function () {
+    /* v0.16.27.4（性能）：原来每次切到图表页都把 records 置 null 并 force 拉 4 个洞察接口，
+       实测首次 97ms / 147 次样式重算。只有 records:changed 之后才需要 force；
+       纯切页走缓存重绘，数据不变时不再重复请求。 */
+    if (!chartsDirty && recordsReady() && insights.key === insightMonthKey()) {
+      return renderChartsPage(false);
+    }
+    chartsDirty = false;
     pageState.records = null;
     return renderChartsPage(true);
   };
