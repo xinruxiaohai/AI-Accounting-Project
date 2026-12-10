@@ -730,12 +730,12 @@
   padding: 0;
   border-radius: 50%;
   font-size: 0;
-  background-color: rgba(255, 255, 255, 0.92);
-  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6268' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z'/%3E%3Cpath d='M13.5 6.5l3 3'/%3E%3C/svg%3E");
+  background-color: #FFF4E2;
+  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A85F00' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z'/%3E%3Cpath d='M13.5 6.5l3 3'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: center;
   background-size: 16px 16px;
-  border: 1px solid rgba(90, 98, 104, 0.35);
+  border: 1px solid rgba(168, 95, 0, 0.24);
   box-shadow: 0 2px 6px rgba(34, 31, 26, 0.08);
 }
 
