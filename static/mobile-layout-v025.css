@@ -734,6 +734,9 @@
 
   /* 数据可视化：两图改横向滑动，让「支出卡 + 预算卡 + 图表卡」三张同时落在首屏 */
   #page-home #home-charts-panel {
+    /* v0.16.28.2：position 给底部滑动提示的 ::after 做定位基准
+       （motion-v0154.css 已给这一排卡片 position:relative，这里只是兜底） */
+    position: relative !important;
     padding: 12px 14px !important;
   }
   #page-home .charts-grid {
@@ -747,14 +750,43 @@
     max-width: 100% !important;
   }
   #page-home .charts-grid > .chart-box {
-    /* v0.16.28.1：82% 时第二张卡只剩 48px（390）/ 43px（360）露在外面，
-       「近30天趋势」标题被横向滚动容器切掉半截。收到 70% 后露出的宽度
-       是 88px（390）/ 80px（360），短标题可完整显示，横向滑动照旧。 */
-    flex: 0 0 70% !important;
+    /* v0.16.28.2：82% → 70% 只是把「露出的半截」从 48px 放大到 88px（390），
+       第二张卡的「近30天趋势」标题与 x 轴日期依旧被滚切掉半边，用户判定为坏了。
+       改为整屏宽 100%：一屏只落一张图，滑动切第二张，右缘不再出现任何半截文字；
+       能不能滑由下面面板底部居中的双圆点提示来说明。 */
+    flex: 0 0 100% !important;
     min-width: 0 !important;
     min-height: 0 !important;
     padding: 8px 10px 6px !important;
     scroll-snap-align: start !important;
+  }
+  /* v0.16.28.2：横滑提示 —— 面板底部居中两枚 5px 小圆点（第一枚实心=当前卡，
+     第二枚淡色=右侧还有一张）。绝对定位在面板的 padding-bottom 区里，
+     不占布局高度，首屏几何与改动前保持不变；不抢视觉、不挡点击。 */
+  #page-home #home-charts-panel::after {
+    content: "" !important;
+    position: absolute !important;
+    left: 50% !important;
+    bottom: 5px !important;
+    width: 20px !important;
+    height: 5px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    transform: translateX(-50%) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background-color: transparent !important;
+    background-image:
+      radial-gradient(circle closest-side, #AC9575 94%, rgba(172, 149, 117, 0) 100%),
+      radial-gradient(circle closest-side, rgba(172, 149, 117, 0.38) 94%, rgba(172, 149, 117, 0) 100%) !important;
+    background-size: 5px 5px, 5px 5px !important;
+    background-position: 0 50%, 100% 50% !important;
+    background-repeat: no-repeat !important;
+    box-shadow: none !important;
+    opacity: 1 !important;
+    pointer-events: none !important;
+    z-index: 3 !important;
+    animation: none !important;
   }
   #page-home .chart-canvas {
     height: 144px !important;

@@ -368,6 +368,14 @@
   color: var(--color-expense-strong, #b91c1c);
 }
 
+/* v0.16.28.2（D2）：多币种分组是设置 pane 的最后一个分组。
+   pane 自己滚动、底部按钮区常驻不滚，这里补一点内边距（padding 一定计入
+   scrollHeight，外边距会被 #settings-modal .settings-group 的 margin:0 压掉），
+   保证滚到底时最后一行说明完整可见、不贴着按钮区。 */
+#settings-modal .cur-pref-group {
+  padding-bottom: 10px;
+}
+
 [data-theme="dark"] .cur-switch-track {
   background: rgba(148, 163, 184, 0.45);
 }
