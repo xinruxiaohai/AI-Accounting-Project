@@ -1,0 +1,43 @@
+/* ==========================================================================
+ * 智汇账 · v0.16.28.5（F1）资产页净资产卡封面入口收口
+ *
+ * 背景（用户两张截图）：
+ *   ① 手机 390 净资产卡右上三个圆按钮偏大（mobile-layout-v025.css 里
+ *      `#page-assets .assets-hero .hero-icon-btn{width/height:40px !important}`），
+ *      其中「图片」按钮多余 —— 模板已删除 #hero-bg-btn，改成点卡片空白处开封面选择器；
+ *   ② 封面弹窗缺少「当前封面」展示 —— 见 cover-picker-v023.js / .css。
+ *
+ * 边界：本文件是「唯一新增样式文件」，只在 ≤768px 媒体查询内改尺寸，
+ *       桌面端（>768px）像素级不变。加载顺序排在 mobile-layout-v025.css /
+ *       asset-detail-v024.css 之后，用同等 !important + 更高特异性覆盖 40px。
+ *       不改 style.css / script.js / 其它业务文件。
+ * ========================================================================== */
+
+/* ---------- 手机（≤768px，含 390 真实机宽）：剩余两枚按钮统一 28×28 ---------- */
+@media (max-width: 768px) {
+  /* 眼睛按钮（right:10px）与资产明细按钮原本是 40px，用户反馈偏大；
+     图片按钮删除后，两枚按钮按「28px 圆 + 10px 间距」重新排位：
+     眼睛 right:10 → 明细 right:48（10 + 28 + 10）。 */
+  #page-assets .assets-hero .hero-icon-btn#hero-eye-btn,
+  #page-assets .assets-hero .hero-icon-btn#asset-detail-btn {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    top: 10px !important;
+  }
+
+  #page-assets .assets-hero .hero-icon-btn#hero-eye-btn {
+    right: 10px !important;
+  }
+
+  #page-assets .assets-hero .hero-icon-btn#asset-detail-btn {
+    right: 48px !important;
+  }
+
+  #page-assets .assets-hero .hero-icon-btn svg,
+  #page-assets .assets-hero .hero-icon-btn#asset-detail-btn svg {
+    width: 15px !important;
+    height: 15px !important;
+  }
+}

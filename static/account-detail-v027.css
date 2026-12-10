@@ -64,15 +64,15 @@
     border-radius: 12px;
   }
 
-  /* ---------- 5. 流水列表：触控行高 + 底部安全区 ---------- */
-  #page-assets.is-account-open .bill-feed {
-    padding: 4px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  /* ---------- 5. 手机二级页不展示账单流水（用户明确要求） ----------
+   * 只隐藏普通流水列表 #account-records；余额卡 / 栈头 / 记一笔按钮 / invest-board 不受影响。
+   * 桌面 >768px 不在本 @media 内，流水照旧显示。 */
+  #page-assets.is-account-open #account-records {
+    display: none !important;
   }
 
-  #page-assets.is-account-open .bill-feed .feed-row,
-  #page-assets.is-account-open .bill-feed .feed-day-row {
-    min-height: 48px;
-  }
+  /* 注：#account-records 隐藏后整页只剩余额卡 / 记一笔 / 投资看板，
+     原「流水行触控高度 + bill-feed 底边距」两条规则已随列表一起失效，故移除。 */
 
   /* 投资账户看板同一条滚动条，底部同样让出安全区 */
   #page-assets.is-account-open .invest-board {

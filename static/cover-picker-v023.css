@@ -167,6 +167,77 @@ body.zhz-cover-open {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
+
+/* ---------- 「当前封面」区块（v0.16.28.5 F1 新增） ---------- */
+.zhz-cover__current {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(100, 116, 139, 0.24);
+  border-radius: 12px;
+  background: rgba(100, 116, 139, 0.06);
+}
+.zhz-cover__current.is-empty {
+  display: block;
+  border-style: dashed;
+}
+[data-theme="dark"] .zhz-cover__current {
+  border-color: rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.08);
+}
+.zhz-cover__current-thumb {
+  flex: 0 0 auto;
+  display: block;
+  width: 128px;
+  aspect-ratio: 16 / 10;
+  border-radius: 8px;
+  border: 1px solid rgba(100, 116, 139, 0.24);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.zhz-cover__current-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.zhz-cover__current-name {
+  font-size: 14px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zhz-cover__current-tag {
+  align-self: flex-start;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(100, 116, 139, 0.16);
+  color: inherit;
+}
+.zhz-cover__current-tag.is-custom {
+  background: rgba(37, 99, 235, 0.14);
+  color: #2563eb;
+}
+[data-theme="dark"] .zhz-cover__current-tag.is-custom {
+  background: rgba(96, 165, 250, 0.2);
+  color: #93c5fd;
+}
+.zhz-cover__current-empty {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.zhz-cover__current-hint {
+  margin: 0;
+  font-size: 11.5px;
+  opacity: 0.72;
+}
 .zhz-cover__item {
   display: flex;
   flex-direction: column;
@@ -283,6 +354,8 @@ body.zhz-cover-open {
   .zhz-cover__head { padding: 14px 14px 10px; }
   .zhz-cover__body { padding: 2px 14px 14px; }
   .zhz-cover__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .zhz-cover__current { gap: 10px; padding: 9px 10px; }
+  .zhz-cover__current-thumb { width: 92px; }
   .zhz-cover__foot { padding: 10px 14px; }
   .zhz-cover__status { max-width: 62%; font-size: 11px; }
 }
