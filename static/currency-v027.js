@@ -1,25 +1,32 @@
-/* 智汇账 · v0.16.27 多币种前端适配层（D2）
+/* 智汇账 · v0.16.28 多币种前端适配层
  * ------------------------------------------------------------------
- * 边界：只读既有 DOM / state，不改 script.js、style.css、任何 .py。
+ * 边界：只读既有 DOM / state，不改 script.js、style.css、templates、任何 .py。
  * 依赖：auth-v012.js 已包装 window.fetch（自动带 Authorization）；
  *       script.js 的顶层 const state / money() / renderXxx 均为经典脚本全局可见。
  *
- * 设计红线（验收第一条）：
- *   1. 默认 CNY —— 本文件对 CNY / 无 currency 字段的节点**一个字符都不碰**，
- *      所有老账户、老账单、汇总、隐藏金额的显示与改造前逐字一致。
- *   2. 金额存原币 —— 只改「显示层的符号与小数位」，绝不改写任何入库数值。
- *   3. 后端字段缺失时降级显示「—」，不抛错、不 console.error。
+ * 本版新增「多币种开关 / 主货币」（契约 temp/20261210_CURRENCY2/CONTRACT.md）：
+ *   1. 启动先 GET /api/currency-pref；失败（404/401/网络）一律按默认关闭处理。
+ *   2. enabled=false：**完全被动**——不扫金额、不注入币种选择器、不插净资产卡；
+ *      并把上次开启时注入的控件与改写过的文本还原，已存在的 ¥ 金额逐字不变。
+ *   3. enabled=true：金额统一按 primary 换算显示；原币数值只读不改写。
+ *   4. 设置区用纯 JS 注入 #settings-modal（开关 + 主货币下拉），保存走 POST，
+ *      成功后原地刷新显示，不整页刷新，并派发 currency:pref-changed。
  *
- * 实现手段：window.fetch 轻量包装（观察响应 + 给写入补 currency）
- *          + MutationObserver 金额节点扫描 + DOM 注入币种选择器 / 净资产卡。
+ * 性能红线（v0.16.27.4 用户已验收，禁止回退）：
+ *   - 扫描 140ms 尾去抖（动画期间只排一次队）；
+ *   - syncFromAppState 300ms 节流，一批扫描才 force 重建一次映射；
+ *   - MutationObserver 只对含 ¥ 的文本变动调度；
+ *   - setInterval 只做状态同步，不做全量 DOM 扫描；关闭状态下连定时器都不开。
  */
 (function () {
   "use strict";
 
-  if (window.__curV027Installed) {
+  if (window.__curV028Installed) {
+    if (typeof window.__curV028Boot === "function") window.__curV028Boot();
     return;
   }
-  window.__curV027Installed = true;
+  window.__curV028Installed = true;
+  window.__curV027Installed = true; // 兼容旧探针
 
   /* ==================== 一、内置币种元数据（API 失败时兜底） ==================== */
 
@@ -28,7 +35,7 @@
     "HKD", "TWD", "SGD", "AUD", "CAD"
   ];
 
-  // symbol | name | digits；未列出的币种用「代码 + 空格」当符号、2 位小数（契约规定）
+  // symbol | name | digits；未列出的币种用「代码 + 空格」当符号、2 位小数
   var SYMBOLS = {
     CNY: ["¥", "人民币", 2], USD: ["$", "美元", 2], EUR: ["€", "欧元", 2],
     JPY: ["¥", "日元", 0], KRW: ["₩", "韩元", 0], RUB: ["₽", "卢布", 2],
@@ -57,8 +64,7 @@
     MOP: ["MOP$", "澳门元", 2], XAU: ["Au", "黄金", 2]
   };
 
-  // ISO 4217 法定货币代码全集（Frankfurter /v2/currencies 的 currency 子集，
-  // API 不可用时的兜底列表；API 在线时以服务端返回的 161 种为准）
+  // ISO 4217 法定货币代码全集（API 不可用时的兜底；在线时以服务端 161 种为准）
   var ALL_CODES = (
     "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BOV " +
     "BRL BSD BTN BWP BYN BZD CAD CDF CHE CHF CHW CLF CLP CNY COP COU CRC CUC CUP CVE " +
@@ -89,6 +95,15 @@
 
   /* ==================== 二、运行时状态 ==================== */
 
+  // 用户偏好：默认关闭 + CNY（契约 2）
+  var P = {
+    enabled: false,
+    primary: "CNY",
+    supported: [],
+    loaded: false,
+    apiOk: false
+  };
+
   var db = {
     ready: false,
     list: [],
@@ -97,11 +112,16 @@
     accountCurrency: {},   // 账户名 -> 币种
     recordCurrency: {},    // 记录 id -> 币种
     netWorth: null,
-    rateStatus: null,
+    rates: {},             // code -> rate(code -> primary)
+    rateInfo: {},          // code -> {stale, source, date}
+    rateTry: {},           // code -> 上次尝试时间
+    missingCodes: {},      // 上一批扫描里拿不到汇率的币种（诊断用）
     transformed: 0,
     scans: 0,
     lastError: ""
   };
+
+  var ratePending = {};
 
   var C = {
     CNY: fallbackMeta("CNY"),
@@ -116,9 +136,7 @@
   function meta(code) {
     var key = String(code || "").trim().toUpperCase();
     if (!key) return C.CNY;
-    if (!db.byCode[key]) {
-      db.byCode[key] = fallbackMeta(key);
-    }
+    if (!db.byCode[key]) db.byCode[key] = fallbackMeta(key);
     return db.byCode[key];
   }
 
@@ -129,7 +147,7 @@
     return /^[A-Z]{3}$/.test(v) ? v : "";
   }
 
-  /* ==================== 三、格式化（只作用于非 CNY 节点） ==================== */
+  /* ==================== 三、格式化 ==================== */
 
   function groupThousands(intPart) {
     return String(intPart).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -142,32 +160,22 @@
     var sign = n < 0 ? "-" : "";
     var fixed = Math.abs(n).toFixed(m.digits);
     var parts = fixed.split(".");
-    var intPart = groupThousands(parts[0]);
-    return sign + m.symbol + intPart + (parts[1] ? "." + parts[1] : "");
+    return sign + m.symbol + groupThousands(parts[0]) + (parts[1] ? "." + parts[1] : "");
   }
 
-  function cnyText(value) {
-    var n = Number(value);
-    if (!isFinite(n)) return "—";
-    var sign = n < 0 ? "-" : "";
-    var fixed = Math.abs(n).toFixed(2);
-    var parts = fixed.split(".");
-    return sign + "¥" + groupThousands(parts[0]) + "." + (parts[1] || "00");
-  }
-
-  // 把 script.js 产生的「¥1,234.50 / -¥1,234.50 / ¥••••」按目标币种改写。
-  // CNY 永远不会走到这里（调用方已过滤）。
+  // 把 script.js 产生的「¥1,234.50 / -¥1,234.50 / ¥••••」改写成主货币文本。
+  // factor = 原币 -> 主货币的折算率；target 是主货币代码。
   var MONEY_RE = /(-?)¥\s*(\d[\d,]*(?:\.\d+)?|••••)/g;
 
-  function rewriteText(text, code) {
-    var m = meta(code);
+  function rewriteText(text, target, factor) {
+    var m = meta(target);
     return String(text).replace(MONEY_RE, function (all, sign, num) {
-      if (num === "••••") {
-        return sign + m.symbol + "••••";
-      }
+      if (num === "••••") return sign + m.symbol + "••••";
       var value = Number(String(num).replace(/,/g, ""));
       if (!isFinite(value)) return all;
-      var fixed = Math.abs(value).toFixed(m.digits);
+      var target = value * factor;
+      if (!isFinite(target)) return all;
+      var fixed = Math.abs(target).toFixed(m.digits);
       var parts = fixed.split(".");
       return sign + m.symbol + groupThousands(parts[0]) + (parts[1] ? "." + parts[1] : "");
     });
@@ -201,14 +209,11 @@
     });
   }
 
-  // script.js 里 state 是全局词法 const，经典脚本可以直接按标识符读取。
-  // 这里再做一次兜底同步，避免响应观察漏掉（例如切页只更新了 detailRecords）。
   var lastStateSync = 0;
 
   function syncFromAppState(force) {
-    /* v0.16.27.4（性能）：accountCode/recordCode 原先每扫到一个 ¥ 节点就全量遍历
-       state.accounts + 5 组 records（1968 条）重建映射，等于 O(文本节点 × 记录数)。
-       改为节流：扫描批次开始时 force=true 重建一次，节点级调用 300ms 内直接复用。 */
+    /* v0.16.27.4（性能）：原先每个 ¥ 节点都全量遍历 state.accounts + 5 组 records，
+       等于 O(文本节点 × 记录数)。这里保留 300ms 节流，扫描批次开始才 force 重建。 */
     if (!force && Date.now() - lastStateSync < 300) return;
     lastStateSync = Date.now();
     var s = appState();
@@ -242,7 +247,7 @@
     return s && s.detailAccount ? accountCode(s.detailAccount) : "";
   }
 
-  /* ==================== 五、金额文本节点扫描（MutationObserver 跟随重绘） ==================== */
+  /* ==================== 五、金额文本节点扫描 ==================== */
 
   function isOurNode(node) {
     var el = node && node.nodeType === 3 ? node.parentElement : node;
@@ -250,17 +255,17 @@
       if (el.nodeType === 1 && el.hasAttribute("data-cur-skip")) return true;
       if (el.id === "cur-record-select" || el.id === "amf-currency-select" ||
           el.id === "cur-networth-card" || el.id === "cur-record-search" ||
-          el.id === "amf-currency-search") return true;
+          el.id === "amf-currency-search" || el.id === "cur-pref-group") return true;
       el = el.parentElement;
     }
     return false;
   }
 
-  function uniformCode(rows, pick) {
+  // 一组行若币种统一则返回该币种（允许 CNY）；混币返回 ""
+  function uniformCode(rows, pickCode) {
     var found = "";
     for (var i = 0; i < rows.length; i++) {
-      var code = pick(rows[i]);
-      if (!code || code === "CNY") return ""; // 混合 / CNY 一律保持原口径
+      var code = pickCode(rows[i]) || "CNY";
       if (!found) found = code;
       else if (found !== code) return "";
     }
@@ -275,68 +280,167 @@
     }
     if (el.closest && el.closest("#page-bills")) {
       var trs = Array.prototype.slice.call(
-        document.querySelectorAll("#page-bills tr[data-id]")
+        document.querySelectorAll("#page-bills tr[data-record-id], #page-bills tr[data-id]")
       );
       return uniformCode(trs, function (tr) { return recordCode(tr.getAttribute("data-id")); });
     }
     return "";
   }
 
+  // script.js 里「按 raw 数值直接相加」的汇总数字：口径等同于「全部按 CNY 记账」，
+  // 因此开启多币种后按 CNY -> primary 统一换算，符号与卡口径一致。
+  var CNY_TOTAL_IDS = {
+    "hero-expense": 1, "hero-income": 1, "hero-net": 1,
+    "asset-net": 1, "asset-total": 1, "asset-liability": 1,
+    "asset-borrow": 1, "asset-lend": 1, "reimb-pending": 1, "reimb-done": 1,
+    "budget-spent": 1, "budget-limit": 1, "budget-daily": 1, "budget-left": 1
+  };
+  // 后端已按主货币返回（不能二次换算）的节点：只换符号
+  var PRIMARY_IDS = { "p1b-profile-networth": 1 };
+  // 找不到精确业务映射时按「旧口径 = 全部当 CNY 相加」处理的汇总类（日历统计、图表指标、
+  // 账单树汇总、统计卡里的 amt-* 等）。命中后继续向上找，找到行/账户级映射就以行的为准。
+  var CNY_FALLBACK_IDS = {
+    "cal-stat-net": 1, "cal-stat-daily": 1, "cal-stat-income": 1, "cal-stat-expense": 1,
+    "chart-total-expense": 1, "chart-total-income": 1, "chart-total-net": 1
+  };
+  var CNY_FALLBACK_CLASSES = [
+    "chart-metric-value", "bills-tree-month-sub", "bills-tree-year-sub", "bills-tree-foot",
+    "bills-month-sub", "bills-year-sub", "bills-summary",
+    "chart-card-end", "chart-insight-line", "debt-mgr-value",
+    "amt-income", "amt-expense", "amt-neutral", "cal-footer-net"
+  ];
+
+  function groupAccountsCode(el) {
+    var group = el.closest ? el.closest(".account-group") : null;
+    if (!group) return "";
+    var rows = Array.prototype.slice.call(group.querySelectorAll(".account-row[data-account]"));
+    return uniformCode(rows, function (r) { return accountCode(r.getAttribute("data-account")); });
+  }
+
+  // 返回节点所在业务上下文的币种；"" = 上下文未知（一律不碰）
   function currencyFor(node) {
     var el = node.parentElement;
     if (!el) return "";
     if (isOurNode(node)) return "";
     var cur = el;
+    var fallback = "";
     while (cur && cur !== document.body) {
       if (cur.nodeType !== 1) { cur = cur.parentElement; continue; }
       if (cur.hasAttribute("data-cur-skip")) return "";
-      if (cur.id === "cur-networth-card" || cur.id === "cur-record-col") return "";
-      var id = cur.getAttribute && cur.getAttribute("data-id");
-      if (id && (cur.classList.contains("feed-row") || cur.tagName === "TR")) {
-        return recordCode(id);
+      if (!fallback && cur.id && CNY_FALLBACK_IDS[cur.id]) fallback = "CNY";
+      if (!fallback && cur.classList) {
+        for (var cf = 0; cf < CNY_FALLBACK_CLASSES.length; cf++) {
+          if (cur.classList.contains(CNY_FALLBACK_CLASSES[cf])) { fallback = "CNY"; break; }
+        }
+      }
+      if (cur.id === "cur-networth-card" || cur.id === "cur-record-col" ||
+          cur.id === "cur-pref-group") return "";
+      if (cur.id && CNY_TOTAL_IDS[cur.id]) return "CNY";
+      // 预算卡 / 图表卡里的数字都是「流水 raw 直接相加」，旧口径即 CNY
+      if (cur.classList && (cur.classList.contains("budget-card") ||
+          cur.classList.contains("charts-panel"))) return "CNY";
+      if (cur.id && PRIMARY_IDS[cur.id]) return P.primary;
+      // 首页 hero 左边独立的货币符号：属于主货币显示，别再当「未知上下文」还原掉
+      if (cur.classList && cur.classList.contains("hero-currency")) return P.primary;
+      if (cur.classList && cur.classList.contains("account-group-total")) {
+        return groupAccountsCode(cur);
+      }
+      var id = cur.getAttribute &&
+        (cur.getAttribute("data-id") || cur.getAttribute("data-record-id"));
+      if (id && (cur.classList.contains("feed-row") || cur.tagName === "TR" ||
+          cur.classList.contains("record-row"))) {
+        return recordCode(id) || "CNY";
       }
       var name = cur.getAttribute && cur.getAttribute("data-account");
       if (name && cur.classList.contains("account-row")) {
-        return accountCode(name);
+        return accountCode(name) || "CNY";
       }
       if (cur.id === "account-balance-value") {
-        return detailAccountCode();
+        return detailAccountCode() || "CNY";
       }
-      if (cur.classList && cur.classList.contains("feed-year-sub") ||
-          cur.classList && cur.classList.contains("feed-month-sub") ||
-          cur.classList && cur.classList.contains("feed-day-sub") ||
+      if ((cur.classList && cur.classList.contains("feed-year-sub")) ||
+          (cur.classList && cur.classList.contains("feed-month-sub")) ||
+          (cur.classList && cur.classList.contains("feed-day-sub")) ||
           cur.id === "bills-summary") {
-        return groupCode(cur);
+        // 分组折叠时行不在 DOM 里，拿不到统一币种：按「raw 直接相加」的旧口径当 CNY
+        return groupCode(cur) || "CNY";
       }
       cur = cur.parentElement;
     }
-    return "";
+    return fallback;
+  }
+
+  var touched = [];
+
+  function clearApplied(node) {
+    node.__curCode = "";
+    node.__curAppliedValue = "";
+  }
+
+  // 节点当前文本若是我们改写的产物，还原成 script.js 原文
+  function restoreIfApplied(node, value) {
+    var applied = node.__curCode || "";
+    if (!applied) return;
+    if (node.__curAppliedValue === value && node.__curOrig != null && value !== node.__curOrig) {
+      suppress++;
+      try { node.nodeValue = node.__curOrig; } finally { suppress--; }
+    }
+    clearApplied(node);
   }
 
   function scanOne(node) {
+    if (!P.enabled) return;
     if (!node || node.nodeType !== 3) return;
     var value = node.nodeValue || "";
-    if (value.indexOf("¥") === -1) return;
-
-    var code = currencyFor(node);
     var applied = node.__curCode || "";
 
-    if (!code || code === "CNY") {
-      // 回到 CNY：把咱们改过的文本还原成 script.js 原本的写法
-      if (applied && node.__curOrig != null && node.nodeValue !== node.__curOrig) {
-        suppress++;
-        try { node.nodeValue = node.__curOrig; } finally { suppress--; }
+    // 首页 hero 左边是独立的 .hero-currency「¥」，只换符号不动数字（v0.16.26 T2 机制）
+    var bareHost = node.parentElement;
+    if (bareHost && bareHost.classList && bareHost.classList.contains("hero-currency") &&
+        value.trim() === "¥") {
+      if (P.primary === "CNY") { restoreIfApplied(node, value); return; }
+      var sym = meta(P.primary).symbol;
+      if (node.__curOrig == null) node.__curOrig = value;
+      if (value === sym) { node.__curCode = P.primary; node.__curAppliedValue = sym; return; }
+      suppress++;
+      try {
+        node.nodeValue = sym;
+        node.__curCode = P.primary;
+        node.__curAppliedValue = sym;
+        if (touched.indexOf(node) === -1) touched.push(node);
+      } finally {
+        suppress--;
       }
-      if (applied) node.__curCode = "";
       return;
     }
 
-    if (applied === code && node.nodeValue === node.__curAppliedValue) return;
-    if (node.__curOrig == null) node.__curOrig = value;
-    var source = (applied === code && node.__curAppliedValue === value)
-      ? node.__curOrig : value;
-    var out = rewriteText(source, code);
-    if (out === node.nodeValue) {
+    if (value.indexOf("¥") === -1 && !applied) return;
+
+    var code = currencyFor(node);
+    if (!code) { restoreIfApplied(node, value); return; }
+
+    var factor = rateFor(code);
+    if (factor == null) {
+      // 汇率缺失：不静默按 0 / 1 混进去，保留原文本，只记录待补汇率
+      restoreIfApplied(node, value);
+      db.missingCodes[code] = 1;
+      ensureRate(code);
+      return;
+    }
+
+    // 主货币是 CNY 且节点本身就是 CNY：原样不动（逐字不变红线）
+    if (code === P.primary && P.primary === "CNY") { restoreIfApplied(node, value); return; }
+
+    var source;
+    if (applied && node.__curAppliedValue === value && node.__curOrig != null) {
+      source = node.__curOrig;
+    } else {
+      node.__curOrig = value;
+      source = value;
+    }
+
+    var out = rewriteText(source, P.primary, factor);
+    if (out === value) {
       node.__curCode = code;
       node.__curAppliedValue = out;
       return;
@@ -347,6 +451,7 @@
       node.__curCode = code;
       node.__curAppliedValue = out;
       db.transformed++;
+      if (touched.indexOf(node) === -1) touched.push(node);
     } finally {
       suppress--;
     }
@@ -362,34 +467,175 @@
     nodes.forEach(scanOne);
   }
 
+  /* 账户分组「N 个账户 合计 ¥xx」：script.js 是把各账户 raw 余额直接相加，
+     混币时那个数字本身没有意义。这里按每行自己的币种 + 当日汇率重算成主货币，
+     这样单一币种组与混合币种组的口径都正确。 */
+  function groupTotalTarget(el) {
+    var group = el.closest ? el.closest(".account-group") : null;
+    if (!group) return null;
+    var rows = Array.prototype.slice.call(group.querySelectorAll(".account-row[data-account]"));
+    if (!rows.length) return null;
+    var sum = 0;
+    var ok = true;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      var bal = row.querySelector(".account-row-balance[data-amount]");
+      if (!bal) continue;
+      var raw = Number(bal.getAttribute("data-amount"));
+      if (!isFinite(raw)) continue;
+      var code = accountCode(row.getAttribute("data-account")) || "CNY";
+      var rate = rateFor(code);
+      if (rate == null) {
+        db.missingCodes[code] = 1;
+        ensureRate(code);
+        ok = false;
+        continue;
+      }
+      sum += raw * rate;
+    }
+    return { ok: ok, text: formatWith(sum, P.primary) };
+  }
+
+  function syncGroupTotals() {
+    if (!P.enabled) return;
+    var els = document.querySelectorAll(".account-group-total");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.__curTotalOrig == null) el.__curTotalOrig = el.textContent;
+      var orig = el.__curTotalOrig || "";
+      if (orig.indexOf("••••") !== -1) {
+        el.textContent = meta(P.primary).symbol + "••••";
+        continue;
+      }
+      var target = groupTotalTarget(el);
+      if (!target) continue;
+      var out = target.ok ? target.text : orig;
+      if (el.textContent !== out) {
+        suppress++;
+        try { el.textContent = out; } finally { suppress--; }
+      }
+    }
+  }
+
+  /* 首页 hero 左边是独立的 .hero-currency 符号。它偶尔会被页面重渲染写回「¥」，
+     用一次极便宜的定点同步兜底（只查 1 个 class，绝不做全 DOM 扫描）。 */
+  function syncHeroCurrency(force) {
+    var want = (P.enabled && !force) ? (P.primary === "CNY" ? "¥" : meta(P.primary).symbol) : "¥";
+    var els = document.querySelectorAll(".hero-currency");
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].textContent !== want) {
+        suppress++;
+        try { els[i].textContent = want; } finally { suppress--; }
+      }
+    }
+  }
+
+  function restoreGroupTotals() {
+    var els = document.querySelectorAll(".account-group-total");
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.__curTotalOrig != null) {
+        suppress++;
+        try { el.textContent = el.__curTotalOrig; } finally { suppress--; }
+        el.__curTotalOrig = null;
+      }
+    }
+  }
+
   var suppress = 0;
   var pendingRoots = [];
   var scanTimer = 0;
 
   function scheduleScan(root) {
-    if (suppress) return;
+    if (!P.enabled || suppress) return;
     pendingRoots.push(root || document.body);
     if (pendingRoots.length > 48) pendingRoots = [document.body];
     if (scanTimer) return;
-    /* v0.16.27.4（性能）：原来用 requestAnimationFrame 逐帧扫描。切页时
-       rollAmountsOnEnter 每帧改金额文本 → MutationObserver 每帧调度一次全 DOM
-       TreeWalker，资产页首次切换实测脚本 157ms / LongTask 72ms。改成 140ms 尾去抖：
-       动画期间只排一次队，动画结束后统一扫一遍，币种符号结果不变。 */
+    /* v0.16.27.4（性能）：140ms 尾去抖，动画期间只排一次队，结束后统一扫一遍。 */
     scanTimer = window.setTimeout(function () {
       scanTimer = 0;
       var roots = pendingRoots.slice();
       pendingRoots = [];
       db.scans++;
       syncFromAppState(true); // 一批扫描只重建一次币种映射
+      db.missingCodes = {};
       ensureControls();
+      ensureRatesForKnown();
       roots.forEach(walk);
+      syncGroupTotals();
+      syncHeroCurrency();
     }, 140);
   }
 
-  /* ==================== 六、币种选择器（账户表单 + 记账弹窗） ==================== */
+  /* ==================== 六、汇率（code -> primary） ==================== */
+
+  function rateFor(code) {
+    var key = normCode(code);
+    if (!key) return null;
+    if (key === P.primary) return 1;
+    var r = db.rates[key];
+    return (typeof r === "number" && isFinite(r)) ? r : null;
+  }
+
+  function ensureRate(code) {
+    var key = normCode(code);
+    if (!key || key === P.primary) return;
+    if (db.rates[key] !== undefined) return;
+    if (ratePending[key]) return;
+    if (db.rateTry[key] && Date.now() - db.rateTry[key] < 60000) return;
+    db.rateTry[key] = Date.now();
+    ratePending[key] = 1;
+    var to = P.primary;
+    nativeFetch("/api/exchange/rate?from=" + encodeURIComponent(key) +
+      "&to=" + encodeURIComponent(to), { headers: { Accept: "application/json" } })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (d) {
+        delete ratePending[key];
+        if (to !== P.primary) return; // 主货币已切换，本次结果作废
+        if (d && d.ok !== false && d.rate != null && isFinite(Number(d.rate))) {
+          db.rates[key] = Number(d.rate);
+          db.rateInfo[key] = d;
+          if (db.netWorth) renderNetWorth(); // 汇率到位后立刻刷新折算卡
+          scheduleScan(document.body);
+        } else {
+          db.rates[key] = null; // 失败也缓存，避免打爆接口（60s 后重试）
+        }
+      })
+      .catch(function () {
+        delete ratePending[key];
+        db.rates[key] = null;
+      });
+  }
+
+  function ensureRatesForKnown() {
+    var seen = {};
+    Object.keys(db.accountCurrency).forEach(function (k) {
+      var code = db.accountCurrency[k];
+      if (code && !seen[code]) { seen[code] = 1; ensureRate(code); }
+    });
+    Object.keys(db.recordCurrency).forEach(function (k) {
+      var code = db.recordCurrency[k];
+      if (code && !seen[code]) { seen[code] = 1; ensureRate(code); }
+    });
+  }
+
+  // 主货币为 CNY 时，可直接复用净资产接口已有的 rate（省一次网络）
+  function seedRatesFromNetWorth() {
+    if (P.primary !== "CNY" || !db.netWorth) return;
+    asRows(db.netWorth.byCurrency || db.netWorth.by_currency).forEach(function (row) {
+      var code = normCode(pick(row, "currency", "code"));
+      var rate = pick(row, "rate");
+      if (code && code !== "CNY" && db.rates[code] === undefined &&
+          rate != null && isFinite(Number(rate))) {
+        db.rates[code] = Number(rate);
+        db.rateInfo[code] = { stale: row.stale === true, source: row.source, date: row.date };
+      }
+    });
+  }
+
+  /* ==================== 七、币种选择器（仅在启用时注入） ==================== */
 
   function optionsHtml(selected) {
-    // db.common 存的是代码字符串，先还原成元数据对象再交给 opt()
     var common = db.common.map(function (code) { return db.byCode[code]; }).filter(Boolean);
     var commonCodes = common.map(function (c) { return c.code; });
     var rest = db.list.filter(function (c) { return commonCodes.indexOf(c.code) === -1; });
@@ -454,6 +700,7 @@
   }
 
   function ensureRecordForm() {
+    if (!P.enabled) return;
     var form = document.getElementById("record-form");
     if (!form || document.getElementById("cur-record-select")) return;
 
@@ -509,8 +756,8 @@
   }
 
   function ensureAccountForm() {
-    // 我们注入的隐藏镜像也叫 amf-currency；见到它（或已注入的下拉）就直接退出，
-    // 否则每次扫描都会把镜像再替换一次，形成 MutationObserver 自激循环。
+    if (!P.enabled) return;
+    // 已注入过（或仍是隐藏镜像）就直接退出，避免每次扫描自激
     if (document.getElementById("amf-currency-select")) return;
     var input = document.getElementById("amf-currency");
     if (!input || input.tagName !== "INPUT" || input.type === "hidden") return;
@@ -519,28 +766,42 @@
     if (!row) return;
     var nameInput = document.getElementById("amf-name");
     var accountName = nameInput ? nameInput.value : "";
-    var selected = accountCode(accountName) ||
-      normCode(input.value) || "CNY";
+    var selected = accountCode(accountName) || normCode(input.value) || "CNY";
 
     var combo = makeCombo("amf-currency-select", selected, "账户币种");
-    row.replaceChild(combo, input);
-    // 兼容既有脚本可能按 id 取值：同步写回一个隐藏的 CNY/实际值镜像
-    var mirror = document.createElement("input");
-    mirror.type = "hidden";
-    mirror.id = "amf-currency";
-    mirror.value = selected;
-    row.appendChild(mirror);
+    row.insertBefore(combo, input);
+    // 原隐藏值仍是 script.js 的读值入口：保留原 input，仅隐藏
+    input.style.display = "none";
+    input.setAttribute("data-cur-hidden", "1");
     combo.__select.addEventListener("change", function () {
-      mirror.value = combo.__select.value;
+      input.value = combo.__select.value;
     });
   }
 
+  function removeControls() {
+    ["cur-record-col", "cur-record-select-search", "amf-currency-select-search"].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
+    ["cur-record-select", "cur-record-search", "amf-currency-select", "amf-currency-search"]
+      .forEach(function (id) {
+        var el = document.getElementById(id);
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      });
+    var input = document.getElementById("amf-currency");
+    if (input && input.getAttribute("data-cur-hidden") === "1") {
+      input.style.display = "";
+      input.removeAttribute("data-cur-hidden");
+    }
+  }
+
   function ensureControls() {
+    if (!P.enabled) return;
     ensureAccountForm();
     ensureRecordForm();
   }
 
-  /* ==================== 七、fetch 包装：观察响应 + 写入补 currency ==================== */
+  /* ==================== 八、fetch 包装：仅启用时生效 ==================== */
 
   var nativeFetch = window.fetch;
 
@@ -578,6 +839,13 @@
 
   function observeResponse(url, response) {
     if (!response || !response.ok || !response.clone) return;
+    if (/\/api\/currency-pref(?:\?|$)/.test(url)) {
+      response.clone().json().then(function (d) {
+        if (d && d.ok !== false) applyPref(d, { from: "api" });
+      }).catch(function () {});
+      return;
+    }
+    if (!P.enabled) return;
     if (/\/api\/currencies(?:\?|$)/.test(url)) {
       response.clone().json().then(absorbCurrencies).catch(function () {});
     } else if (/\/api\/accounts\/net-worth(?:\?|$)/.test(url)) {
@@ -615,14 +883,12 @@
     db.list = list;
     db.byCode = {};
     list.forEach(function (c) { db.byCode[c.code] = c; });
-    // D1 的 common 是元数据对象数组，旧契约草稿里是 code 字符串数组，两种都吃
     var common = (data.common || []).map(function (item) {
       return normCode(item && typeof item === "object" ? item.code : item);
     }).filter(function (c) {
       return c && db.byCode[c];
     });
     db.common = common.length ? common : COMMON.filter(function (c) { return db.byCode[c]; });
-    // 同步给 aria / 占位符用的 C 常量
     Object.keys(C).forEach(function (k) { if (db.byCode[k]) C[k] = db.byCode[k]; });
     db.ready = true;
 
@@ -640,10 +906,12 @@
       document.getElementById("cur-record-select")
         ? document.getElementById("cur-record-select").value : "CNY"
     );
+    refreshSettings();
     scheduleScan(document.body);
   }
 
   function loadCurrencies() {
+    if (!P.enabled) return;
     return nativeFetch("/api/currencies", { headers: { Accept: "application/json" } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(absorbCurrencies)
@@ -651,10 +919,17 @@
   }
 
   function loadNetWorth() {
+    if (!P.enabled) return;
     return nativeFetch("/api/accounts/net-worth", { headers: { Accept: "application/json" } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
-        if (d && d.ok !== false) { db.netWorth = d; renderNetWorth(); }
+        if (d && d.ok !== false) {
+          db.netWorth = d;
+          seedRatesFromNetWorth();
+          renderNetWorth();
+          ensureRatesForKnown();
+          scheduleScan(document.body);
+        }
       })
       .catch(function (e) { db.lastError = String(e && e.message || e); });
   }
@@ -665,7 +940,7 @@
     var isWrite = method === "POST" || method === "PUT" || method === "PATCH";
     var nextInit = init;
 
-    if (isWrite && /^\/api\/(accounts|records)(?:\/|\?|$)/.test(url)) {
+    if (P.enabled && isWrite && /^\/api\/(accounts|records)(?:\/|\?|$)/.test(url)) {
       try {
         var body = init && typeof init.body === "string"
           ? JSON.parse(init.body) : null;
@@ -684,7 +959,8 @@
       try {
         promise.then(function (response) {
           observeResponse(url, response);
-          if (isWrite && response && response.ok) {
+          if (P.enabled && isWrite && response && response.ok &&
+              /^\/api\/(accounts|records)(?:\/|\?|$)/.test(url)) {
             window.setTimeout(loadNetWorth, 500);
           }
         }).catch(function () {});
@@ -693,12 +969,11 @@
     return promise;
   };
 
-  /* ==================== 八、净资产折算卡 ==================== */
+  /* ==================== 九、净资产折算卡（仅启用时） ==================== */
 
   function pick(obj) {
     for (var i = 1; i < arguments.length; i++) {
       var v = obj ? obj[arguments[i]] : null;
-      // 后端可能用 converted 表示「是否已换算」的布尔值，不能当金额显示
       if (v != null && typeof v !== "boolean" && v !== "") return v;
     }
     return null;
@@ -724,94 +999,393 @@
     return null;
   }
 
+  function removeNetWorthCard() {
+    var card = document.getElementById("cur-networth-card");
+    if (card && card.parentNode) card.parentNode.removeChild(card);
+  }
+
   function renderNetWorth() {
+    if (!P.enabled) { removeNetWorthCard(); return; }
     var left = document.querySelector("#page-assets .assets-left");
-    if (!left || document.getElementById("cur-networth-card")) return;
+    if (!left) return;
 
     var d = db.netWorth;
-    var card = document.createElement("section");
-    card.className = "cur-networth";
-    card.id = "cur-networth-card";
-    card.setAttribute("data-cur-skip", "1");
-    card.setAttribute("aria-label", "多币种净资产折算");
+    var primary = P.primary;
+    var pm = meta(primary);
+    var card = document.getElementById("cur-networth-card");
+    if (!card) {
+      card = document.createElement("section");
+      card.className = "cur-networth";
+      card.id = "cur-networth-card";
+      card.setAttribute("data-cur-skip", "1");
+      card.setAttribute("aria-label", "多币种净资产折算");
+      var hero = document.getElementById("assets-hero");
+      if (hero && hero.nextElementSibling) {
+        hero.parentNode.insertBefore(card, hero.nextElementSibling);
+      } else {
+        left.insertBefore(card, left.firstChild);
+      }
+    }
 
-    var total = d ? pick(d, "totalCNY", "total_cny", "totalCny", "total") : null;
     var by = asRows(d && (d.byCurrency || d.by_currency));
     var unconv = asRows(d && (d.unconverted || d.un_converted));
     var status = rateStatusOf(d) || rateStatusOf(db.rateStatus);
     var dateText = d ? (d.date || d.fetchedAt || d.fetched_at || "") : "";
-    // D1 把汇率日期放在 byCurrency[].date，顶层不一定有 date
-    if (!dateText) {
-      for (var bi = 0; bi < by.length && !dateText; bi++) {
-        dateText = by[bi].date || by[bi].fetchedAt || "";
-      }
-    }
-    var statusHtml = status
-      ? '<span class="cur-status ' + status.cls + '">' + status.text + "</span>"
-      : "";
-    var metaBits = [];
-    if (dateText) metaBits.push("汇率日期 " + String(dateText).slice(0, 10));
-    // 旧版大卡含持仓市值与借贷；本卡按后端 accounts_only 口径，说明清楚避免两个总数打架
-    if (d && d.scope === "accounts_only") metaBits.push("按账户余额口径 · 不含持仓市值与借贷");
-    var dateHtml = metaBits.length
-      ? '<span class="cur-date">' + metaBits.join(" · ") + "</span>"
-      : "";
 
-    var rows = by.map(function (row) {
+    var total = null;
+    var rowsHtml = "";
+    var missingList = [];
+    var sum = 0;
+    var counted = 0;
+
+    rowsHtml = by.map(function (row) {
       var code = normCode(pick(row, "currency", "code")) || "CNY";
-      var amount = pick(row, "amount", "balance", "total", "value");
-      var converted = pick(row, "totalCNY", "total_cny", "amountCNY", "amount_cny",
-        "convertedCNY", "convertedAmount", "cny");
-      var amountText = amount == null ? "—" : formatWith(amount, code);
-      var cny = converted == null ? "—" : cnyText(converted);
+      var raw = pick(row, "raw", "amount", "balance", "total", "value");
+      var backendConv = pick(row, "converted", "amountCNY", "totalCNY", "amount_cny");
+      var rate = rateFor(code);
+      var conv = null;
+      if (rate != null && raw != null) conv = Number(raw) * rate;
+      else if (d && normCode(d.currency) === primary && backendConv != null) conv = Number(backendConv);
+      else if (primary === "CNY" && backendConv != null) conv = Number(backendConv);
+      if (conv == null || !isFinite(conv)) {
+        missingList.push(code + (raw == null ? "" : " " + formatWith(raw, code)));
+        conv = null;
+      }
+      if (conv != null) { sum += conv; counted++; }
+      var shownRaw = raw == null ? "—" : formatWith(raw, code);
+      var shownConv = conv == null ? "—" : formatWith(conv, primary);
       var rowStatus = rateStatusOf(row);
-      var rateVal = pick(row, "rate");
+      var rateVal = rate != null ? rate : pick(row, "rate");
       var rateText = rateVal != null && isFinite(Number(rateVal))
         ? Number(rateVal).toFixed(4) : "—";
       if (rowStatus) rateText += "（" + rowStatus.text + "）";
-      return "<tr><td>" + code + "</td><td>" + amountText + "</td><td>" + cny + "</td>" +
+      return "<tr><td>" + code + "</td><td>" + shownRaw + "</td><td>" + shownConv + "</td>" +
         "<td>" + rateText + "</td></tr>";
     }).join("");
+
+    if (d && normCode(d.currency) === primary) {
+      var backendTotal = pick(d, "totalCNY", "netWorth", "total_cny", "total");
+      if (backendTotal != null && isFinite(Number(backendTotal))) total = Number(backendTotal);
+    }
+    if (total == null) total = counted ? sum : null;
 
     var missing = unconv.map(function (row) {
       var code = normCode(pick(row, "currency", "code")) || "?";
       var amount = pick(row, "amount", "balance", "total");
       return code + (amount == null ? "" : " " + formatWith(amount, code));
-    }).join("、");
+    }).concat(missingList);
+
+    if (!dateText) {
+      for (var bi = 0; bi < by.length && !dateText; bi++) {
+        dateText = by[bi].date || by[bi].fetchedAt || by[bi].fetched_at || "";
+      }
+    }
+    var metaBits = [];
+    if (dateText) metaBits.push("汇率日期 " + String(dateText).slice(0, 10));
+    if (d && d.scope === "accounts_only") metaBits.push("按账户余额口径 · 不含持仓市值与借贷");
+
+    var statusHtml = status
+      ? '<span class="cur-status ' + status.cls + '">' + status.text + "</span>" : "";
+    var dateHtml = metaBits.length
+      ? '<span class="cur-date">' + metaBits.join(" · ") + "</span>" : "";
+    var missHtml = missing.length
+      ? '<div class="cur-nw-missing">' + missing.join("、") + " · 汇率缺失，未计入</div>" : "";
 
     card.innerHTML =
       '<div class="cur-nw-head">' +
-        '<span class="cur-nw-title">总资产（折算人民币）</span>' + statusHtml +
+        '<span class="cur-nw-title">净资产（账户口径 · 折算' + pm.name + " · " + primary + "）</span>" + statusHtml +
       "</div>" +
-      '<strong class="cur-nw-total">' + cnyText(total) + "</strong>" +
+      '<strong class="cur-nw-total">' + (total == null ? "—" : formatWith(total, primary)) + "</strong>" +
       '<div class="cur-nw-meta">' + dateHtml + "</div>" +
-      (rows
-        ? '<table class="cur-nw-table"><thead><tr><th>币种</th><th>原币</th><th>折合人民币</th><th>汇率</th></tr></thead>' +
-          "<tbody>" + rows + "</tbody></table>"
+      (rowsHtml
+        ? '<table class="cur-nw-table"><thead><tr><th>币种</th><th>原币</th><th>折合' +
+          primary + "</th><th>汇率</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
         : '<div class="cur-nw-empty">暂无分币种明细</div>') +
-      (missing ? '<div class="cur-nw-missing">' + missing + " · 汇率缺失，未计入</div>" : "");
+      missHtml;
+  }
 
-    var hero = document.getElementById("assets-hero");
-    if (hero && hero.nextElementSibling) {
-      hero.parentNode.insertBefore(card, hero.nextElementSibling);
+  /* ==================== 十、设置区注入（#settings-modal） ==================== */
+
+  function prefHint(text, cls) {
+    var hint = document.getElementById("cur-pref-hint");
+    if (!hint) return;
+    hint.textContent = text;
+    hint.className = "settings-hint cur-pref-hint" + (cls ? " " + cls : "");
+  }
+
+  function supportedOptions(selected) {
+    var list = P.supported && P.supported.length ? P.supported : db.list;
+    var commonSet = {};
+    COMMON.forEach(function (c) { commonSet[c] = 1; });
+    var normal = [];
+    var common = [];
+    list.forEach(function (item) {
+      var code = normCode(item && typeof item === "object" ? item.code : item);
+      if (!code) return;
+      var m = typeof item === "object" ? item : meta(code);
+      var entry = {
+        code: code,
+        name: m.name || code,
+        symbol: m.symbol || ""
+      };
+      (commonSet[code] ? common : normal).push(entry);
+    });
+    function opt(e) {
+      return '<option value="' + e.code + '"' + (e.code === selected ? " selected" : "") + ">" +
+        e.code + " · " + e.name + "</option>";
+    }
+    var html = "";
+    if (common.length) html += '<optgroup label="常用">' + common.map(opt).join("") + "</optgroup>";
+    if (normal.length) html += '<optgroup label="全部币种">' + normal.map(opt).join("") + "</optgroup>";
+    return html || '<option value="' + selected + '">' + selected + "</option>";
+  }
+
+  function buildSettings() {
+    var pane = document.getElementById("settings-pane-personal");
+    if (!pane) return;
+    var box = document.getElementById("cur-pref-group");
+    if (!box) {
+      box = document.createElement("div");
+      box.className = "settings-group cur-pref-group";
+      box.id = "cur-pref-group";
+      // 刻意不带 data-settings-group：避免被二级切换（小幽灵/外观/界面）判为隐藏
+      box.innerHTML =
+        '<span class="settings-label">多币种</span>' +
+        '<label class="cur-switch" for="cur-pref-enabled">' +
+          '<input type="checkbox" id="cur-pref-enabled">' +
+          '<span class="cur-switch-track"><span class="cur-switch-dot"></span></span>' +
+          '<span class="cur-switch-text">多币种模式（金额按主货币换算显示）</span>' +
+        "</label>" +
+        '<div class="cur-pref-row">' +
+          '<span class="cur-pref-label">主货币</span>' +
+          '<select id="cur-pref-primary" class="cur-pref-select" aria-label="主货币"></select>' +
+        "</div>" +
+        '<p class="settings-hint cur-pref-hint" id="cur-pref-hint"></p>';
+      pane.appendChild(box);
+
+      var toggle = box.querySelector("#cur-pref-enabled");
+      var select = box.querySelector("#cur-pref-primary");
+      toggle.addEventListener("change", savePref);
+      select.addEventListener("change", savePref);
+    }
+    refreshSettings();
+  }
+
+  function refreshSettings() {
+    var box = document.getElementById("cur-pref-group");
+    if (!box) return;
+    var toggle = document.getElementById("cur-pref-enabled");
+    var select = document.getElementById("cur-pref-primary");
+    if (toggle) toggle.checked = !!P.enabled;
+    if (select) {
+      var html = supportedOptions(P.primary);
+      if (select.getAttribute("data-cur-opt") !== html) {
+        select.innerHTML = html;
+        select.setAttribute("data-cur-opt", html);
+      }
+      select.value = P.primary;
+      select.disabled = false;
+    }
+    if (!P.loaded) {
+      prefHint("正在读取偏好…");
+    } else if (!P.apiOk) {
+      prefHint("后端多币种接口未就绪（/api/currency-pref），暂只能查看；开启后自动生效。", "is-warn");
+    } else if (!P.enabled) {
+      prefHint("默认关闭：所有金额按原数值以 ¥ 显示，不做换算。开启后按主货币统一换算。");
     } else {
-      left.insertBefore(card, left.firstChild);
+      prefHint("已开启：金额按 " + meta(P.primary).name + "（" + P.primary + "）换算显示；原币数值保留不变。");
     }
   }
 
-  /* ==================== 九、启动 ==================== */
+  var saving = false;
+
+  function savePref() {
+    if (saving) return;
+    var toggle = document.getElementById("cur-pref-enabled");
+    var select = document.getElementById("cur-pref-primary");
+    var enabled = !!(toggle && toggle.checked);
+    var primary = normCode(select && select.value) || P.primary;
+    saving = true;
+    if (select) select.disabled = true;
+    prefHint("保存中…");
+    nativeFetch("/api/currency-pref", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ enabled: enabled, primary: primary })
+    })
+      .then(function (r) {
+        if (!r || !r.ok) throw new Error("HTTP " + (r ? r.status : "0"));
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d || d.ok === false) throw new Error((d && d.error) || "保存失败");
+        P.apiOk = true;
+        applyPref(d, { from: "save" });
+      })
+      .catch(function (e) {
+        prefHint("保存失败：" + String(e && e.message || e) + "，已恢复原设置。", "is-warn");
+        refreshSettings();
+      })
+      .then(function () {
+        saving = false;
+        if (select) select.disabled = false;
+      });
+  }
+
+  /* ==================== 十一、偏好应用 / 接管开关 ==================== */
+
+  function dispatchPrefChanged() {
+    try {
+      window.dispatchEvent(new CustomEvent("currency:pref-changed", {
+        detail: {
+          ok: true,
+          enabled: !!P.enabled,
+          primary: P.primary,
+          supported: P.supported
+        }
+      }));
+    } catch (e) { /* 老浏览器忽略 */ }
+  }
+
+  function teardownTexts() {
+    for (var i = 0; i < touched.length; i++) {
+      var n = touched[i];
+      if (!n) continue;
+      if (n.isConnected && n.__curOrig != null &&
+          n.__curAppliedValue === n.nodeValue && n.nodeValue !== n.__curOrig) {
+        suppress++;
+        try { n.nodeValue = n.__curOrig; } finally { suppress--; }
+      }
+      n.__curCode = "";
+      n.__curAppliedValue = "";
+      n.__curOrig = null;
+    }
+    touched = [];
+  }
+
+  var intervalId = 0;
+
+  function arm() {
+    syncFromAppState(true);
+    ensureControls();
+    renderNetWorth(); // 主货币变化后先用现有数据原地重绘，不等接口
+    loadCurrencies();
+    loadNetWorth();
+    ensureRatesForKnown();
+    syncGroupTotals();
+    scheduleScan(document.body);
+    if (!intervalId) {
+      /* 只同步状态，不做全量 DOM 扫描（v0.16.27.4 性能红线） */
+      intervalId = window.setInterval(function () {
+        syncFromAppState(true);
+        syncHeroCurrency(); // 只查 1 个 class，成本可忽略
+      }, 4000);
+    }
+  }
+
+  function disarm() {
+    teardownTexts();
+    restoreGroupTotals();
+    syncHeroCurrency(true);
+    removeNetWorthCard();
+    removeControls();
+    if (intervalId) {
+      window.clearInterval(intervalId);
+      intervalId = 0;
+    }
+    if (scanTimer) {
+      window.clearTimeout(scanTimer);
+      scanTimer = 0;
+    }
+    pendingRoots = [];
+  }
+
+  function applyPref(pref, opts) {
+    if (!pref || typeof pref !== "object") return;
+    opts = opts || {};
+    var enabled = !!pref.enabled;
+    var primary = normCode(pref.primary) || "CNY";
+    if (Array.isArray(pref.supported) && pref.supported.length) P.supported = pref.supported;
+
+    var prevPrimary = P.primary;
+    var prevEnabled = P.enabled;
+    var first = !P.loaded;
+
+    P.loaded = true;
+    P.apiOk = true;
+    P.enabled = enabled;
+    P.primary = primary;
+
+    if (primary !== prevPrimary) {
+      // 汇率与已改写的文本都是「按旧主货币」算的，全部作废重算
+      db.rates = {};
+      db.rateInfo = {};
+      db.rateTry = {};
+      if (prevEnabled) teardownTexts();
+    }
+
+    if (enabled) arm();
+    else disarm();
+
+    buildSettings();
+    refreshSettings();
+
+    if (first || enabled !== prevEnabled || primary !== prevPrimary || opts.from === "save") {
+      dispatchPrefChanged();
+    }
+  }
+
+  function loadPref() {
+    return nativeFetch("/api/currency-pref", { headers: { Accept: "application/json" } })
+      .then(function (r) {
+        if (!r) return null;
+        if (!r.ok) return null;
+        return r.json();
+      })
+      .then(function (d) {
+        if (d && d.ok !== false && typeof d === "object") {
+          applyPref(d, { from: "boot" });
+        } else {
+          P.loaded = true;
+          P.apiOk = false;
+          buildSettings();
+          refreshSettings();
+          dispatchPrefChanged(); // 默认关闭，也让外币卡知道
+        }
+      })
+      .catch(function () {
+        P.loaded = true;
+        P.apiOk = false;
+        buildSettings();
+        refreshSettings();
+        dispatchPrefChanged();
+      });
+  }
+
+  /* ==================== 十二、启动 ==================== */
+
+  var booted = false;
+  var observer = null;
 
   function boot() {
-    // 兜底元数据先就位：即使 /api/currencies 还没回来，也能选 161 种代码
+    if (booted) {
+      // 重复 boot 幂等：只补齐 UI 与偏好
+      buildSettings();
+      if (P.enabled) scheduleScan(document.body);
+      return;
+    }
+    booted = true;
+
+    // 兜底元数据先就位：即使接口还没回来，设置下拉也能列 161 种代码
     db.list = ALL_CODES.map(fallbackMeta);
+    db.byCode = {};
     db.list.forEach(function (c) { db.byCode[c.code] = c; });
     db.ready = true;
 
-    ensureControls();
-    scheduleScan(document.body);
+    buildSettings();
 
-    var observer = new MutationObserver(function (records) {
-      if (suppress) return;
+    observer = new MutationObserver(function (records) {
+      if (!P.enabled || suppress) return;
       records.forEach(function (r) {
         if (r.type === "characterData") {
           /* 数字滚动动画每帧都会改文本；scanOne 只认 ¥，纯数字变动直接跳过。 */
@@ -828,12 +1402,16 @@
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
-    loadCurrencies();
-    loadNetWorth();
-
-    // 记账弹窗打开时，按当前账户重设未手动改过的币种
+    // 设置弹窗每次打开确保设置区在位（幂等，不会重复插入）
     document.addEventListener("shown.bs.modal", function (event) {
-      if (!event.target || event.target.id !== "record-modal") return;
+      if (!event.target) return;
+      if (event.target.id === "settings-modal") {
+        buildSettings();
+        refreshSettings();
+        return;
+      }
+      if (event.target.id !== "record-modal") return;
+      if (!P.enabled) return;
       var sel = document.getElementById("cur-record-select");
       if (!sel || sel.dataset.curManual === "1") return;
       var code = currentRecordCurrency();
@@ -841,28 +1419,40 @@
       applyAmountPrefix(sel.value);
     });
 
-    /* 4 秒全量扫一次是固定卡顿源；状态同步保留，全量扫描只在页面重新可见时做。
-       动态节点由上面的 MutationObserver 去抖覆盖，不再周期性打断切页。 */
-    window.setInterval(function () {
-      syncFromAppState(true);
-    }, 4000);
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) scheduleScan(document.body);
+      if (!document.hidden && P.enabled) scheduleScan(document.body);
     });
 
-    window.__curV027 = {
+    /* 切页（点导航）后 hero 符号可能被重渲染写回，一次 50ms 后的定点同步即可 */
+    document.addEventListener("click", function () {
+      if (!P.enabled) return;
+      window.setTimeout(function () { syncHeroCurrency(); }, 50);
+    }, true);
+
+    // 先读偏好，再决定是否接管；默认关闭时这里什么也不做
+    loadPref();
+
+    window.__curV028 = {
+      P: P,
       db: db,
       meta: meta,
       formatWith: formatWith,
-      requestCurrency: requestCurrency,
-      renderNetWorth: function () {
-        var card = document.getElementById("cur-networth-card");
-        if (card && card.parentNode) card.parentNode.removeChild(card);
-        renderNetWorth();
-      },
+      rateFor: rateFor,
+      ensureRate: ensureRate,
+      applyPref: applyPref,
+      savePref: savePref,
+      renderNetWorth: function () { removeNetWorthCard(); renderNetWorth(); },
       rescan: function () { scheduleScan(document.body); },
-      reload: function () { loadCurrencies(); loadNetWorth(); }
+      reload: function () { loadCurrencies(); loadNetWorth(); },
+      teardown: function () { disarm(); },
+      prefs: function () {
+        return { enabled: P.enabled, primary: P.primary, apiOk: P.apiOk, supported: P.supported.length };
+      }
     };
+    // 兼容 v0.16.27 的探针脚本
+    window.__curV027 = window.__curV028;
+
+    window.__curV028Boot = boot;
   }
 
   if (document.readyState === "loading") {

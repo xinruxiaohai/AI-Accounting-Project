@@ -77,13 +77,20 @@
     return 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   }
 
-  function money(value) {
+  function money(value, code) {
     var num = Number(value);
     if (!isFinite(num)) { num = 0; }
+    var symbol = "¥";
     try {
-      return "¥" + num.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      var cur = String(code || "CNY");
+      if (cur !== "CNY" && window.__curV027 && typeof window.__curV027.meta === "function") {
+        symbol = window.__curV027.meta(cur).symbol || (cur + " ");
+      }
+    } catch (e) { /* 元数据未就绪时保持 ¥ 兜底 */ }
+    try {
+      return symbol + num.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     } catch (e) {
-      return "¥" + num.toFixed(2);
+      return symbol + num.toFixed(2);
     }
   }
 
@@ -146,7 +153,8 @@
         if (!data || !data.ok) { throw new Error("net-worth unavailable"); }
         var count = Number(data.accountCount);
         var total = Number(data.totalCNY !== undefined && data.totalCNY !== null ? data.totalCNY : data.netWorth);
-        var text = (isFinite(count) ? count : 0) + " 个账户 · 净资产 " + money(total);
+        var code = String(data.currency || "CNY");
+        var text = (isFinite(count) ? count : 0) + " 个账户 · 净资产 " + money(total, code);
         netEl.textContent = text;
         if (metaEl) { metaEl.textContent = text; }
         netDone = true;
@@ -228,7 +236,14 @@
     }
   }, 500);
 
+  window.addEventListener("currency:pref-changed", function () {
+    netDone = false;
+    netTries = 0;
+    applyNet();
+  });
+
   window.__p1bProfile = window.__p1bProfile || {};
   window.__p1bProfile.copyUid = copyUid;
   window.__p1bProfile.apply = function () { applyUser(true); };
+  window.__p1bProfile.applyNet = applyNet;
 })();

@@ -13415,14 +13415,26 @@ def get_net_worth():
     * 全站 CNY 时换算率为 1，四个字段与改前**逐位一致**（向后兼容不受影响）。
     * 换算失败的账户进 unconverted，不计入任何汇总数字（明确标注，不静默丢弃）。
     * byCurrency[] 保留原币分组金额（amount），供用户查看自己账户的实际原币。
+
+    v0.16.28 多币种开关（默认关闭）：
+    * 关闭时 **不查汇率**，所有 balance 按原数值汇总，四个总额字段与 v0.16.26 逐位一致
+      （CNY-only 用户的数字与改前完全相同）；`currency` 固定 CNY。
+    * 开启时总额口径是用户「主货币」(`currency_pref:<uid>.primary`)，`totalCNY`
+      仅作为兼容别名保留。
+    * byCurrency[] 新增 `raw`（原币）与 `converted`（目标货币，关闭时等于 raw）；
+      `converted` 由旧布尔量改为金额（契约要求），成功与否见 `rateOk`。
     """
     from decimal import Decimal
+
+    pref = get_currency_pref(_uid())
+    enabled = bool(pref["enabled"])
+    target = pref["primary"] if enabled else DEFAULT_CURRENCY
 
     accounts = list_accounts()  # 内部已做跨月额度重置
     excluded_family = []
     rate_cache = {}
     by_currency = {}
-    converted_values = []  # 每个可换算账户折算后的 CNY 值（带正负），用于拆资产/负债
+    converted_values = []  # 每个可换算账户折算后的目标货币值（带正负），用于拆资产/负债
     any_stale = False
     rate_sources = set()
 
@@ -13434,18 +13446,23 @@ def get_net_worth():
         code = _v027_clean_currency(acc.get("currency"))
         bucket = by_currency.setdefault(code, {
             "raw": 0.0, "cny": 0.0, "names": [], "rate": None,
-            "stale": False, "source": "", "date": "", "converted": True,
+            "stale": False, "source": "", "date": "", "ok": True,
         })
         bucket["raw"] += value
         bucket["names"].append(acc.get("name"))
 
-        if code == DEFAULT_CURRENCY:
+        if not enabled:
+            # v0.16.28：多币种关闭 → 不查汇率、不做换算，原数值直接参与汇总
+            cny_value = value
+            rate = 1.0 if code == target else None
+            stale, source, rate_date, converted = False, "", "", True
+        elif code == target:
             cny_value = value
             rate, stale, source, rate_date, converted = 1.0, False, "identity", "", True
         else:
             # 同币种只查一次汇率：失败时不会对每个账户重复打上游
             if code not in rate_cache:
-                rate_cache[code] = get_exchange_rate(code, DEFAULT_CURRENCY)
+                rate_cache[code] = get_exchange_rate(code, target)
             payload, error = rate_cache[code]
             converted = payload is not None and error is None and bool(payload.get("rate"))
             if converted:
@@ -13472,7 +13489,7 @@ def get_net_worth():
             bucket["date"] = rate_date or bucket["date"]
             converted_values.append(cny_value)
         else:
-            bucket["converted"] = False
+            bucket["ok"] = False
 
     # 折算后再分资产/负债：保证四个汇总字段口径一致且恒等式成立
     total_assets = sum(item for item in converted_values if item >= 0)
@@ -13488,15 +13505,18 @@ def get_net_worth():
         by_currency_out.append({
             "currency": code,
             "amount": round(bucket["raw"], 2),
+            # v0.16.28：raw 原币 / converted 目标货币金额（关闭时等于 raw）
+            "raw": round(bucket["raw"], 2),
+            "converted": round(bucket["cny"], 2),
             "rate": round(bucket["rate"], 8) if bucket["rate"] is not None else None,
             "amountCNY": round(bucket["cny"], 2),
-            "converted": bucket["converted"],
+            "rateOk": bucket["ok"],
             "stale": bucket["stale"],
             "source": bucket["source"],
             "date": bucket["date"],
             "accounts": bucket["names"],
         })
-        if not bucket["converted"]:
+        if not bucket["ok"]:
             unconverted.append({
                 "currency": code,
                 "amount": round(bucket["raw"], 2),
@@ -13517,6 +13537,9 @@ def get_net_worth():
         "unconverted": unconverted,
         "rateStale": any_stale,
         "rateSource": ",".join(sorted(rate_sources)) if rate_sources else "",
+        # v0.16.28 新增：开关 + 目标货币（关闭时固定 CNY）
+        "enabled": enabled,
+        "currency": target,
     }
 
 
@@ -13773,6 +13796,211 @@ def convert_amount(amount, from_code, to_code):
     rate = payload["rate"]
     converted = (value * Decimal(str(rate))).quantize(Decimal("0.00000001"))
     return float(converted), rate, bool(payload.get("stale")), str(payload.get("source") or "")
+
+
+# ============================================================================
+# v0.16.28 多币种开关 + 主货币 + 外币视图（零 DDL，复用 app_settings）
+#   currency_pref:<uid> → {"enabled": false, "primary": "CNY"}
+# app_settings 无 user_id 列，key 必须带 uid；不吃请求体里的 uid。
+# ============================================================================
+
+CURRENCY_PREF_PREFIX = "currency_pref:"
+DEFAULT_CURRENCY_PREF = {"enabled": False, "primary": DEFAULT_CURRENCY}
+
+
+def _currency_pref_key(uid):
+    return CURRENCY_PREF_PREFIX + "%d" % int(uid)
+
+
+def get_currency_pref(uid=None):
+    """读多币种偏好；缺失 / 脏数据 / 非法币种一律回落 {enabled:false, primary:CNY}。"""
+    import exchange_service
+
+    if uid is None:
+        uid = _uid()
+    data = _load_setting_json(_currency_pref_key(uid), None) or {}
+    enabled = data.get("enabled")
+    if not isinstance(enabled, bool):
+        enabled = DEFAULT_CURRENCY_PREF["enabled"]
+    primary = exchange_service.normalize_code(data.get("primary"))
+    if primary is None or not exchange_service.is_supported(primary):
+        primary = DEFAULT_CURRENCY_PREF["primary"]
+    return {"enabled": bool(enabled), "primary": primary}
+
+
+def set_currency_pref(uid, enabled, primary=None):
+    """写多币种偏好，返回规范化后的 {enabled, primary}。
+
+    enabled 必须 bool，primary 必须 exchange_service.is_supported()；非法值抛
+    RecordError 由路由转 400。primary=None 表示「保留已选主货币」（关闭时不清空）。
+    """
+    import exchange_service
+
+    if not isinstance(enabled, bool):
+        raise RecordError("enabled 必须是布尔值")
+    current = get_currency_pref(uid)
+    if primary is None:
+        target = current["primary"]
+    else:
+        target = exchange_service.normalize_code(primary)
+    if target is None or not exchange_service.is_supported(target):
+        raise RecordError("primary 必须是支持的 3 位 ISO 币种代码")
+    set_app_setting(
+        _currency_pref_key(uid),
+        json.dumps({"enabled": enabled, "primary": target}, ensure_ascii=False),
+    )
+    return {"enabled": enabled, "primary": target}
+
+
+def list_supported_currencies_ordered():
+    """币种下拉用全量列表：COMMON_CODES 优先，其余按字母序。"""
+    import exchange_service
+
+    meta = exchange_service.CURRENCY_META
+    ordered = [code for code in exchange_service.COMMON_CODES if code in meta]
+    ordered += [code for code in sorted(meta) if code not in set(ordered)]
+    out = []
+    for code in ordered:
+        item = meta[code]
+        out.append({
+            "code": code,
+            "symbol": item["symbol"],
+            "name": item["name"],
+            "decimals": item["digits"],
+            "digits": item["digits"],
+        })
+    return out
+
+
+def get_foreign_currency_groups():
+    """外币视图（v0.16.28）：按非主货币分组，主货币自身不列入。
+
+    * 多币种关闭：返回 groups=[]（前端只显示开关引导，不出现外币列表）。
+    * 亲情账户整体排除，规则与 get_net_worth 一致（账户与流水都排除）。
+    * 汇率失败绝不按 0 混入汇总：该币种整组移入 missing，金额原样保留。
+    """
+    from decimal import Decimal
+
+    pref = get_currency_pref(_uid())
+    if not pref["enabled"]:
+        return {
+            "enabled": False,
+            "primary": DEFAULT_CURRENCY,
+            "groups": [],
+            "missing": [],
+            "stale": False,
+        }
+
+    primary = pref["primary"]
+    import exchange_service
+
+    accounts = list_accounts()
+    family_names = set()
+    grouped = {}
+    for acc in accounts:
+        if acc.get("account_kind") == "family":
+            family_names.add(acc.get("name"))
+            continue
+        code = _v027_clean_currency(acc.get("currency"))
+        if code == primary:
+            continue
+        raw = float(acc.get("balance") or 0) + float(acc.get("market_value") or 0)
+        slot = grouped.setdefault(code, {"accounts": [], "raw": 0.0})
+        slot["accounts"].append({"name": acc.get("name"), "raw": round(raw, 2)})
+        slot["raw"] += raw
+
+    # 流水按币种汇总（软删除已排除；亲情账户的流水同样不计）
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT currency, type, amount, account FROM records"
+            " WHERE user_id = ? AND COALESCE(deleted_at, '') = ''",
+            (_uid(),),
+        ).fetchall()
+    finally:
+        conn.close()
+    for row in rows:
+        if row["account"] in family_names:
+            continue
+        code = _v027_clean_currency(row["currency"])
+        if code == primary:
+            continue
+        slot = grouped.setdefault(code, {"accounts": [], "raw": 0.0})
+        slot.setdefault("count", 0)
+        slot.setdefault("income", 0.0)
+        slot.setdefault("expense", 0.0)
+        amount = float(row["amount"] or 0)
+        slot["count"] += 1
+        if row["type"] == "income":
+            slot["income"] += amount
+        elif row["type"] == "expense":
+            slot["expense"] += amount
+
+    groups = []
+    missing = []
+    any_stale = False
+    for code in sorted(grouped):
+        slot = grouped[code]
+        meta = exchange_service.get_currency(code) or {"symbol": code, "name": code}
+        payload, error = get_exchange_rate(code, primary)
+        ok = payload is not None and error is None and bool(payload.get("rate"))
+        raw_account = round(slot["raw"], 2)
+        raw_income = round(slot.get("income", 0.0), 2)
+        raw_expense = round(slot.get("expense", 0.0), 2)
+        if not ok:
+            missing.append({
+                "code": code,
+                "currency": code,
+                "name": meta["name"],
+                "symbol": meta["symbol"],
+                "accountRaw": raw_account,
+                "recordIncomeRaw": raw_income,
+                "recordExpenseRaw": raw_expense,
+                "reason": "exchange_rate_unavailable",
+            })
+            continue
+
+        rate = float(payload["rate"])
+        stale = bool(payload.get("stale"))
+        if stale:
+            any_stale = True
+
+        def convert(value):
+            return float(
+                (Decimal(str(value)) * Decimal(str(rate))).quantize(Decimal("0.00000001"))
+            )
+
+        groups.append({
+            "code": code,
+            "symbol": meta["symbol"],
+            "name": meta["name"],
+            "accounts": [
+                {
+                    "name": item["name"],
+                    "raw": item["raw"],
+                    "converted": round(convert(item["raw"]), 2),
+                }
+                for item in slot["accounts"]
+            ],
+            "accountRaw": raw_account,
+            "accountConverted": round(convert(raw_account), 2),
+            "recordCount": int(slot.get("count", 0)),
+            "recordIncomeRaw": raw_income,
+            "recordExpenseRaw": raw_expense,
+            "recordIncomeConverted": round(convert(raw_income), 2),
+            "recordExpenseConverted": round(convert(raw_expense), 2),
+            "rate": round(rate, 8),
+            "rateDate": str(payload.get("date") or ""),
+            "stale": stale,
+        })
+
+    return {
+        "enabled": True,
+        "primary": primary,
+        "groups": groups,
+        "missing": missing,
+        "stale": any_stale,
+    }
 
 
 # ============================================================================
