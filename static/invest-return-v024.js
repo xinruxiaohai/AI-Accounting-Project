@@ -21,18 +21,31 @@
  *   前端**不重算**总市值 / 总成本 / 总收益，只用服务端值做展示与聚合；
  *   唯一由前端算的是「收益率 = 收益 / 成本」与「按平台汇总」，公式与后端一致。
  *
- * 历史区间（近7天 / 近30天 / 今年以来）：
- *   后端没有价格快照表，按团队契约用 localStorage 按日累积当日快照（key 含 uid），
- *   界面明确标注「历史区间为本机按日记录」。区间收益用「累计收益之差」计算：
- *     区间收益 = 今日累计收益 - 区间起点累计收益
- *   加仓会让成本与市值同步增加、累计收益不变，因此该口径天然剔除资金进出，
- *   不会把「新投的钱」算成「赚的钱」。
+ * 历史区间（近7天 / 近30天 / 今年以来）—— v0.16.28（K4）起以服务端为准：
+ *   GET /api/invest/return-series?days=7|30|365
+ *     -> {ok, points:[{date,cost,marketValue,pl,plPct}], start, end, days,
+ *         insufficient, availableDays, expectedDays, periodPl, periodPlPct}
+ *     口径：7 = 今天往前 6 天起；30 = 往前 29 天起；365 = **当年 1 月 1 日**起（今年以来）。
+ *     periodPl/periodPlPct 由服务端算整段区间（末点 pl − 首点 pl），前端直接展示，不自己算。
+ *     insufficient:true 表示按日快照天数不足，availableDays/expectedDays 是真实进度 —— 如实标注。
+ *   POST /api/invest/snapshot （无 body，幂等）
+ *     登录后每会话落一次当天快照；created:false 表示今天已落过，属正常。
+ *
+ *   为什么换成服务端：原先纯 localStorage 按日累积，换设备 / 清缓存就从零开始，
+ *   「近 7 天 / 近 30 天 / 今年以来」首日必然为空 —— 用户反馈的正是这个问题。
+ *   服务端表 holdings_daily_snapshot（UNIQUE(user_id,date)）按账号落库，换设备也连续。
+ *
+ *   降级：接口失败（断网 / 500 / 未接线）时**保留**原来的 localStorage 本机快照逻辑，
+ *   不白屏、不显示 ¥0.00，并在界面说明「区间由本机记录计算」。
  */
 (function () {
   "use strict";
 
   var CARD_ID = "invest-return-card";
   var MODAL_ID = "invest-return-v024-modal";
+
+  var SERIES_PATH = "/api/invest/return-series";   // GET ?days=7|30|365
+  var SNAPSHOT_PATH = "/api/invest/snapshot";      // POST（无 body，幂等）
 
   var SNAP_KEY_BASE = "zhz_inv_snap_v024";     // 按日快照，key 含 uid
   var PERIOD_KEY_BASE = "zhz_inv_period_v024"; // 上次选中的周期，按 uid 记忆
@@ -50,6 +63,13 @@
   var loadState = "idle";    // idle | loading | ok | empty | error
   var lastFocus = null;
   var loadingToken = 0;
+
+  /* 区间序列（服务端）：key = "7" / "30" / "ytd"，每档各请求各缓存 */
+  var seriesCache = {};      // key -> { data, at, error }
+  var seriesState = "idle";  // idle | loading | ok | error（当前 period 的状态）
+  var seriesToken = 0;
+  var snapshotOnce = null;   // Promise：一次会话只落一次当天快照
+  var snapshotInfo = null;   // POST /api/invest/snapshot 的结果，供验收读取
 
   /* ================= 基础工具 ================= */
   function $(id) { return document.getElementById(id); }
@@ -129,13 +149,17 @@
     catch (e) { return false; }
   }
 
-  function fetchJSON(path, timeoutMs) {
+  /* v0.16.28（K4）：GET / POST 共用一个内核。window.fetch 已被 auth-v012.js 包过一层
+     （自动补 Authorization: Bearer <token>），所以这里只管 method / 超时 / 错误封装。 */
+  function requestJSON(path, method, timeoutMs) {
     var wait = Number(timeoutMs) || 12000;
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = window.setTimeout(function () { if (ctrl) { ctrl.abort(); } }, wait);
-    var opts = ctrl ? { signal: ctrl.signal, credentials: "same-origin" } : { credentials: "same-origin" };
+    var opts = { method: method || "GET", credentials: "same-origin" };
+    if (ctrl) { opts.signal = ctrl.signal; }
     return window.fetch(path, opts).then(function (res) {
       return res.json().catch(function () { return null; }).then(function (data) {
+        window.clearTimeout(timer);
         if (!res.ok) {
           var err = new Error("HTTP " + res.status);
           err.status = res.status;
@@ -144,14 +168,14 @@
         }
         return data;
       });
-    }).then(function (data) {
-      window.clearTimeout(timer);
-      return data;
     }, function (err) {
       window.clearTimeout(timer);
       throw err;
     });
   }
+
+  function fetchJSON(path, timeoutMs) { return requestJSON(path, "GET", timeoutMs); }
+  function postJSON(path, timeoutMs) { return requestJSON(path, "POST", timeoutMs); }
 
   /* ================= 数据适配 ================= */
   /**
@@ -344,6 +368,169 @@
     return out;
   }
 
+  /* ================= 区间序列（服务端，v0.16.28-K4） =================
+   * 三档周期各自请求 GET /api/invest/return-series?days=7|30|365。
+   * 一律用服务端 periodPl / periodPlPct / insufficient / availableDays，不自己重算。
+   * 只有接口不可用时才退回上面的 localStorage 老口径（降级不白屏）。
+   */
+  function seriesDaysOf(key) {
+    if (key === "ytd") { return 365; }
+    return key === "7" ? 7 : 30;
+  }
+
+  function numOrNull(v) {
+    if (v === null || v === undefined || v === "") { return null; }
+    var n = Number(v);
+    return isFinite(n) ? n : null;
+  }
+
+  function normPoint(p) {
+    if (!p || typeof p !== "object" || typeof p.date !== "string") { return null; }
+    return {
+      date: p.date,
+      cost: round2(num(p.cost, 0)),
+      marketValue: round2(num(p.marketValue, 0)),
+      pl: round2(num(p.pl, 0)),
+      plPct: round2(num(p.plPct, 0))
+    };
+  }
+
+  function normalizeSeries(raw, key) {
+    var o = raw && typeof raw === "object" ? raw : {};
+    var points = [];
+    (Array.isArray(o.points) ? o.points : []).forEach(function (p) {
+      var q = normPoint(p);
+      if (q) { points.push(q); }
+    });
+    var start = normPoint(o.start) || (points.length ? points[0] : null);
+    var end = normPoint(o.end) || (points.length ? points[points.length - 1] : null);
+    return {
+      key: key,
+      days: seriesDaysOf(key),
+      ok: o.ok !== false,
+      points: points,
+      start: start,
+      end: end,
+      insufficient: o.insufficient === true,
+      // 服务端没给就用点数兜底：availableDays 语义就是「该区间内实有快照条数」
+      availableDays: numOrNull(o.availableDays) === null ? points.length : numOrNull(o.availableDays),
+      expectedDays: numOrNull(o.expectedDays) === null ? seriesDaysOf(key) : numOrNull(o.expectedDays),
+      periodPl: numOrNull(o.periodPl),
+      periodPlPct: numOrNull(o.periodPlPct),
+      at: Date.now()
+    };
+  }
+
+  function seriesFor(key) {
+    var hit = seriesCache[key];
+    return hit && hit.data ? hit.data : null;
+  }
+
+  /** 服务端序列 → 与老 computePeriod 同字段形状的视图对象（多带 insufficient / 天数进度） */
+  function computePeriodFromSeries(m, key, s) {
+    var win = periodWindow(key);
+    var out = {
+      key: win.key, label: win.label, start: win.start, end: win.end,
+      available: false, pl: null, pct: null, baselineDate: "", exact: false,
+      reason: "",
+      server: true,
+      insufficient: s.insufficient === true,
+      availableDays: s.availableDays,
+      expectedDays: s.expectedDays,
+      earliest: ""
+    };
+    if (!m || !m.hasHoldings) { out.reason = "empty"; return out; }
+    if (s.end) { out.end = s.end.date; }
+    if (s.start) { out.baselineDate = s.start.date; out.earliest = s.start.date; }
+    out.exact = !!(s.start && s.start.date === win.start);
+    if (!s.points.length || !(s.availableDays > 0)) {
+      out.reason = "no-history";
+      return out;
+    }
+    // 只有 1 天点位时服务端 periodPl 结构性为 0（无跨天可比对），不能当「区间收益 ¥0.00」展示
+    if (s.availableDays < 2) {
+      out.reason = "too-short";
+      return out;
+    }
+    out.available = true;
+    // 主数字用服务端口径；仅在服务端字段缺失时才由点位首尾兜底（并保持同一公式）
+    out.pl = s.periodPl === null
+      ? round2(s.end.pl - s.start.pl)
+      : round2(s.periodPl);
+    if (s.periodPlPct === null) {
+      out.pct = s.start.cost > 0 ? round2(out.pl / s.start.cost * 100) : 0;
+    } else {
+      out.pct = round2(s.periodPlPct);
+    }
+    return out;
+  }
+
+  /** 对外统一入口：有服务端序列就用服务端，没有才退回本机快照 */
+  function periodView(m, key) {
+    var s = seriesFor(key);
+    if (s) { return computePeriodFromSeries(m, key, s); }
+    var legacy = computePeriod(m, key, readSnaps());
+    legacy.server = false;
+    legacy.serverError = seriesState === "error";
+    return legacy;
+  }
+
+  /* --------- 落当天快照（一次会话一次，幂等） --------- */
+  function ensureSnapshot() {
+    if (snapshotOnce) { return snapshotOnce; }
+    // 未登录（guest）不请求：接口是 @login_required，打了只会白拿 401
+    if (uid() === "guest") {
+      snapshotOnce = Promise.resolve(null);
+      return snapshotOnce;
+    }
+    snapshotOnce = postJSON(SNAPSHOT_PATH, 12000).then(function (res) {
+      snapshotInfo = res && typeof res === "object"
+        ? { created: res.created === true, snapshot: res.snapshot || null }
+        : { created: false, snapshot: null };
+      if (snapshotInfo.created) {
+        // 今天刚新增点位：三档缓存全部作废，重新取才有当天数据
+        seriesCache = {};
+      }
+      return snapshotInfo;
+    }).catch(function (err) {
+      // 401 / 500 / 断网都不阻断主流程：区间接口照请求，本地快照照兜底
+      snapshotInfo = { created: false, snapshot: null, error: { status: err && err.status } };
+      return snapshotInfo;
+    });
+    return snapshotOnce;
+  }
+
+  /* --------- 拉某一档区间序列 --------- */
+  function loadSeries(key, opts) {
+    var t = ++seriesToken;
+    var o = opts || {};
+    seriesState = "loading";
+    if (!o.silent) {
+      renderCard();
+      if (modalEl() && !modalEl().hidden) { renderModal(); }
+    }
+    var url = SERIES_PATH + "?days=" + seriesDaysOf(key);
+    return fetchJSON(url, 12000).then(function (raw) {
+      if (t !== seriesToken) { return; }
+      var s = normalizeSeries(raw, key);
+      if (!s.ok) {
+        var err = new Error("series not ok");
+        err.status = 500;
+        throw err;
+      }
+      seriesCache[key] = { data: s, at: Date.now() };
+      if (key === period) { seriesState = "ok"; }
+      renderCard();
+      if (modalEl() && !modalEl().hidden) { renderModal(); }
+    }).catch(function (err) {
+      if (t !== seriesToken) { return; }
+      seriesCache[key] = { data: null, at: Date.now(), error: { status: err && err.status } };
+      if (key === period) { seriesState = "error"; }
+      renderCard();
+      if (modalEl() && !modalEl().hidden) { renderModal(); }
+    });
+  }
+
   /* ================= 入口卡 ================= */
   function injectEntryCard() {
     var grid = document.querySelector("#page-profile .profile-grid");
@@ -452,8 +639,17 @@
       return;
     }
 
-    var points = readSnaps();
-    var p = computePeriod(model, period, points);
+    var s = seriesFor(period);
+    if (!s && seriesState === "loading") {
+      // 区间还在取：主数字先不猜，避免先闪一个 ¥0.00 再跳成真值
+      amountEl.textContent = "—";
+      amountEl.className = "irr-amount";
+      pctEl.hidden = true;
+      subEl.textContent = "正在读取" + win.label + "收益…";
+      return;
+    }
+
+    var p = periodView(model, period);
 
     if (p.available) {
       amountEl.textContent = fmtSigned(p.pl);
@@ -461,12 +657,38 @@
       pctEl.hidden = false;
       pctEl.textContent = fmtPct(p.pct);
       pctEl.className = "irr-pct " + dirClass(p.pct);
-      subEl.textContent = !model.marketAvailable
-        ? "持仓未同步行情价，收益暂按成本价计"
-        : ("累计收益 " + fmtSigned(model.totalPl) + " · " + model.holdings.length + " 个持仓" +
-           (p.exact ? "" : " · 起点 " + mdText(p.baselineDate)));
+      if (p.server !== false && p.insufficient) {
+        // 区间还没攒满：chip 改成「区间累计」，避免让人以为这是完整 N 天的收益
+        chipEl.textContent = "区间累计";
+      }
+      if (!model.marketAvailable) {
+        subEl.textContent = "持仓未同步行情价，收益暂按成本价计";
+      } else if (p.server !== false) {
+        subEl.textContent = p.insufficient
+          ? (win.label + " · 记录自 " + mdText(p.baselineDate) + " 起 · 已有 " +
+             p.availableDays + "/" + p.expectedDays + " 天")
+          : ("累计收益 " + fmtSigned(model.totalPl) + " · " + model.holdings.length + " 个持仓");
+      } else {
+        // 降级路径保持老文案（本机快照口径）
+        subEl.textContent = "累计收益 " + fmtSigned(model.totalPl) + " · " + model.holdings.length + " 个持仓" +
+          (p.exact ? "" : " · 起点 " + mdText(p.baselineDate));
+      }
+    } else if (p.server !== false && p.reason === "no-history") {
+      // 服务端明说一条历史都没有：如实引导，绝不显示 ¥0.00
+      amountEl.textContent = "暂无历史数据";
+      amountEl.className = "irr-amount is-empty";
+      pctEl.hidden = true;
+      chipEl.textContent = win.label;
+      subEl.textContent = "明天起自动累积，" + win.label + "收益按日记录";
+    } else if (p.server !== false && p.reason === "too-short") {
+      // 只有 1 天记录：区间收益结构性不可算，显示进度而不是 0
+      amountEl.textContent = "数据积累中";
+      amountEl.className = "irr-amount is-empty";
+      pctEl.hidden = true;
+      chipEl.textContent = win.label;
+      subEl.textContent = "已有 " + p.availableDays + "/" + p.expectedDays + " 天，明天起显示" + win.label + "收益";
     } else {
-      // 历史还没攒够：主数字回落「累计收益」（真实服务端值），不做 0 假装
+      // 服务端区间不可用（断网 / 500 / 未接线）→ 退回本机快照老口径，不白屏
       amountEl.textContent = fmtSigned(model.totalPl);
       amountEl.className = "irr-amount " + dirClass(model.totalPl);
       pctEl.hidden = false;
@@ -528,7 +750,7 @@
           '</div>' +
         '</div>' +
         '<footer class="irr-dialog-foot">' +
-          '<span class="irr-foot-note">历史区间为本机按日记录（仅当前账号可见），行情价缺失时按成本价计</span>' +
+          '<span class="irr-foot-note">历史区间按账号每日自动记录（换设备同样连续），行情价缺失时按成本价计</span>' +
         '</footer>' +
       '</div>';
     document.body.appendChild(modal);
@@ -618,7 +840,7 @@
       '</section>';
   }
 
-  function periodSectionHtml(m, p) {
+  function periodSectionHtml(m, p, s) {
     var tabs = PERIODS.map(function (t) {
       var on = t.key === period;
       return '<button type="button" class="irr-tab' + (on ? " is-active" : "") + '"' +
@@ -629,7 +851,12 @@
     var body;
     if (!m.hasHoldings) {
       body = '<p class="irr-inline-note">暂无持仓，暂不统计区间收益。</p>';
+    } else if (!s && seriesState === "loading") {
+      body = '<p class="irr-inline-note">正在读取' + p.label + '区间收益…</p>';
     } else if (p.available) {
+      var rangeNote = p.server !== false
+        ? (p.exact ? '区间起点为当日记录' : '区间起点为区间内最早一条记录（' + mdText(p.baselineDate) + '）')
+        : (p.exact ? '区间起点为本机当日记录' : '区间起点为本机最早记录（' + mdText(p.baselineDate) + '）');
       body =
         '<div class="irr-period-main">' +
           '<strong class="irr-period-value ' + dirClass(p.pl) + '">' + fmtSigned(p.pl) + '</strong>' +
@@ -637,21 +864,39 @@
         '</div>' +
         '<div class="irr-period-meta">' +
           '<span>区间 <b>' + mdText(p.baselineDate) + ' → ' + mdText(p.end) + '</b></span>' +
-          '<span>' + (p.exact ? '区间起点为本机当日记录' : '区间起点为本机最早记录（' + mdText(p.baselineDate) + '）') + '</span>' +
-        '</div>';
-    } else {
+          '<span>' + rangeNote + '</span>' +
+        '</div>' +
+        (p.server !== false && p.insufficient
+          ? '<p class="irr-inline-note">数据积累中：按日记录自 ' + mdText(p.baselineDate) + ' 起，已有 ' +
+            p.availableDays + ' 天，还不足 ' + p.expectedDays + ' 天；上面是已有记录算出的区间收益，' +
+            '攒满 ' + p.expectedDays + ' 天后即为完整' + p.label + '。</p>'
+          : '');
+    } else if (p.server !== false) {
+      // 服务端如实标记「历史还不够」：只讲进度，不给 ¥0.00
       var tip;
       if (p.reason === "no-history") {
-        tip = p.key === "ytd"
+        tip = "暂无历史数据：从明天起，每天打开一次即可自动累积，" +
+          (p.key === "ytd" ? "跨年后" : "攒够 " + p.key + " 天") + "后这里显示" + p.label + "区间收益。";
+      } else {
+        tip = "数据积累中：已有 " + p.availableDays + " / " + p.expectedDays + " 天记录，还不足，明天起即可显示" +
+          p.label + "区间收益。";
+      }
+      body = '<p class="irr-inline-note">' + tip + '</p>' +
+        '<p class="irr-inline-note irr-inline-note--dim">区间收益需要跨天比对，历史按账号每日自动记录在服务端，换设备同样连续。</p>';
+    } else {
+      // 降级：服务端区间拿不到，用本机快照老口径，并说明清楚
+      var tip2;
+      if (p.reason === "no-history") {
+        tip2 = p.key === "ytd"
           ? "本机今天开始记录收益，跨年后即可查看「今年以来」收益。"
           : "本机今天开始记录收益，攒够 " + p.key + " 天后自动显示" + p.label + "收益。";
       } else if (p.key === "ytd") {
-        tip = "本机记录自 " + mdText(p.earliest) + " 起，还没有年初的对比点，跨年后即可看完整「今年以来」。";
+        tip2 = "本机记录自 " + mdText(p.earliest) + " 起，还没有年初的对比点，跨年后即可看完整「今年以来」。";
       } else {
-        tip = "本机记录自 " + mdText(p.earliest) + " 起，还不足 " + p.key + " 天，攒够后自动显示" + p.label + "收益。";
+        tip2 = "本机记录自 " + mdText(p.earliest) + " 起，还不足 " + p.key + " 天，攒够后自动显示" + p.label + "收益。";
       }
-      body = '<p class="irr-inline-note">' + tip + '</p>' +
-        '<p class="irr-inline-note irr-inline-note--dim">区间收益需要跨天比对，历史由本机每日打开时自动累积，不上传、不影响其它设备。</p>';
+      body = '<p class="irr-inline-note">' + tip2 + '</p>' +
+        '<p class="irr-inline-note irr-inline-note--dim">服务端历史暂不可用，以上区间由本机记录计算（仅当前账号可见）。</p>';
     }
 
     return '<section class="irr-section">' +
@@ -765,6 +1010,8 @@
       lsSet(periodKey(), { period: period });
       renderCard();
       renderModal();
+      // v0.16.28（K4）：每档都真发一次对应请求（days=7 / 30 / 365），不吃缓存
+      loadSeries(key);
       var again = $("irr-body") && $("irr-body").querySelector('.irr-tab[data-period="' + key + '"]');
       if (again) { again.focus(); }
     });
@@ -796,10 +1043,10 @@
       sub.textContent = m.holdings.length + " 个持仓 · " + m.accounts.length + " 个投资账户" +
         (m.marketAvailable ? "" : " · 未同步行情价");
     }
-    var p = computePeriod(m, period, readSnaps());
+    var p = periodView(m, period);
     setBody(
       overviewGridHtml(m) +
-      periodSectionHtml(m, p) +
+      periodSectionHtml(m, p, seriesFor(period)) +
       platformSectionHtml(m) +
       holdingsSectionHtml(m)
     );
@@ -809,18 +1056,31 @@
   function load(force) {
     var token = ++loadingToken;
     loadState = "loading";
+    if (force) { seriesCache = {}; }
+    seriesState = "idle";
     renderCard();
     if (modalEl() && !modalEl().hidden) { renderModal(); }
 
     fetchJSON("/api/invest/overview").then(function (raw) {
-      if (token !== loadingToken) { return; }
+      if (token !== loadingToken) { return null; }
       var m = normalize(raw);
       m.at = Date.now();
       model = m;
       loadState = m.hasHoldings ? "ok" : "empty";
+      // 本机快照继续记：接口不可用时的降级数据源
       recordSnapshot(m);
       renderCard();
       renderModal();
+      if (!m.hasHoldings) {
+        // 无持仓不落快照（避免把 0 成本行写进历史），也不请求区间序列
+        seriesState = "idle";
+        return null;
+      }
+      // 顺序很重要：先落当天快照（幂等），再取区间序列，否则今天的点还没进库
+      return ensureSnapshot().then(function () {
+        if (token !== loadingToken) { return null; }
+        return loadSeries(period, { silent: true });
+      });
     }).catch(function (err) {
       if (token !== loadingToken) { return; }
       loadState = "error";
@@ -865,12 +1125,31 @@
       lsSet(periodKey(), { period: period });
       renderCard();
       renderModal();
+      loadSeries(k);
     },
     period: function () { return period; },
     snapshots: function () { return readSnaps(); },
     computePeriod: function (k) {
-      return model && model.hasHoldings ? computePeriod(model, k || period, readSnaps()) : null;
+      return model && model.hasHoldings ? periodView(model, k || period) : null;
     },
+    /* v0.16.28（K4）：服务端区间序列（验收用，只读） */
+    series: function (k) {
+      var s = seriesFor(k || period);
+      if (!s) { return null; }
+      return {
+        days: s.days,
+        points: s.points.length,
+        availableDays: s.availableDays,
+        expectedDays: s.expectedDays,
+        insufficient: s.insufficient,
+        periodPl: s.periodPl,
+        periodPlPct: s.periodPlPct,
+        startDate: s.start ? s.start.date : null,
+        endDate: s.end ? s.end.date : null
+      };
+    },
+    seriesState: function () { return seriesState; },
+    snapshot: function () { return snapshotInfo; },
     state: function () {
       var modal = modalEl();
       return {
@@ -878,7 +1157,9 @@
         period: period,
         hasModel: !!model && !!model.holdings,
         modalOpen: !!modal && !modal.hidden,
-        snapshotCount: readSnaps().length
+        snapshotCount: readSnaps().length,
+        seriesState: seriesState,
+        seriesKeys: Object.keys(seriesCache)
       };
     },
     values: function () {

@@ -1,0 +1,268 @@
+/* 智汇账 · v0.16.27 多币种前端适配层样式（D2）
+ * 只作用于本模块新增的 .cur-* 控件；桌面既有布局零影响。
+ * 颜色全部走 style.css 既有令牌，深色主题由 [data-theme="dark"] 自动生效。
+ */
+
+.cur-combo {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+
+.cur-combo .cur-search,
+.cur-combo .cur-select {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 40px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong, var(--line, #d6dee9));
+  border-radius: 8px;
+  background: var(--surface-2, var(--bg-soft, #f8fafc));
+  color: var(--text-main, #1f2937);
+  font-size: 14px;
+  line-height: 38px;
+}
+
+.cur-combo .cur-search {
+  flex: 0 0 38%;
+  -webkit-appearance: none;
+  appearance: none;
+  font-size: 13px;
+}
+
+.cur-combo .cur-select {
+  flex: 1 1 auto;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 22px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-muted, #64748b) 50%),
+    linear-gradient(135deg, var(--text-muted, #64748b) 50%, transparent 50%);
+  background-position: calc(100% - 13px) 17px, calc(100% - 8px) 17px;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.cur-combo .cur-search:focus,
+.cur-combo .cur-select:focus {
+  outline: none;
+  border-color: var(--brand-blue, #2563eb);
+  box-shadow: 0 0 0 2px var(--brand-soft, rgba(37, 99, 235, 0.1));
+}
+
+/* 账户表单是 92px + 1fr 的 grid，组合框独占第二列 */
+.amf-row > .cur-combo {
+  grid-column: 2;
+}
+
+/* 记账弹窗里的币种列：标签 + 组合框 */
+.cur-record-col .form-label {
+  margin-bottom: 4px;
+  color: var(--text-muted, #64748b);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* 金额输入框前面的符号：与 script.js 的 ¥ 口径逐字一致时才显示 ¥ */
+.cur-record-col ~ * .input-group-text,
+.input-group-text[data-cur-prefix] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== 净资产折算卡 ==================== */
+
+.cur-networth {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 10px 0 14px;
+  padding: 13px 14px 12px;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: var(--radius, 14px);
+  background: var(--surface, #ffffff);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.06));
+  color: var(--text-main, #1f2937);
+  overflow: hidden;
+}
+
+.cur-nw-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 22px;
+}
+
+.cur-nw-title {
+  color: var(--text-muted, #64748b);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.cur-status {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cur-status.is-stale {
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+  color: var(--brand-blue-ink, #1d4ed8);
+}
+
+.cur-status.is-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.cur-nw-total {
+  display: block;
+  margin: 5px 0 2px;
+  color: var(--text-strong, #0f172a);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-nw-meta {
+  min-height: 16px;
+  color: var(--text-dim, #94a3b8);
+  font-size: 11px;
+}
+
+.cur-nw-table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-nw-table th,
+.cur-nw-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid var(--line-faint, var(--line, #e6ebf2));
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cur-nw-table th {
+  color: var(--text-dim, #94a3b8);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cur-nw-table td:first-child {
+  color: var(--text-strong, #0f172a);
+  font-weight: 700;
+}
+
+.cur-nw-table td:nth-child(2),
+.cur-nw-table td:nth-child(3) {
+  text-align: right;
+}
+
+.cur-nw-empty,
+.cur-nw-missing {
+  margin-top: 7px;
+  color: var(--text-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.cur-nw-missing {
+  color: var(--color-expense-strong, #b91c1c);
+}
+
+/* ==================== 深色主题 ==================== */
+
+[data-theme="dark"] .cur-combo .cur-search,
+[data-theme="dark"] .cur-combo .cur-select {
+  border-color: rgba(148, 163, 184, 0.38);
+  background-color: var(--surface-2, #182233);
+  color: var(--text-main, #e2e8f0);
+}
+
+[data-theme="dark"] .cur-combo .cur-search::placeholder {
+  color: var(--text-dim, #7b8aa1);
+}
+
+[data-theme="dark"] .cur-status.is-stale {
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+}
+
+[data-theme="dark"] .cur-status.is-warn {
+  color: #fcd34d;
+  background: rgba(252, 211, 77, 0.14);
+}
+
+[data-theme="dark"] .cur-nw-missing {
+  color: var(--color-expense, #f87171);
+}
+
+/* ==================== 手机 390 ==================== */
+
+@media (max-width: 768px) {
+  .cur-combo .cur-search,
+  .cur-combo .cur-select {
+    height: 42px;
+    line-height: 40px;
+    font-size: 16px; /* 防 iOS 输入框自动缩放 */
+  }
+
+  .cur-combo .cur-select {
+    background-position: calc(100% - 13px) 18px, calc(100% - 8px) 18px;
+  }
+
+  .cur-combo .cur-search {
+    flex-basis: 40%;
+  }
+
+  .cur-record-col {
+    margin-top: 0;
+  }
+
+  .amf-row > .cur-combo {
+    grid-column: 1;
+  }
+
+  .cur-networth {
+    padding: 11px 12px;
+    margin: 8px 0 12px;
+  }
+
+  .cur-nw-total {
+    font-size: 21px;
+  }
+
+  .cur-nw-table {
+    font-size: 11px;
+  }
+
+  .cur-nw-table th,
+  .cur-nw-table td {
+    padding: 4px 2px;
+  }
+}
+
+@media (max-width: 360px) {
+  .cur-combo {
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .cur-combo .cur-search {
+    flex: none;
+  }
+}

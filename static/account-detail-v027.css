@@ -1,0 +1,81 @@
+/* ==========================================================================
+ * 智汇账 · v0.16.27（Q1）· 账户详情「页面式」全屏视觉打磨
+ *
+ * 机制不变：v0.15.2 的 mobile-stack（#page-assets.is-account-open 把现成的
+ * .assets-right 全屏复用）仍是唯一实现，本文件不复制第二套详情 DOM，只做两件事：
+ *   1) 把二级页的视觉补到「独立页面」的质感（栈头阴影 / 余额卡留白 / 流水行触控高度）；
+ *   2) 用同权重的关键定位规则兜底，防止后续别的移动端覆盖层把 .assets-right 拉回文档流。
+ *
+ * 桌面 1920×1080 零影响：所有规则都在 @media (max-width:768px) 内。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* ---------- 1. 全屏层兜底（与 mobile-stack-v0152.css 同值，仅防回归） ---------- */
+  #page-assets.is-account-open .assets-right {
+    position: fixed;
+    inset: 0;
+    z-index: var(--zhz-stack-z, 1052);
+    display: block;
+    width: auto;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    background: var(--surface);
+  }
+
+  /* ---------- 2. 栈头：返回 + 账户名 ---------- */
+  #page-assets.is-account-open .stack-head {
+    box-shadow: 0 1px 0 var(--line), 0 6px 16px rgba(15, 23, 42, 0.06);
+  }
+
+  #page-assets.is-account-open .stack-head .stack-title {
+    font-size: 17px;
+    letter-spacing: 0.2px;
+  }
+
+  /* ---------- 3. 余额卡：账户名 + 余额（币种由 currency-v027 负责） ---------- */
+  #page-assets.is-account-open .account-balance-card {
+    margin: 10px 12px 8px;
+    border-radius: 16px;
+  }
+
+  #page-assets.is-account-open .account-balance-value {
+    font-size: 30px;
+    line-height: 1.15;
+  }
+
+  #page-assets.is-account-open .account-balance-name {
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  /* ---------- 4. 主操作：在此账户下记一笔（整行按钮） ---------- */
+  #page-assets.is-account-open .assets-right > .panel-head .panel-tools .btn {
+    display: block;
+    width: 100%;
+    min-height: 44px;
+    border-radius: 12px;
+  }
+
+  /* ---------- 5. 流水列表：触控行高 + 底部安全区 ---------- */
+  #page-assets.is-account-open .bill-feed {
+    padding: 4px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  #page-assets.is-account-open .bill-feed .feed-row,
+  #page-assets.is-account-open .bill-feed .feed-day-row {
+    min-height: 48px;
+  }
+
+  /* 投资账户看板同一条滚动条，底部同样让出安全区 */
+  #page-assets.is-account-open .invest-board {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}

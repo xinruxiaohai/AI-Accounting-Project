@@ -989,11 +989,13 @@
     background: rgba(30, 36, 48, 0.92) !important;
     border-color: rgba(255, 255, 255, 0.12) !important;
   }
-  /* .fab 的 inset 由 script.js 以 !important 内联写入，样式表改不动；
-     用 transform 把它从「右下角」挪到记账键左侧，二者不重叠。 */
-  .fab.fab-menu {
-    transform: translateX(-72px) !important;
-  }
+  /* v0.16.26（T2-S）：这里原本有一条 `.fab.fab-menu { transform: translateX(-72px) !important }`
+     —— M1 当初为「让位给右下角记账键」加的位移。它和 script.js 的 mascotApplyFabPos()
+     （用 left/top 定位、clamp 也按 left 算）坐标系冲突，导致：
+       · 拖到最右：视觉右边缘永远差 72px 够不到视口右缘；
+       · 拖到最左：left=8 时视觉 left=-64px，整只幽灵被拖出屏幕看不见。
+     现在加号改成「账小幽关闭后才出现」（见文件末尾 T2-S 段），72px 让位的原有理由消失，
+     故整条删除，让 left/top 成为唯一定位来源。 */
 
   /* 触屏禁用 tooltip（style.css 已有半成品，这里只在缺漏时兜底） */
   .fab-action::after {
@@ -1231,5 +1233,203 @@
   .fab-action::after,
   .fab-ball::after {
     display: none !important;
+  }
+}
+
+/* ======================================================================
+ * v0.16.26（T2-S）悬浮件三项整改
+ * ==================================================================== */
+@media (max-width: 768px) {
+  /* ------------------------------------------------------------------
+   * 1) 加号只在「账小幽关闭」后出现
+   * 用户原话：「为什么中间会有一个加号」。幽灵开着时它是重复入口（幽灵本身就是记账入口），
+   * 关掉幽灵（body.mascot-off，此时 #fab 只剩钢笔）才需要它来替代。
+   * 注意：它在基础样式里是 position:fixed（不占 tab 格），所以隐藏不会让 5 个 tab 塌。
+   * ------------------------------------------------------------------ */
+  #mobile-tabbar #mtab-add-record {
+    display: none !important;
+  }
+
+  body.mascot-off #mobile-tabbar #mtab-add-record {
+    display: grid !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * 1.2) 加号与钢笔左右错位（v0.16.27）
+   * 缺陷（Q4 终验 + 主控探针实测，390×844 mascot-off）：
+   *   加号 right:16px → rect x318..374；钢笔也在 right:16px → rect x318..376，
+   *   两者物理重叠，document.elementFromPoint(346,739) 命中 #fab-ball，
+   *   加号被钢笔完全盖住，用户点不到。
+   * 处理：
+   *   · right:84px → 加号右缘 = 视口-84，钢笔左缘 = 视口-74，
+   *     任意视口宽度都恒定留 10px 间隙，永不相交。
+   *   · z-index:1051 高于 #fab 的 1050。
+   *     （诚实说明：加号虽是 position:fixed，但仍处在 #mobile-tabbar(z-index:1040)
+   *      的层叠上下文里，因此这条只保证「底栏内部最高」；真正防重叠靠上面 10px 间隙。）
+   * 不动 #mask / #fab 的 left/top/transform，不恢复 translateX(-72px)。
+   * ------------------------------------------------------------------ */
+  body.mascot-off #mobile-tabbar #mtab-add-record {
+    right: 84px !important;
+    z-index: 1051 !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * 1.3) 四入口展开时加号让位（v0.16.27）
+   * 菜单展开后四入口（记账 / AI / 截图 / 帮助）出在右下，加号不该压在它们上面；
+   * 收起菜单后选择器不再命中，自动恢复可点（不需要 JS 介入）。
+   * :has() 由 Edge 158 / Chromium 105+ 原生支持，本机 Edge 可用。
+   * ------------------------------------------------------------------ */
+  body.mascot-off:has(#fab.is-open) #mobile-tabbar #mtab-add-record {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * 2) 「记一笔」在手机上改成全屏页面式（不是弹窗）
+   * 手法照抄 mobile-stack-v0152.css 里「账单详情 / 统计明细」已被验收过的全屏化方案：
+   * 不动 index.html 的弹窗节点、不加 Bootstrap 的 modal-fullscreen 类，
+   * 只同权重覆盖 .modal-dialog / .modal-content，桌面端一条都不命中。
+   * ------------------------------------------------------------------ */
+  #record-modal .modal-dialog {
+    display: block;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    margin: 0;
+    /* 页面 push 的滑入：从右侧进来，返回时反向滑出 */
+    transform: translate3d(100%, 0, 0);
+    transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  #record-modal.show .modal-dialog {
+    transform: translate3d(0, 0, 0);
+  }
+
+  #record-modal .modal-content {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  /* 顶部固定导航条：左侧「‹ 返回」（复用原 .btn-close 的 data-bs-dismiss，不改 DOM） */
+  #record-modal .modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding-top: calc(10px + env(safe-area-inset-top) + var(--zhz-stack-top-extra, 0px));
+    padding-bottom: 10px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+
+  #record-modal .modal-title {
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  #record-modal .modal-header .btn-close {
+    order: -1;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-width: 44px;
+    height: 40px;
+    padding: 0 12px 0 2px;
+    /* 把 Bootstrap 的那个「×」换成一枚返回箭头文字，点击行为仍是 data-bs-dismiss="modal" */
+    background-image: none;
+    opacity: 1;
+  }
+
+  #record-modal .modal-header .btn-close::before {
+    content: "‹  返回";
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--primary, #2563eb);
+    white-space: nowrap;
+  }
+
+  /* 内容区自己滚，底部给吸底按钮留白 */
+  #record-modal .modal-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  #record-modal .modal-footer {
+    position: sticky !important;
+    bottom: 0;
+    z-index: 3;
+    background: var(--surface) !important;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* 无遮罩感：类由 script.js 在 show.bs.modal / hidden.bs.modal 上打/撤 */
+  body.zhz-record-full .modal-backdrop {
+    display: none !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * 3) 加号与钢笔态 #fab 重叠修复（2026-12-10 主控实测）
+   * 两者原本都在 right:16px / bottom:底栏+12，加号 56px、钢笔 58px，
+   * 钢笔 z-index 1050 > 加号 1045，elementFromPoint 永远命中钢笔。
+   * 加号右移到 right:84px：加号右缘 = 视口-84，钢笔左缘 = 视口-74，
+   * 恒定 10px 间隙，任何屏宽都不重叠；z-index 提到 1051 防钢笔被拖过来盖住。
+   * ------------------------------------------------------------------ */
+  body.mascot-off #mobile-tabbar #mtab-add-record {
+    display: grid !important;
+    right: 84px !important;
+    z-index: 1051 !important;
+  }
+
+  /* 菜单展开时加号让位，避免挡住左上扇形的四入口按钮 */
+  body.mascot-off:has(#fab.is-open) #mobile-tabbar #mtab-add-record {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * 4) 首页「编辑卡片」文字胶囊 → 32px 圆形铅笔图标（用户：太丑、太占位置）
+   * 只改按钮外观与顶部留白，不改 DOM / 点击逻辑；文字用 font-size:0 视觉隐藏，
+   * 可访问名仍由按钮文本提供。禁止 background 简写（项目红线）。
+   * ------------------------------------------------------------------ */
+  #page-home {
+    padding-top: 36px !important;
+  }
+
+  #page-home #mtc-home-tools {
+    top: 2px !important;
+    right: 12px !important;
+    height: 32px !important;
+    padding: 0 !important;
+  }
+
+  #page-home #mtc-home-tools .btn {
+    width: 32px !important;
+    min-width: 32px !important;
+    height: 32px !important;
+    min-height: 32px !important;
+    max-height: 32px !important;
+    padding: 0 !important;
+    border-radius: 50% !important;
+    font-size: 0 !important;
+    background-color: rgba(255, 255, 255, 0.92) !important;
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6268' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z'/%3E%3Cpath d='M13.5 6.5l3 3'/%3E%3C/svg%3E") !important;
+    background-repeat: no-repeat !important;
+    background-position: center !important;
+    background-size: 17px 17px !important;
+    border: 1px solid rgba(90, 98, 104, 0.35) !important;
+    box-shadow: 0 2px 6px rgba(34, 31, 26, 0.08) !important;
+  }
+
+  #page-home #mtc-home-tools .btn[aria-expanded="true"] {
+    background-color: #F8B038 !important;
+    background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") !important;
   }
 }

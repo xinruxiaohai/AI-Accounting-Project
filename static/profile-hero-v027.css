@@ -1,0 +1,52 @@
+/* v0.16.27（P1b）我的页顶部账户概览卡 —— 手机端增量样式。
+ *
+ * 硬约束：桌面端（>768px）本文件不产生任何规则；这里所有内容都在 ≤768px 媒体查询内。
+ * 只复用 mobile-layout-v025.css 已有的 96px 顶部身份条，不新增行、不增高、不改栅格。
+ * 头像沿用 M1 的 .profile-card::before 72px 白圆：把 --m1-icon 从书本图标换成
+ * JS 写入的真实头像（或首字母 SVG），因此不新增 DOM、不挤占文字宽度。
+ */
+@media (max-width: 768px) {
+  #page-profile .profile-grid > .panel.profile-card {
+    /* 无 JS 时的兜底：保持 M1 原本的书本图标，绝不出现空白圆 */
+    --p1b-avatar-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z'/%3E%3Cpath d='M4 17.5A2.5 2.5 0 0 1 6.5 15H19'/%3E%3Cpath d='M9 8h6'/%3E%3C/svg%3E");
+    --m1-icon: var(--p1b-avatar-icon) !important;
+  }
+
+  /* 文字列可收缩，长 UID / 长净资产只省略号，不顶宽、不换行增高 */
+  #page-profile .profile-grid > .panel.profile-card > .profile-head > div {
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  /* UID 行：M1 的 .profile-sub 已经是 12px/#6B5B3E，这里只补可点提示与防溢出 */
+  #page-profile .profile-grid > .panel.profile-card .profile-sub {
+    cursor: pointer !important;
+    color: #4A3B22 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+
+  /* 第三行：账户数 + 净资产。桌面端该元素带 hidden，桌面不显示；
+     手机端由本规则覆盖 M1 的「面板内 p 一律 display:none」。 */
+  #page-profile .profile-grid > .panel.profile-card .profile-hero-meta {
+    display: block !important;
+    margin-top: 2px !important;
+    font-size: 11px !important;
+    line-height: 1.3 !important;
+    font-weight: 500 !important;
+    color: #4A3B22 !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    max-width: 100% !important;
+  }
+
+  /* 深色：卡片底 #1E2A3D→#243247，#B9C7D9 对比度约 8.4:1（≥4.5:1） */
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card .profile-sub,
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card .profile-hero-meta,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.profile-card .profile-sub,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.profile-card .profile-hero-meta {
+    color: #B9C7D9 !important;
+  }
+}

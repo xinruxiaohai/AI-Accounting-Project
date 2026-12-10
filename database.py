@@ -2645,6 +2645,8 @@ def _init_db_mysql_schema_guard():
             _migrate_v024_features_mysql(conn)
             # v0.16.24 账户类型：只 ADD COLUMN，既有 accounts 列零改动
             _migrate_v024_account_kinds(conn)
+            # v0.16.27：accounts / records 各加 1 列 currency + 全局 exchange_rates 表
+            _migrate_v027_currency(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -3141,6 +3143,11 @@ def init_db():
             _migrate_v024_features(conn)
             # v0.16.24 账户类型：accounts 只幂等 ADD COLUMN，既有列零改动
             _migrate_v024_account_kinds(conn)
+
+        # v0.16.27：accounts / records 各加 1 列 currency（幂等 ADD COLUMN）+ 新建
+        # 全局 exchange_rates 表（无 user_id，同 gold_prices 先例）。独占事务段。
+        with conn:
+            _migrate_v027_currency(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
@@ -3740,7 +3747,7 @@ def list_accounts():
     try:
         _v024_reset_family_usage(conn, _uid())
         rows = conn.execute(
-            "SELECT a.name, a.balance, a.group_name, a.type,"
+            "SELECT a.name, a.balance, a.group_name, a.type, a.currency,"
             "       a.account_type, a.credit_limit, a.monthly_limit, a.used_this_month,"
             "       a.bill_day, a.repay_day, a.giver, a.usage_month,"
             "       COALESCE(mv.market_value, 0) AS market_value"
@@ -3764,6 +3771,8 @@ def list_accounts():
             account = dict(row)
             account["balance"] = round(account["balance"] or 0, 2)
             account["type"] = _clean_account_type(account.get("type"))
+            # v0.16.27：老账户 / NULL / 非法值一律 CNY，前端多拿一个字段也完全兼容
+            account["currency"] = _v027_clean_currency(account.get("currency"))
             market_value = round(float(account.get("market_value") or 0), 2)
             account["market_value"] = market_value
             # 投资账户对外可见总额 = 可用资金 + 持仓市值；普通账户 market_value 恒 0
@@ -3787,7 +3796,7 @@ def list_accounts_grouped():
 
 def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAULT_ACCOUNT_TYPE,
                    kind=None, credit_limit=0, monthly_limit=0, used_this_month=0,
-                   bill_day=0, repay_day=0, giver=""):
+                   bill_day=0, repay_day=0, giver="", currency=None):
     """新建账户，返回 (账户字典, 错误信息)。同名账户只在当前用户空间内判重。
 
     v0.13.3：`account_type` 形参是**老功能类型**（normal / investment，落列 `type`）。
@@ -3800,6 +3809,8 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
     balance = round(float(balance or 0), 2)
     if kind == "credit" and balance > 0:
         balance = -balance  # 契约：balance 存负数欠款，自动复用现有负债逻辑
+    # v0.16.27：金额一律存原币，不换算入库；缺省 / 非法值回落 CNY（向后兼容）
+    currency = _v027_clean_currency(currency)
     credit_limit = round(abs(float(credit_limit or 0)), 2)
     monthly_limit = round(abs(float(monthly_limit or 0)), 2)
     if kind == "family" and monthly_limit <= 0:
@@ -3823,9 +3834,9 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
             ).fetchone()["m"]
             conn.execute(
                 "INSERT INTO accounts (user_id, name, balance, group_name, sort_order, type, "
-                " account_type, credit_limit, monthly_limit, used_this_month, "
+                " currency, account_type, credit_limit, monthly_limit, used_this_month, "
                 " bill_day, repay_day, giver, usage_month) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     _uid(),
                     name,
@@ -3833,6 +3844,7 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
                     group_name,
                     account_order + 1,
                     account_type,
+                    currency,
                     kind,
                     credit_limit,
                     monthly_limit,
@@ -3864,6 +3876,7 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
                 "balance": round(balance, 2),
                 "group_name": group_name,
                 "type": account_type,
+                "currency": currency,
                 "account_type": kind,
                 "credit_limit": credit_limit,
                 "monthly_limit": monthly_limit,
@@ -3879,7 +3892,7 @@ def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAU
 
 def update_account(name, balance=None, group_name=None, account_type=None,
                    kind=None, credit_limit=None, monthly_limit=None, used_this_month=None,
-                   bill_day=None, repay_day=None, giver=None):
+                   bill_day=None, repay_day=None, giver=None, currency=None):
     """改账户余额 / 大类 / 功能类型，返回 (账户字典, 错误信息)。
 
     v0.13.3：`account_type` 可选。切到 investment 时幂等补「默认」子平台；
@@ -3889,7 +3902,7 @@ def update_account(name, balance=None, group_name=None, account_type=None,
     try:
         with conn:
             row = conn.execute(
-                "SELECT name, balance, group_name, type, account_type, credit_limit, "
+                "SELECT name, balance, group_name, type, currency, account_type, credit_limit, "
                 " monthly_limit, used_this_month, bill_day, repay_day, giver, usage_month "
                 "FROM accounts WHERE name = ? AND user_id = ?",
                 (name, _uid()),
@@ -3934,13 +3947,17 @@ def update_account(name, balance=None, group_name=None, account_type=None,
             )
             new_giver = str(row["giver"] or "") if giver is None else _v024_str(giver, 255)
             new_usage_month = str(row["usage_month"] or "") or datetime.date.today().strftime("%Y-%m")
+            # v0.16.27：不传 currency 时保留原值（老账户读到的 NULL 收敛为 CNY）
+            new_currency = _v027_clean_currency(
+                row["currency"] if currency is None else currency
+            )
             conn.execute(
-                "UPDATE accounts SET balance = ?, group_name = ?, type = ?, "
+                "UPDATE accounts SET balance = ?, group_name = ?, type = ?, currency = ?, "
                 "account_type = ?, credit_limit = ?, monthly_limit = ?, used_this_month = ?, "
                 "bill_day = ?, repay_day = ?, giver = ?, usage_month = ? "
                 "WHERE name = ? AND user_id = ?",
                 (
-                    new_balance, new_group, new_type, new_kind, new_credit_limit,
+                    new_balance, new_group, new_type, new_currency, new_kind, new_credit_limit,
                     new_monthly_limit, new_used, new_bill_day, new_repay_day,
                     new_giver, new_usage_month, name, _uid(),
                 ),
@@ -3963,7 +3980,7 @@ def update_account(name, balance=None, group_name=None, account_type=None,
             )
             return _v024_decorate_account({
                 "name": name, "balance": new_balance, "group_name": new_group,
-                "type": new_type, "account_type": new_kind,
+                "type": new_type, "currency": new_currency, "account_type": new_kind,
                 "credit_limit": new_credit_limit, "monthly_limit": new_monthly_limit,
                 "used_this_month": new_used, "bill_day": new_bill_day,
                 "repay_day": new_repay_day, "giver": new_giver,
@@ -5478,6 +5495,7 @@ def add_record(
     image_path="",
     exclude_from_stats=0,
     source=DEFAULT_RECORD_SOURCE,
+    currency=None,
 ):
     """插入一笔账并联动余额，返回 (新 id, 错误信息)。
 
@@ -5487,6 +5505,8 @@ def add_record(
     报销字段是 v0.10 新增的**可选**参数（默认全不报销），老调用方不传时行为完全不变；
     AI 代买 / 垫付场景由 app.py 在写库时一并带进来，避免「先写普通记录再改报销」两步。
     """
+    # v0.16.27：显式传了就归一；没传则入库前按账户原币自动继承（转账取转出账户）
+    explicit_currency = _v027_clean_currency(currency) if currency else ""
     conn = get_conn()
     try:
         with conn:
@@ -5495,14 +5515,24 @@ def add_record(
                 if problem is not None:
                     raise RecordError(problem)
 
+            record_currency = explicit_currency
+            if not record_currency:
+                account_row = conn.execute(
+                    "SELECT currency FROM accounts WHERE name = ? AND user_id = ?",
+                    (account, _uid()),
+                ).fetchone()
+                record_currency = _v027_clean_currency(
+                    account_row["currency"] if account_row else None
+                )
+
             cur = conn.execute(
                 """
                 INSERT INTO records
                        (user_id, amount, category, category_id, note, date, account, type,
-                        formula, to_account, fee, is_reimbursable,
+                        currency, formula, to_account, fee, is_reimbursable,
                         reimbursement_contact_id, reimbursed_amount, total_reimbursement,
                         image_path, exclude_from_stats, source, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'))
                 """,
                 (
                     _uid(),
@@ -5513,6 +5543,7 @@ def add_record(
                     normalize_date(date),
                     account,
                     record_type,
+                    record_currency,
                     formula,
                     to_account,
                     fee,
@@ -5719,7 +5750,7 @@ def delete_record(record_id):
 
 _RECORD_SELECT = (
     "SELECT r.id, r.amount, r.category, r.category_id, r.note, r.date, "
-    "       r.account, r.type, r.formula, r.to_account, r.fee, "
+    "       r.account, r.type, r.currency, r.formula, r.to_account, r.fee, "
     "       r.is_reimbursable, r.reimbursement_contact_id, r.reimbursed_amount, "
     "       r.total_reimbursement, r.deleted_at, r.image_path, "
     "       r.exclude_from_stats, r.source, "
@@ -13373,29 +13404,663 @@ def delete_schedule(schedule_id):
 
 
 def get_net_worth():
-    """账户维度净资产（供验收与前端可选对拍；借入借出仍由前端原有口径叠加）。
+    """账户维度净资产（v0.16.27 修正：netWorth 就是换算后的人民币净资产）。
 
     * 亲情账户（account_type='family'）**整体排除**：钱是赠卡方出的。
-    * 信贷账户 balance 已是负数欠款，自然计入 totalLiabilities。
+    * 信贷账户 balance 已是负数欠款，自然计入负债。
+    * **所有账户先按当日汇率折算成 CNY 再汇总**：totalAssets / totalLiabilities /
+      netWorth / totalCNY 四个字段全部是人民币口径，且恒满足
+      `netWorth == totalCNY == totalAssets - totalLiabilities`。
+      把美元原币直接加进人民币净资产是财务错误，不再这么做。
+    * 全站 CNY 时换算率为 1，四个字段与改前**逐位一致**（向后兼容不受影响）。
+    * 换算失败的账户进 unconverted，不计入任何汇总数字（明确标注，不静默丢弃）。
+    * byCurrency[] 保留原币分组金额（amount），供用户查看自己账户的实际原币。
     """
+    from decimal import Decimal
+
     accounts = list_accounts()  # 内部已做跨月额度重置
-    total_assets = 0.0
-    total_liabilities = 0.0
     excluded_family = []
+    rate_cache = {}
+    by_currency = {}
+    converted_values = []  # 每个可换算账户折算后的 CNY 值（带正负），用于拆资产/负债
+    any_stale = False
+    rate_sources = set()
+
     for acc in accounts:
         if acc.get("account_kind") == "family":
             excluded_family.append(acc.get("name"))
             continue
         value = float(acc.get("balance") or 0) + float(acc.get("market_value") or 0)
-        if value >= 0:
-            total_assets += value
+        code = _v027_clean_currency(acc.get("currency"))
+        bucket = by_currency.setdefault(code, {
+            "raw": 0.0, "cny": 0.0, "names": [], "rate": None,
+            "stale": False, "source": "", "date": "", "converted": True,
+        })
+        bucket["raw"] += value
+        bucket["names"].append(acc.get("name"))
+
+        if code == DEFAULT_CURRENCY:
+            cny_value = value
+            rate, stale, source, rate_date, converted = 1.0, False, "identity", "", True
         else:
-            total_liabilities += -value
+            # 同币种只查一次汇率：失败时不会对每个账户重复打上游
+            if code not in rate_cache:
+                rate_cache[code] = get_exchange_rate(code, DEFAULT_CURRENCY)
+            payload, error = rate_cache[code]
+            converted = payload is not None and error is None and bool(payload.get("rate"))
+            if converted:
+                rate = payload["rate"]
+                stale = bool(payload.get("stale"))
+                source = str(payload.get("source") or "")
+                rate_date = str(payload.get("date") or "")
+                cny_value = float(
+                    (Decimal(str(value)) * Decimal(str(rate))).quantize(Decimal("0.00000001"))
+                )
+                if stale:
+                    any_stale = True
+                if source:
+                    rate_sources.add(source)
+            else:
+                cny_value = 0.0
+                rate, stale, source, rate_date = None, False, "", ""
+
+        if converted:
+            bucket["cny"] += cny_value
+            bucket["rate"] = rate
+            bucket["stale"] = bucket["stale"] or stale
+            bucket["source"] = source or bucket["source"]
+            bucket["date"] = rate_date or bucket["date"]
+            converted_values.append(cny_value)
+        else:
+            bucket["converted"] = False
+
+    # 折算后再分资产/负债：保证四个汇总字段口径一致且恒等式成立
+    total_assets = sum(item for item in converted_values if item >= 0)
+    total_liabilities = sum(-item for item in converted_values if item < 0)
+    total_assets_out = round(total_assets, 2)
+    total_liabilities_out = round(total_liabilities, 2)
+    total_cny_out = round(total_assets_out - total_liabilities_out, 2)
+
+    by_currency_out = []
+    unconverted = []
+    for code in sorted(by_currency):
+        bucket = by_currency[code]
+        by_currency_out.append({
+            "currency": code,
+            "amount": round(bucket["raw"], 2),
+            "rate": round(bucket["rate"], 8) if bucket["rate"] is not None else None,
+            "amountCNY": round(bucket["cny"], 2),
+            "converted": bucket["converted"],
+            "stale": bucket["stale"],
+            "source": bucket["source"],
+            "date": bucket["date"],
+            "accounts": bucket["names"],
+        })
+        if not bucket["converted"]:
+            unconverted.append({
+                "currency": code,
+                "amount": round(bucket["raw"], 2),
+                "accounts": bucket["names"],
+                "reason": "exchange_rate_unavailable",
+            })
+
     return {
         "scope": "accounts_only",
-        "totalAssets": round(total_assets, 2),
-        "totalLiabilities": round(total_liabilities, 2),
-        "netWorth": round(total_assets - total_liabilities, 2),
+        "totalAssets": total_assets_out,
+        "totalLiabilities": total_liabilities_out,
+        "netWorth": total_cny_out,
         "excludedFamilyAccounts": excluded_family,
         "accountCount": len(accounts),
+        # v0.16.27 新增
+        "totalCNY": total_cny_out,
+        "byCurrency": by_currency_out,
+        "unconverted": unconverted,
+        "rateStale": any_stale,
+        "rateSource": ",".join(sorted(rate_sources)) if rate_sources else "",
+    }
+
+
+# ============================================================================
+# v0.16.27 多币种：幂等迁移 + 币种元数据 + 汇率缓存/降级 + 金额换算
+# 只做「ADD COLUMN / CREATE TABLE IF NOT EXISTS」，既有表结构与既有列零改动。
+# ============================================================================
+
+DEFAULT_CURRENCY = "CNY"
+FX_CACHE_MAX_AGE_SECONDS = 24 * 3600
+
+
+def _v027_clean_currency(value):
+    """DB 里的 currency 值归一：NULL / 空 / 非法一律回落 CNY（老账户零影响）。"""
+    import exchange_service
+
+    code = exchange_service.normalize_code(value)
+    return code if code and exchange_service.is_supported(code) else DEFAULT_CURRENCY
+
+
+def _migrate_v027_currency(conn):
+    """幂等迁移：accounts / records 各加 1 列 currency，新建全局 exchange_rates 表。
+
+    exchange_rates 与 gold_prices 同属**全局共享表**（无 user_id，date+base+quote 唯一）。
+    SQLite 走 PRAGMA 守卫；MySQL 走 _phase2_exec_ddl 吞「重复列 / 已存在」错误。
+    """
+    import exchange_service  # noqa: F401 - 触发常量初始化，确保 DEFAULT_CURRENCY 可用
+
+    mysql = sqlalchemy_db.is_mysql_runtime()
+    if mysql:
+        _phase2_exec_ddl(
+            conn, "ALTER TABLE accounts ADD COLUMN currency VARCHAR(8) NOT NULL DEFAULT 'CNY'"
+        )
+        _phase2_exec_ddl(
+            conn, "ALTER TABLE records ADD COLUMN currency VARCHAR(8) NOT NULL DEFAULT 'CNY'"
+        )
+        _phase2_exec_ddl(
+            conn,
+            "CREATE TABLE IF NOT EXISTS exchange_rates ("
+            "  date       VARCHAR(16)  NOT NULL,"
+            "  base       VARCHAR(8)   NOT NULL,"
+            "  quote      VARCHAR(8)   NOT NULL,"
+            "  rate       DOUBLE       NOT NULL,"
+            "  fetched_at VARCHAR(32)  NOT NULL DEFAULT '',"
+            "  source     VARCHAR(64)  NOT NULL DEFAULT '',"
+            "  PRIMARY KEY (date, base, quote)"
+            ")",
+        )
+    else:
+        account_cols = [row["name"] for row in conn.execute("PRAGMA table_info(accounts)")]
+        record_cols = [row["name"] for row in conn.execute("PRAGMA table_info(records)")]
+        if "currency" not in account_cols:
+            conn.execute("ALTER TABLE accounts ADD COLUMN currency TEXT NOT NULL DEFAULT 'CNY'")
+            print("[v0.16.27] accounts 已补列 currency", flush=True)
+        if "currency" not in record_cols:
+            conn.execute("ALTER TABLE records ADD COLUMN currency TEXT NOT NULL DEFAULT 'CNY'")
+            print("[v0.16.27] records 已补列 currency", flush=True)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS exchange_rates (
+                date       TEXT NOT NULL,
+                base       TEXT NOT NULL,
+                quote      TEXT NOT NULL,
+                rate       REAL NOT NULL,
+                fetched_at TEXT NOT NULL DEFAULT '',
+                source     TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (date, base, quote)
+            )
+            """
+        )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_exchange_rates_lookup "
+        "ON exchange_rates (base, quote, date)",
+    )
+
+
+def list_currencies():
+    """币种元数据全量 + 常用置顶；内置常量，不依赖外部 API 返回结构。"""
+    import exchange_service
+
+    return exchange_service.list_currencies()
+
+
+def get_currency(code):
+    """单币种元数据；未知币种返回 None。"""
+    import exchange_service
+
+    return exchange_service.get_currency(code)
+
+
+def _v027_fresh(row):
+    """24h 内抓过算新鲜；fetched_at 脏值一律当过期（宁可多抓一次，不用坏值）。"""
+    if row is None:
+        return False
+    fetched = str(row.get("fetched_at") or "").replace("T", " ")
+    try:
+        moment = datetime.datetime.strptime(fetched[:19], "%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return False
+    age = (datetime.datetime.now() - moment).total_seconds()
+    return -60 <= age <= FX_CACHE_MAX_AGE_SECONDS
+
+
+def _v027_load_cny_rows():
+    """读全局汇率表，按 quote 取最近一条（date 越大越新）。"""
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT date, base, quote, rate, fetched_at, source "
+            "FROM exchange_rates WHERE base = ? ORDER BY date DESC, fetched_at DESC",
+            (DEFAULT_CURRENCY,),
+        ).fetchall()
+    finally:
+        conn.close()
+    result = {}
+    for row in rows:
+        quote = str(row["quote"] or "").upper()
+        if quote and quote not in result:
+            result[quote] = dict(row)
+    return result
+
+
+def _v027_save_rates(date_text, rates, source="frankfurter"):
+    """落表：INSERT OR IGNORE + UPDATE（与 gold_prices 同款，规避 MySQL UPSERT 方言差异）。"""
+    fetched_at = _feedback_now()
+    conn = get_conn()
+    try:
+        with conn:
+            for quote, rate in (rates or {}).items():
+                code = _v027_clean_currency(quote)
+                if code == DEFAULT_CURRENCY:
+                    continue
+                value = round(float(rate), 10)
+                conn.execute(
+                    "INSERT OR IGNORE INTO exchange_rates "
+                    "(date, base, quote, rate, fetched_at, source) VALUES (?, ?, ?, ?, ?, ?)",
+                    (date_text, DEFAULT_CURRENCY, code, value, fetched_at, source),
+                )
+                conn.execute(
+                    "UPDATE exchange_rates SET rate = ?, fetched_at = ?, source = ? "
+                    "WHERE date = ? AND base = ? AND quote = ?",
+                    (value, fetched_at, source, date_text, DEFAULT_CURRENCY, code),
+                )
+    finally:
+        conn.close()
+
+
+def _v027_payload_from_rows(base, quote, rows, stale):
+    """把 CNY 锚定行组装成 API 出参；date 取最保守的一条，source 汇总去重。"""
+    import exchange_service
+
+    codes = [code for code in (base, quote) if code != DEFAULT_CURRENCY]
+    picked = [rows[code] for code in codes if code in rows]
+    cny_rates = {code: float(rows[code]["rate"]) for code in codes if code in rows}
+    rate = exchange_service.cross_rate(base, quote, cny_rates)
+    date_text = min((str(row.get("date") or "") for row in picked), default="")
+    fetched_at = max((str(row.get("fetched_at") or "") for row in picked), default="")
+    sources = sorted({str(row.get("source") or "") for row in picked if row.get("source")})
+    source = sources[0] if len(sources) == 1 else ",".join(sources)
+    return {
+        "base": base,
+        "quote": quote,
+        "rate": float(rate),
+        "date": date_text,
+        "fetchedAt": fetched_at,
+        "stale": bool(stale),
+        "source": source,
+    }
+
+
+def _v027_payload_from_fallback(base, quote):
+    """全无历史时的内置兜底：source='fallback' / stale=true。"""
+    import exchange_service
+
+    rate = exchange_service.cross_rate(base, quote, exchange_service.FALLBACK_RATES)
+    return {
+        "base": base,
+        "quote": quote,
+        "rate": float(rate),
+        "date": exchange_service.FALLBACK_DATE,
+        "fetchedAt": "",
+        "stale": True,
+        "source": "fallback",
+    }
+
+
+def get_exchange_rate(base, quote, force_refresh=False):
+    """对外汇率查询，返回 (payload, error)。
+
+    降级三分支（契约红线）：
+      1. 当日/24h DB 缓存命中 -> 直接回，不打网络；
+      2. 缓存过期 -> 真打 Frankfurter，成功落表后回；
+      3. 抓取失败 -> 有历史值用最近值 + stale:true；全无历史用内置 fallback 表 +
+         source:'fallback'；连 fallback 都没有才返回 error。
+    """
+    import exchange_service
+
+    from_code = exchange_service.normalize_code(base)
+    to_code = exchange_service.normalize_code(quote)
+    for code in (from_code, to_code):
+        if code is None or not exchange_service.is_supported(code):
+            return None, "不支持的币种代码：%s" % (base if code == from_code else quote)
+
+    if from_code == to_code:
+        return {
+            "base": from_code,
+            "quote": to_code,
+            "rate": 1.0,
+            "date": datetime.date.today().isoformat(),
+            "fetchedAt": "",
+            "stale": False,
+            "source": "identity",
+        }, None
+
+    needed = [code for code in (from_code, to_code) if code != DEFAULT_CURRENCY]
+    rows = _v027_load_cny_rows()
+    if not force_refresh and all(code in rows and _v027_fresh(rows[code]) for code in needed):
+        return _v027_payload_from_rows(from_code, to_code, rows, stale=False), None
+
+    try:
+        result = exchange_service.fetch_rates(needed)
+        missing = [code for code in needed if code not in result["rates"]]
+        if missing:
+            raise exchange_service.ExchangeFetchError(
+                "汇率源缺少币种：%s" % ",".join(missing)
+            )
+        _v027_save_rates(result["date"], result["rates"], source=exchange_service.SOURCE_NAME)
+        rows = _v027_load_cny_rows()
+        return _v027_payload_from_rows(from_code, to_code, rows, stale=False), None
+    except Exception as exc:  # noqa: BLE001 - 外部依赖任何异常都必须降级，绝不 500
+        if all(code in rows for code in needed):
+            return _v027_payload_from_rows(from_code, to_code, rows, stale=True), None
+        fallback = exchange_service.FALLBACK_RATES
+        if all(code in fallback for code in needed):
+            return _v027_payload_from_fallback(from_code, to_code), None
+        return None, "汇率暂不可用：%s" % (str(exc)[:160] or exc.__class__.__name__)
+
+
+def convert_amount(amount, from_code, to_code):
+    """金额换算，返回 (converted, rate, stale, source)；失败 converted=None。
+
+    Decimal 计算，8 位小数精度；原币金额不由本函数改写入库。
+    """
+    from decimal import Decimal
+
+    try:
+        value = Decimal(str(amount))
+    except (TypeError, ValueError, ArithmeticError):
+        return None, None, False, ""
+    payload, error = get_exchange_rate(from_code, to_code)
+    if payload is None or error is not None:
+        return None, None, False, ""
+    rate = payload["rate"]
+    converted = (value * Decimal(str(rate))).quantize(Decimal("0.00000001"))
+    return float(converted), rate, bool(payload.get("stale")), str(payload.get("source") or "")
+
+
+# ============================================================================
+# K2 投资收益历史快照（v0.16.28）—— 仅末尾追加，上方既有代码一行未改
+# 计算口径与 /api/invest/overview 完全一致：复用 _row_to_holding 与
+# list_invest_board 的「平台小计 → 账户/总计」两级 round(2) 规则。
+# ============================================================================
+
+_K2_SNAPSHOT_TABLE = "holdings_daily_snapshot"
+_K2_VALID_DAYS = (7, 30, 365)
+
+
+def _k2_today():
+    """当天日期，全站统一本地时区。"""
+    return datetime.date.today()
+
+
+def _k2_window_start(days):
+    """区间起始日：7/30 天=今天往前 N-1 天；365=当年 1 月 1 日（今年以来）。"""
+    if days == 365:
+        return datetime.date(_k2_today().year, 1, 1)
+    return _k2_today() - datetime.timedelta(days=days - 1)
+
+
+def _k2_clean_days(days):
+    """days 白名单校验；非法值抛 ValueError，由 API 统一映射 400。"""
+    try:
+        value = int(days)
+    except (TypeError, ValueError):
+        raise ValueError("days 只能是 7 / 30 / 365")
+    if value not in _K2_VALID_DAYS:
+        raise ValueError("days 只能是 7 / 30 / 365")
+    return value
+
+
+def _k2_clean_date(value):
+    """显式日期必须是 YYYY-MM-DD 且是真日历日；空值返回 ''。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    try:
+        return datetime.datetime.strptime(text, "%Y-%m-%d").date().isoformat()
+    except (TypeError, ValueError):
+        raise ValueError("date 必须是 YYYY-MM-DD")
+
+
+def _k2_snapshot_ddl(mysql):
+    """新表 DDL。两种方言都是「全新独立表 + UNIQUE(user_id,date)」，不碰既有表。"""
+    if mysql:
+        return (
+            "CREATE TABLE IF NOT EXISTS holdings_daily_snapshot ("
+            "  id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+            "  user_id BIGINT NOT NULL,"
+            "  date VARCHAR(16) NOT NULL,"
+            "  total_cost DOUBLE NOT NULL DEFAULT 0,"
+            "  total_market_value DOUBLE NOT NULL DEFAULT 0,"
+            "  total_pl DOUBLE NOT NULL DEFAULT 0,"
+            "  by_platform TEXT,"
+            "  holdings_count INT NOT NULL DEFAULT 0,"
+            "  source VARCHAR(16) NOT NULL DEFAULT 'computed',"
+            "  created_at VARCHAR(32) NOT NULL DEFAULT '',"
+            "  UNIQUE KEY uk_hds_user_date (user_id, date)"
+            ")"
+        )
+    return (
+        "CREATE TABLE IF NOT EXISTS holdings_daily_snapshot ("
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "  user_id INTEGER NOT NULL,"
+        "  date TEXT NOT NULL,"
+        "  total_cost REAL NOT NULL DEFAULT 0,"
+        "  total_market_value REAL NOT NULL DEFAULT 0,"
+        "  total_pl REAL NOT NULL DEFAULT 0,"
+        "  by_platform TEXT NOT NULL DEFAULT '[]',"
+        "  holdings_count INTEGER NOT NULL DEFAULT 0,"
+        "  source TEXT NOT NULL DEFAULT 'computed',"
+        "  created_at TEXT NOT NULL DEFAULT '',"
+        "  UNIQUE (user_id, date)"
+        ")"
+    )
+
+
+def _k2_ensure_snapshot_table(conn):
+    """幂等建表：MySQL 走 _phase2_exec_ddl 吞重复，SQLite 走 IF NOT EXISTS。"""
+    _phase2_exec_ddl(conn, _k2_snapshot_ddl(sqlalchemy_db.is_mysql_runtime()))
+
+
+def _k2_create_snapshot_table():
+    conn = get_conn()
+    try:
+        with conn:
+            _k2_ensure_snapshot_table(conn)
+    finally:
+        conn.close()
+
+
+# 挂 init_db：包装原函数，原函数体（含 D1 的 v0.16.27 迁移）一行未改。
+# app.py 在 import database 完成后才调 database.init_db()，拿到的就是本包装版。
+_K2_BASE_INIT_DB = init_db
+
+
+def init_db():
+    """K2 包装：先跑原 init_db，再幂等补历史快照表；重复启动零副作用。"""
+    result = _K2_BASE_INIT_DB()
+    _k2_create_snapshot_table()
+    return result
+
+
+def _k2_snapshot_to_dict(row):
+    """快照行 → 对外字典；by_platform 统一还原成 list。"""
+    raw = row["by_platform"]
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            parsed = []
+        by_platform = parsed if isinstance(parsed, list) else []
+    else:
+        by_platform = list(raw or [])
+    cost = round(float(row["total_cost"] or 0), 2)
+    market_value = round(float(row["total_market_value"] or 0), 2)
+    pl = round(float(row["total_pl"] or 0), 2)
+    return {
+        "id": int(row["id"]),
+        "date": str(row["date"] or ""),
+        "cost": cost,
+        "marketValue": market_value,
+        "pl": pl,
+        "plPct": round(pl / cost * 100, 2) if cost > 0 else 0.0,
+        "byPlatform": by_platform,
+        "holdingsCount": int(row["holdings_count"] or 0),
+        "source": str(row["source"] or ""),
+        "createdAt": str(row["created_at"] or ""),
+    }
+
+
+def _k2_collect_holdings_snapshot(uid):
+    """按 /api/invest/overview 口径汇总该 uid 全部投资账户持仓。
+
+    平台小计先 round(2)，总计再 round(2) —— 与 list_invest_board 完全相同的
+    两级舍入，保证快照与 overview 手算逐位一致。
+    价格回落规则直接复用 _row_to_holding（current_price=0 → cost_price）。
+    """
+    conn = get_conn()
+    try:
+        acc_rows = conn.execute(
+            "SELECT name, type FROM accounts WHERE user_id = ? ORDER BY sort_order, rowid",
+            (uid,),
+        ).fetchall()
+        invest_names = [
+            row["name"] for row in acc_rows
+            if _clean_account_type(row["type"]) == INVESTMENT_ACCOUNT_TYPE
+        ]
+        total_cost = 0.0
+        total_market_value = 0.0
+        holdings_count = 0
+        by_platform = []
+        for account_name in invest_names:
+            platform_rows = conn.execute(
+                "SELECT * FROM invest_platforms WHERE user_id = ? AND account = ? "
+                "ORDER BY sort_order, id",
+                (uid, account_name),
+            ).fetchall()
+            for platform_row in platform_rows:
+                platform = _row_to_platform(platform_row)
+                holding_rows = conn.execute(
+                    "SELECT * FROM holdings WHERE user_id = ? AND platform_id = ? ORDER BY id",
+                    (uid, platform["id"]),
+                ).fetchall()
+                holdings = [_row_to_holding(h) for h in holding_rows]
+                if not holdings:
+                    continue
+                plat_cost = round(sum(h["cost_total"] for h in holdings), 2)
+                plat_mv = round(sum(h["market_value"] for h in holdings), 2)
+                total_cost += plat_cost
+                total_market_value += plat_mv
+                holdings_count += len(holdings)
+                by_platform.append({
+                    "platformId": platform["id"],
+                    "platform": platform["name"],
+                    "account": account_name,
+                    "cost": plat_cost,
+                    "marketValue": plat_mv,
+                    "pl": round(plat_mv - plat_cost, 2),
+                    "holdingsCount": len(holdings),
+                })
+        total_cost = round(total_cost, 2)
+        total_market_value = round(total_market_value, 2)
+        return {
+            "total_cost": total_cost,
+            "total_market_value": total_market_value,
+            "total_pl": round(total_market_value - total_cost, 2),
+            "by_platform": by_platform,
+            "holdings_count": holdings_count,
+        }
+    finally:
+        conn.close()
+
+
+def ensure_daily_snapshot(uid, date=None):
+    """幂等落当天快照，返回 (快照字典, created)。
+
+    已有 (uid, date) 直接返回，绝不覆盖历史（历史快照是「当时」的事实）；
+    并发下靠 UNIQUE(user_id,date) + INSERT OR IGNORE 兜底，rowcount 判真实创建。
+    """
+    uid = int(uid)
+    day = _k2_clean_date(date) or _k2_today().isoformat()
+    conn = get_conn()
+    try:
+        existing = conn.execute(
+            "SELECT * FROM holdings_daily_snapshot WHERE user_id = ? AND date = ?",
+            (uid, day),
+        ).fetchone()
+        if existing is not None:
+            return _k2_snapshot_to_dict(existing), False
+
+        values = _k2_collect_holdings_snapshot(uid)
+        with conn:
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO holdings_daily_snapshot "
+                "(user_id, date, total_cost, total_market_value, total_pl, "
+                " by_platform, holdings_count, source, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    uid, day,
+                    values["total_cost"], values["total_market_value"], values["total_pl"],
+                    json.dumps(values["by_platform"], ensure_ascii=False),
+                    values["holdings_count"], "computed", _feedback_now(),
+                ),
+            )
+            try:
+                created = int(cur.rowcount or 0) > 0
+            except (AttributeError, TypeError, ValueError):
+                created = True
+        row = conn.execute(
+            "SELECT * FROM holdings_daily_snapshot WHERE user_id = ? AND date = ?",
+            (uid, day),
+        ).fetchone()
+        return _k2_snapshot_to_dict(row), created
+    finally:
+        conn.close()
+
+
+def list_daily_snapshots(uid, days):
+    """区间内快照（升序），严格按 uid 过滤；days 白名单 7/30/365。"""
+    uid = int(uid)
+    days = _k2_clean_days(days)
+    start = _k2_window_start(days).isoformat()
+    end = _k2_today().isoformat()
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM holdings_daily_snapshot "
+            "WHERE user_id = ? AND date >= ? AND date <= ? "
+            "ORDER BY date ASC, id ASC",
+            (uid, start, end),
+        ).fetchall()
+        return [_k2_snapshot_to_dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def get_return_series(uid, days):
+    """区间收益序列。快照不足如实标记 insufficient，绝不用假数据补齐。"""
+    days = _k2_clean_days(days)
+    snapshots = list_daily_snapshots(uid, days)
+    expected_days = (_k2_today() - _k2_window_start(days)).days + 1
+    available_days = len(snapshots)
+    points = [
+        {key: snap[key] for key in ("date", "cost", "marketValue", "pl", "plPct")}
+        for snap in snapshots
+    ]
+    first = points[0] if points else None
+    last = points[-1] if points else None
+    if len(points) >= 2 and first["cost"] > 0:
+        period_pl = round(last["pl"] - first["pl"], 2)
+        period_pl_pct = round(period_pl / first["cost"] * 100, 2)
+    else:
+        period_pl = 0.0
+        period_pl_pct = 0.0
+    return {
+        "ok": True,
+        "points": points,
+        "start": first,
+        "end": last,
+        "days": days,
+        "insufficient": available_days < expected_days,
+        "availableDays": available_days,
+        "expectedDays": expected_days,
+        "periodPl": period_pl,
+        "periodPlPct": period_pl_pct,
     }
