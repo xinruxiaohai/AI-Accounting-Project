@@ -113,3 +113,12 @@ body.has-global-marquee .admin-page { padding-top: 60px; }
     animation-duration: 120s !important;
   }
 }
+
+/* v0.16.28.2：弹窗打开时吉祥物气泡必须让位（与上面跑马灯同一条思路）。
+   #bubble-stack 是 position:fixed + z-index:1080，手机端固定在底部按钮区上方；设置弹窗打开时
+   气泡会浮在弹窗底部，压住「多币种」说明文字最后一行。Bootstrap 5 show 时给 body 加
+   modal-open、关闭时移除，所以这条自动可逆：关弹窗后气泡照常出现（JS 的 ResizeObserver
+   会重算定位），非弹窗场景与桌面 1920 不受影响。 */
+body.modal-open #bubble-stack {
+  display: none !important;
+}

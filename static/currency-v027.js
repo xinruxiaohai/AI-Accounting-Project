@@ -1189,11 +1189,12 @@
     if (!P.loaded) {
       prefHint("正在读取偏好…");
     } else if (!P.apiOk) {
-      prefHint("后端多币种接口未就绪（/api/currency-pref），暂只能查看；开启后自动生效。", "is-warn");
+      /* v0.16.28.2（D2）：手机弹窗底部固定按钮区会压住超长说明，文案收成一句可整行读完的话 */
+      prefHint("多币种接口未就绪，暂只能查看，开启后自动生效。", "is-warn");
     } else if (!P.enabled) {
-      prefHint("默认关闭：所有金额按原数值以 ¥ 显示，不做换算。开启后按主货币统一换算。");
+      prefHint("默认关闭，金额按原值显示。开启后按主货币统一换算。");
     } else {
-      prefHint("已开启：金额按 " + meta(P.primary).name + "（" + P.primary + "）换算显示；原币数值保留不变。");
+      prefHint("已开启：金额按 " + meta(P.primary).name + "（" + P.primary + "）换算显示。");
     }
   }
 
