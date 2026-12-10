@@ -18046,7 +18046,22 @@ function mascotMaybeShowChatHint() {
   panel.addEventListener("keydown", cancel, { once: true });
 }
 
-/** 覆盖金额 / 输入框时给 FAB 降透明度让位（只降 opacity，不改命中） */
+/**
+ * v0.16.28.1（C2）：让位采样的命中表 = 原有「钱 / 输入」+ 数据容器。
+ * 新增这 5 个类，就是用户报修的三处「吉祥物压数据」现场：
+ *   `.chart-canvas` / `.chart-card` → 首页可视化卡右下角（压 0.3/0.6/1.2 刻度）、charts 页趋势卡
+ *   `.account-row`                  → assets 页账户行（压 ¥412,357.26 那行）
+ *   `.feed-row`                     → 账单行 / 日历当日明细行
+ *   `.assets-hero`                  → assets 页总净资产主卡
+ * 一律按**容器**判：容器被压住，里面的数字与坐标轴就看不全，不必逐字判文本
+ * （逐字判就是上一版的全量 TreeWalker，切页卡顿的根因）。
+ */
+const MASCOT_YIELD_DATA_SELECTOR =
+  'input,textarea,select,[contenteditable="true"],' +
+  '[data-amount],.account-balance-value,.bill-amount,.record-amount,.amount-shortcuts,' +
+  ".chart-canvas,.chart-card,.account-row,.feed-row,.assets-hero";
+
+/** 覆盖金额 / 数据区 / 输入框时给 FAB 降透明度让位（只降 opacity，不改命中、不碰 pointer-events） */
 function mascotUpdateYield() {
   const fab = $("fab");
   if (!fab) {
@@ -18065,23 +18080,34 @@ function mascotUpdateYield() {
     [0.8, 0.8],
   ];
   let hit = false;
+  let hitData = false;
   for (let i = 0; i < pts.length; i += 1) {
     const p = pts[i];
     const stack = document.elementsFromPoint(r.left + r.width * p[0], r.top + r.height * p[1]);
     for (let j = 0; j < stack.length; j += 1) {
       const el = stack[j];
-      if (!fab.contains(el) && el.matches && el.matches(HIT)) {
+      if (fab.contains(el) || !el.matches) {
+        continue;
+      }
+      if (!hit && el.matches(HIT)) {
         hit = true;
+      }
+      if (!hitData && el.matches(MASCOT_YIELD_DATA_SELECTOR)) {
+        hitData = true;
+      }
+      if (hit && hitData) {
         break;
       }
     }
-    if (hit) {
+    if (hit && hitData) {
       break;
     }
   }
   fab.classList.toggle("is-auto-yield", hit);
   // v0.16.26（T2）：命中正文时把幽灵本体淡下去让位（钢笔那套 is-auto-yield 语义不动）
-  mascotApplyYieldOpacity();
+  // v0.16.28.1（C2）：把这一轮**已经采样完**的结论直接交给降透明层，让那里不再跑
+  // 全量几何/文本扫描（那是切页 60ms+ 的根源）。菜单/拖拽/聊天/抚摸/关闭的 hold 拦在那一层。
+  mascotApplyYieldOpacity(hitData);
 }
 
 /* ==================== v0.16.26（T2）：静止态避让（压住正文时淡出悬浮球） ==================== */
@@ -18115,11 +18141,19 @@ function mascotUpdateYield() {
  * 普通正文、标题、标签不会触发。M1 修的投影 / 尺寸因此原样保留。
  *
  * is-auto-yield（钢笔变淡）的触发条件保持原样，不受这里影响。
+ *
+ * v0.16.28.1（C2）两处调整：
+ * ① 命中判定改由 mascotUpdateYield 的 5 点采样（MASCOT_YIELD_DATA_SELECTOR）直接给出结论，
+ *    mascotContentUnderFab()（TreeWalker 全文本 + 全 canvas/img/video + 全命中节点扫描）降级为
+ *    「拿不到采样结论时」的兜底 —— 它每次调用都要遍历整页文本节点，是切页卡顿的根源。
+ * ② 让位透明度 0.35 → 0.08：0.35 在 390 宽屏上仍能看清整只幽灵压在刻度/金额上，
+ *    用户原话是「还是挡住字」；0.08 只剩一点轮廓，既不抢读数也不会「消失得像 bug」。
  */
-const MASCOT_YIELD_WRAP_OPACITY = "0.35";
+const MASCOT_YIELD_WRAP_OPACITY = "0.08";
 /** 金额型文本：¥12 / +¥12 / -¥12 / 12,345.67（正文里的「6 个月」这种不会误判） */
 const MASCOT_YIELD_MONEY_RE = /[¥￥]|\d[\d,]*\.\d{2}/;
 /**
+ * v0.16.28.1（C2）：本常量只服务 `mascotContentUnderFab()` 兜底扫描，**不在主路径上**。
  * 只认「金额节点」，不认输入框/下拉框：
  * `select` 这类筛选器虽然也是「内容」，但它不是用户要看的数字，按它降透明等于白白牺牲
  * 吉祥物能见度（实测 assets 页两个 `select.form-select` 就把 2 个采样点误降了）。
@@ -18140,6 +18174,10 @@ const MASCOT_YIELD_SKIP_IDS = [
 
 /**
  * 球体（可见幽灵）矩形下压着什么「钱 / 数据」。
+ *
+ * v0.16.28.1（C2）：本函数**已降级为兜底**，主路径改由 mascotUpdateYield 的 5 点采样给结论
+ * （TreeWalker 遍历全页文本在 390 宽设备上一次 15~40ms，切页必然掉帧）。
+ * 现在只有采样结论拿不到（非布尔）时才会走到这里。
  *
  * 为什么不用 elementsFromPoint 采样：`elementsFromPoint` **会跳过 pointer-events:none 的元素**。
  * 手机上账单页左栏 `.bills-tree-month-sub`（「收 ¥26,662.36 · 支 ¥331.14」）看得见却命不中，
@@ -18301,8 +18339,11 @@ function mascotContentUnderFab() {
 /**
  * 按当前落点刷新「静止态避让」。只写 / 撤 `.fab-mascot-wrap` 的 opacity，其余一律不碰。
  * 只在 <=768px 生效；桌面把 inline 清干净，保持原有表现。
+ *
+ * @param {boolean} [sampledHit] mascotUpdateYield 的 5 点采样结论。传了就直用（不再扫 DOM）；
+ *                              不传（或非布尔）才退回 mascotContentUnderFab() 兜底扫描。
  */
-function mascotApplyYieldOpacity() {
+function mascotApplyYieldOpacity(sampledHit) {
   const fab = $("fab");
   if (!fab) {
     return false;
@@ -18314,7 +18355,9 @@ function mascotApplyYieldOpacity() {
   let dim = false;
   if (fabScrollFadeActive()) {
     // 交互中（菜单展开 / 聊天面板 / 拖动 / 抚摸 / 关闭吉祥物）不让位：用户下一步就要点它
-    dim = !fabScrollFadeHold() && mascotContentUnderFab();
+    if (!fabScrollFadeHold()) {
+      dim = typeof sampledHit === "boolean" ? sampledHit : mascotContentUnderFab();
+    }
   }
   if (dim) {
     wrap.style.setProperty("opacity", MASCOT_YIELD_WRAP_OPACITY);
