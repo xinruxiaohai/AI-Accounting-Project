@@ -203,7 +203,14 @@
 
   // script.js 里 state 是全局词法 const，经典脚本可以直接按标识符读取。
   // 这里再做一次兜底同步，避免响应观察漏掉（例如切页只更新了 detailRecords）。
-  function syncFromAppState() {
+  var lastStateSync = 0;
+
+  function syncFromAppState(force) {
+    /* v0.16.27.4（性能）：accountCode/recordCode 原先每扫到一个 ¥ 节点就全量遍历
+       state.accounts + 5 组 records（1968 条）重建映射，等于 O(文本节点 × 记录数)。
+       改为节流：扫描批次开始时 force=true 重建一次，节点级调用 300ms 内直接复用。 */
+    if (!force && Date.now() - lastStateSync < 300) return;
+    lastStateSync = Date.now();
     var s = appState();
     if (!s) return;
     (s.accounts || []).forEach(function (a) {
@@ -357,22 +364,26 @@
 
   var suppress = 0;
   var pendingRoots = [];
-  var scanScheduled = false;
+  var scanTimer = 0;
 
   function scheduleScan(root) {
     if (suppress) return;
     pendingRoots.push(root || document.body);
     if (pendingRoots.length > 48) pendingRoots = [document.body];
-    if (scanScheduled) return;
-    scanScheduled = true;
-    window.requestAnimationFrame(function () {
-      scanScheduled = false;
+    if (scanTimer) return;
+    /* v0.16.27.4（性能）：原来用 requestAnimationFrame 逐帧扫描。切页时
+       rollAmountsOnEnter 每帧改金额文本 → MutationObserver 每帧调度一次全 DOM
+       TreeWalker，资产页首次切换实测脚本 157ms / LongTask 72ms。改成 140ms 尾去抖：
+       动画期间只排一次队，动画结束后统一扫一遍，币种符号结果不变。 */
+    scanTimer = window.setTimeout(function () {
+      scanTimer = 0;
       var roots = pendingRoots.slice();
       pendingRoots = [];
       db.scans++;
+      syncFromAppState(true); // 一批扫描只重建一次币种映射
       ensureControls();
       roots.forEach(walk);
-    });
+    }, 140);
   }
 
   /* ==================== 六、币种选择器（账户表单 + 记账弹窗） ==================== */
@@ -803,6 +814,9 @@
       if (suppress) return;
       records.forEach(function (r) {
         if (r.type === "characterData") {
+          /* 数字滚动动画每帧都会改文本；scanOne 只认 ¥，纯数字变动直接跳过。 */
+          var value = String(r.target && r.target.nodeValue || "");
+          if (value.indexOf("¥") === -1) return;
           scheduleScan(r.target.parentElement || document.body);
         } else {
           if (r.target && r.target.nodeType === 1) scheduleScan(r.target);
@@ -827,10 +841,14 @@
       applyAmountPrefix(sel.value);
     });
 
+    /* 4 秒全量扫一次是固定卡顿源；状态同步保留，全量扫描只在页面重新可见时做。
+       动态节点由上面的 MutationObserver 去抖覆盖，不再周期性打断切页。 */
     window.setInterval(function () {
-      syncFromAppState();
-      scheduleScan(document.body);
+      syncFromAppState(true);
     }, 4000);
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden) scheduleScan(document.body);
+    });
 
     window.__curV027 = {
       db: db,
