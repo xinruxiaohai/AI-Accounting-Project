@@ -18795,6 +18795,21 @@ body.mascot-off #fab .fab-chat-entry {
   }
 }
 
+/* v0.16.28.3（D4）：360/375 宽时四个设置主 tab 必须一屏放下。
+ * 上一档（575.98px）在 390 宽刚好铺满 358px，到 360 宽只剩 328px，
+ * 4 个 tab 总宽 345px，第 4 个「AI 功能」右缘溢出 17px 被裁成「AI 功」。
+ * 仅在 ≤375px 收紧 gap / padding / 字号，360 实测总宽约 302px，390 及以上不受影响。 */
+@media (max-width: 375px) {
+  #settings-modal .settings-tabs {
+    gap: 4px;
+  }
+
+  #settings-modal .settings-tab {
+    padding: 8px 6px;
+    font-size: 12px;
+  }
+}
+
 /* =====================================================================
  * v0.16.19（A2）：聊天框语音按钮 + 语音可见状态条
  * 1) 语音按钮与 #ai-voice-btn 同一套图标语义，录音中变红脉冲
