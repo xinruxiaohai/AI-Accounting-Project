@@ -1,0 +1,444 @@
+/* ==========================================================================
+ * 智汇账 · v0.16.28（B2）·「我的」页外币入口 + 外币视图浮层
+ * --------------------------------------------------------------------------
+ * 边界：本文件只对接 templates/index.html 的 #foreign-currency-card 与
+ *      static/foreign-currency-v028.js 注入的 .fc-overlay，不碰任何既有卡片。
+ * 断点规则（契约要求）：≤768px（手机，页式全屏浮层）与 >768px（桌面，居中弹窗）
+ *      两段完全分开写；桌面端不新增行高以外的任何侧向尺寸，1920 下零横向溢出。
+ * 层级：手机浮层 z-index 1030 —— 必须低于 #mobile-tabbar(1040) 与记账键(1045)，
+ *      浮层永远压不住底栏与右下角记账键；桌面浮层 2060 高于 Bootstrap modal(1055)。
+ * ========================================================================== */
+
+/* ---------- 0. 卡片本体（两端共用） ---------- */
+/* #page-profile .profile-grid > .panel { display:flex!important }（mobile-layout-v025.css）
+   会压过 [hidden]，必须显式补一条更高权重的 display:none。 */
+#page-profile .profile-grid > .panel#foreign-currency-card[hidden],
+#foreign-currency-card[hidden] {
+  display: none !important;
+}
+
+/* 图标走既有 --m1-icon 机制（手机端 ::before 40px 绘制）；低饱和青绿 #3F6B6B，
+   与 15 张卡的图标墨色同族、非纯黑白。权重须压过 .profile-grid > .panel 的 --m1-icon:none。 */
+#page-profile .profile-grid > .panel#foreign-currency-card {
+  --m1-icon: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233F6B6B' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 9.4h13.1'/%3E%3Cpath d='M14.7 6.3l3.1 3.1-3.1 3.1'/%3E%3Cpath d='M19.4 14.6H6.3'/%3E%3Cpath d='M9.3 11.5 6.2 14.6l3.1 3.1'/%3E%3C/svg%3E") !important;
+}
+
+/* ---------- 1. 手机端（≤768px）：页式全屏浮层 ---------- */
+@media (max-width: 768px) {
+  /* 打开期间锁背景滚动；scroll 位置由 JS 记录并恢复 */
+  html.fc-open,
+  html.fc-open body {
+    overflow: hidden !important;
+  }
+
+  .fc-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1030; /* 低于 #mobile-tabbar 1040 / #mtab-add-record 1045 */
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    background: rgba(24, 21, 16, 0.34);
+    opacity: 1;
+  }
+  .fc-overlay[hidden] {
+    display: none !important;
+  }
+  .fc-sheet {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    background: var(--surface, #fff);
+    color: var(--text-main, #221f1a);
+    overflow: hidden;
+  }
+
+  /* 页头：返回 + 标题 + 主货币。顶部补刘海与全局跑马灯占位（沿用 mobile-stack 的实测变量） */
+  .fc-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    box-sizing: border-box;
+    min-height: 54px;
+    /* 顶部让位：刘海安全区 + 全局跑马灯实际高度（open 时由 JS 实测写入 --fc-top-extra） */
+    padding: calc(6px + env(safe-area-inset-top, 0px) + var(--fc-top-extra, 0px)) 10px 6px;
+    background: var(--surface, #fff);
+    border-bottom: 1px solid var(--line, rgba(34, 31, 26, 0.1));
+  }
+  .fc-back {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 40px;
+    padding: 0 6px 0 2px;
+    border: 0;
+    background: transparent;
+    color: #a85f00;
+    font-size: 15px;
+    cursor: pointer;
+  }
+  .fc-back svg {
+    width: 20px;
+    height: 20px;
+  }
+  .fc-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 17px;
+    font-weight: 650;
+    color: var(--text-main, #221f1a);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .fc-primary {
+    flex: 0 0 auto;
+    max-width: 46%;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--surface-2, #f5f3ef);
+    border: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+    color: var(--text-muted, #6b5b3e);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 内容滚动区。底部留出底栏 65px + 记账键 56px + 安全区，最后一行不被遮挡 */
+  .fc-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 12px 12px calc(148px + env(safe-area-inset-bottom, 0px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ---------- 2. 桌面端（>768px）：居中弹窗 ---------- */
+@media (min-width: 769px) {
+  html.fc-open,
+  html.fc-open body {
+    overflow: hidden !important;
+  }
+
+  .fc-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2060;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+    background: rgba(15, 23, 42, 0.46);
+    opacity: 1;
+  }
+  .fc-overlay[hidden] {
+    display: none !important;
+  }
+  .fc-sheet {
+    display: flex;
+    flex-direction: column;
+    width: 720px;
+    max-width: calc(100vw - 56px);
+    max-height: min(84vh, 880px);
+    min-height: 0;
+    background: var(--surface, #fff);
+    color: var(--text-main, #221f1a);
+    border: 1px solid var(--line, rgba(34, 31, 26, 0.1));
+    border-radius: 18px;
+    box-shadow: 0 26px 64px rgba(15, 23, 42, 0.28);
+    overflow: hidden;
+  }
+
+  .fc-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--line, rgba(34, 31, 26, 0.1));
+  }
+  .fc-back {
+    display: none; /* 桌面用右上角 ×；返回语义仅在手机页式浮层里成立 */
+  }
+  .fc-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-size: 18px;
+    font-weight: 650;
+    color: var(--text-main, #221f1a);
+  }
+  .fc-primary {
+    flex: 0 0 auto;
+    padding: 3px 11px;
+    border-radius: 999px;
+    background: var(--surface-2, #f5f3ef);
+    border: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+    color: var(--text-muted, #6b5b3e);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .fc-close {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: var(--surface-2, #f5f3ef);
+    color: var(--text-muted, #6b5b3e);
+    cursor: pointer;
+  }
+  .fc-close:hover {
+    background: var(--surface-3, #ece8e1);
+  }
+  .fc-close svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .fc-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 16px 18px 20px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
+/* 手机端不显示桌面关闭叉：手机上用页头「‹ 返回」关闭 */
+@media (max-width: 768px) {
+  .fc-close {
+    display: none;
+  }
+}
+
+/* ---------- 3. 内容（两端共用，尺寸由外层断点控制） ---------- */
+.fc-note {
+  margin: 0 0 12px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--surface-2, #f7f5f1);
+  border: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+  color: var(--text-muted, #6b5b3e);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.fc-note.is-warn {
+  background: rgba(190, 122, 22, 0.1);
+  border-color: rgba(190, 122, 22, 0.25);
+  color: #8a5a12;
+}
+
+.fc-loading,
+.fc-empty,
+.fc-error {
+  padding: 44px 16px;
+  text-align: center;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 14px;
+  line-height: 1.7;
+}
+.fc-empty .fc-empty-title,
+.fc-error .fc-error-title {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-main, #221f1a);
+}
+.fc-empty svg {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 10px;
+  color: #9aa6a4;
+}
+.fc-retry {
+  margin-top: 14px;
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--line, rgba(34, 31, 26, 0.12));
+  background: var(--surface-2, #f5f3ef);
+  color: var(--text-main, #221f1a);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.fc-group {
+  margin: 0 0 12px;
+  border: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  overflow: hidden;
+}
+.fc-group:last-child {
+  margin-bottom: 0;
+}
+
+.fc-group-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  padding: 12px 14px 10px;
+  background: var(--surface-2, #f8f6f2);
+  border-bottom: 1px solid var(--line, rgba(34, 31, 26, 0.06));
+}
+.fc-code {
+  grid-row: 1 / span 2;
+  display: inline-grid;
+  place-items: center;
+  min-width: 46px;
+  height: 34px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: rgba(63, 107, 107, 0.12);
+  color: #2f5555;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.fc-gname {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-main, #221f1a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-gmeta {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.fc-tag {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.6;
+  background: var(--surface-3, #ece8e1);
+  color: var(--text-muted, #6b5b3e);
+  white-space: nowrap;
+}
+.fc-tag.is-stale {
+  background: rgba(190, 122, 22, 0.14);
+  color: #8a5a12;
+}
+.fc-tag.is-missing {
+  background: rgba(180, 60, 50, 0.12);
+  color: #a2372c;
+}
+
+.fc-rows {
+  padding: 0 14px;
+}
+.fc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line, rgba(34, 31, 26, 0.08));
+}
+.fc-row:last-child {
+  border-bottom: 0;
+}
+.fc-label {
+  grid-row: 1 / span 2;
+  min-width: 0;
+  color: var(--text-main, #221f1a);
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fc-raw {
+  justify-self: end;
+  color: var(--text-main, #221f1a);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fc-conv {
+  justify-self: end;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.fc-row.is-sub .fc-label {
+  padding-left: 10px;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 12.5px;
+}
+.fc-row.is-sub .fc-raw,
+.fc-row.is-sub .fc-conv {
+  font-weight: 400;
+  font-size: 12.5px;
+}
+
+/* ---------- 4. 深色主题 ---------- */
+[data-theme="dark"] .fc-sheet {
+  background: #171c24;
+  color: #e2e8f0;
+}
+[data-theme="dark"] .fc-head {
+  background: #171c24;
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+[data-theme="dark"] .fc-title,
+[data-theme="dark"] .fc-gname,
+[data-theme="dark"] .fc-label,
+[data-theme="dark"] .fc-raw {
+  color: #e2e8f0;
+}
+[data-theme="dark"] .fc-primary,
+[data-theme="dark"] .fc-note,
+[data-theme="dark"] .fc-close,
+[data-theme="dark"] .fc-retry {
+  background: #212936;
+  border-color: rgba(148, 163, 184, 0.16);
+  color: #a8b4c4;
+}
+[data-theme="dark"] .fc-group {
+  background: #1b2230;
+  border-color: rgba(148, 163, 184, 0.14);
+}
+[data-theme="dark"] .fc-group-head {
+  background: #212936;
+  border-bottom-color: rgba(148, 163, 184, 0.12);
+}
+[data-theme="dark"] .fc-row {
+  border-bottom-color: rgba(148, 163, 184, 0.12);
+}
+[data-theme="dark"] .fc-code {
+  background: rgba(96, 156, 156, 0.2);
+  color: #8fc4c4;
+}
+[data-theme="dark"] .fc-conv {
+  color: #9aa7b8;
+}
