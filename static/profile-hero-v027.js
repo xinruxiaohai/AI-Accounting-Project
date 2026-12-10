@@ -129,6 +129,8 @@
     }
     // 手机端 72px 白圆用的是 M1 的 --m1-icon；这里只换它引用的图片变量。
     panelEl.style.setProperty("--p1b-avatar-icon", url ? cssUrl(url) : letterAvatar(letter));
+    // 有真实头像时让 ::before 用 cover 铺满 72px 圆；无头像时保持 44px 字母/书本图标。
+    panelEl.classList.toggle("p1b-has-avatar", !!url);
     window.__p1bProfile = window.__p1bProfile || {};
     window.__p1bProfile.name = name;
     window.__p1bProfile.uid = uid;
