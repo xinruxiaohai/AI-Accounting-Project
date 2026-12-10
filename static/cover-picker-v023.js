@@ -133,6 +133,10 @@
         '</header>' +
         '<div class="zhz-cover__body" id="zhz-cover-body">' +
           '<section class="zhz-cover__section">' +
+            '<h4 class="zhz-cover__secttl">当前封面</h4>' +
+            '<div class="zhz-cover__current" id="zhz-cover-current"></div>' +
+          '</section>' +
+          '<section class="zhz-cover__section">' +
             '<h4 class="zhz-cover__secttl">官方封面 <span class="zhz-cover__count" id="zhz-cover-count"></span></h4>' +
             '<div class="zhz-cover__grid" id="zhz-cover-grid"></div>' +
           '</section>' +
@@ -191,6 +195,7 @@
       if (!store.write(activeCard, saved)) { return; }
       store.applyCard(activeCard);
       syncSelection();
+      renderCurrent();
       setStatus("已保存：" + cover.name + "（刷新后保持）");
       notifyApplied(activeCard);
     });
@@ -205,6 +210,7 @@
         var after = store.read(activeCard);
         if (after && after.kind === "custom" && (!before || before.ts !== after.ts)) {
           syncSelection();
+          renderCurrent();
           setStatus("已保存：自定义图片（仅当前账号可见）");
         } else if (String($("zhz-cover-status").textContent).indexOf("正在压缩") === 0) {
           setStatus("未保存，请换一张更小的图片");
@@ -217,6 +223,7 @@
       store.remove(activeCard);
       store.applyCard(activeCard);
       syncSelection();
+      renderCurrent();
       setStatus("已恢复默认封面");
       notifyApplied(activeCard);
     });
@@ -259,6 +266,65 @@
     });
   }
 
+  /**
+   * v0.16.28.5（F1）：弹窗顶部「当前封面」区块。
+   * 用户截图反馈：弹窗里只有官方封面 + 自定义上传，看不到「当前到底用的是哪张」。
+   * 数据只从 store.read(activeCard) 读（script.js 的 ZhzCoverStore，key 按 uid + 卡片 id 隔离）。
+   * cover.image 本身就是可直接赋给 backgroundImage 的完整 CSS 值
+   * （官方：SCRIM + 渐变/SVG dataURL；自定义：SCRIM + url("data:image/jpeg;base64,...")），
+   * 所以缩略图直接复用，不再单独造图片。
+   */
+  function currentCoverName(cover) {
+    if (cover.kind === "custom") {
+      return (cover.name && cover.name !== "自定义图片") ? cover.name : "自定义上传图片";
+    }
+    return "官方封面 · " + (cover.name || cover.id || "已选封面");
+  }
+
+  function renderCurrent() {
+    var box = $("zhz-cover-current");
+    if (!box) { return; }
+    var cover = (activeCard && ensureStore()) ? store.read(activeCard) : null;
+    box.innerHTML = "";
+    if (!cover || !cover.image) {
+      box.classList.add("is-empty");
+      var empty = document.createElement("p");
+      empty.className = "zhz-cover__current-empty";
+      empty.textContent = "当前使用官方封面（默认主题渐变），尚未上传自定义图片。";
+      var emptyHint = document.createElement("p");
+      emptyHint.className = "zhz-cover__current-hint";
+      emptyHint.textContent = "点下方任一官方封面，或上传一张图片即可设置当前封面。";
+      box.appendChild(empty);
+      box.appendChild(emptyHint);
+      return;
+    }
+    box.classList.remove("is-empty");
+    var thumb = document.createElement("span");
+    thumb.className = "zhz-cover__current-thumb";
+    thumb.style.backgroundImage = cover.image;
+    thumb.style.backgroundSize = cover.size || "cover";
+    thumb.style.backgroundPosition = cover.position || "center";
+    thumb.style.backgroundRepeat = cover.repeat || "no-repeat";
+    var meta = document.createElement("div");
+    meta.className = "zhz-cover__current-meta";
+    var name = document.createElement("strong");
+    name.className = "zhz-cover__current-name";
+    name.textContent = currentCoverName(cover);
+    var tag = document.createElement("span");
+    tag.className = "zhz-cover__current-tag" + (cover.kind === "custom" ? " is-custom" : "");
+    tag.textContent = cover.kind === "custom" ? "自定义上传 · 已保存" : "官方封面 · 已应用";
+    var hint = document.createElement("p");
+    hint.className = "zhz-cover__current-hint";
+    hint.textContent = cover.kind === "custom"
+      ? "图片只存本机，仅当前账号（uid）可见。"
+      : "可继续点选其它官方封面，或上传自己的图片。";
+    meta.appendChild(name);
+    meta.appendChild(tag);
+    meta.appendChild(hint);
+    box.appendChild(thumb);
+    box.appendChild(meta);
+  }
+
   function openPicker(cardId) {
     if (!ensureStore() || !CARD_NAMES[cardId]) { return false; }
     buildModal();
@@ -267,6 +333,7 @@
     $("zhz-cover-target").textContent = CARD_NAMES[cardId] + " · UID " + (store.uid ? store.uid() : "—");
     setStatus("点选封面即时生效并保存");
     syncSelection();
+    renderCurrent();
     modal.hidden = false;
     modal.setAttribute("aria-hidden", "false");
     document.body.classList.add("zhz-cover-open");
@@ -291,6 +358,24 @@
   // 抢先拦截，从而在「不修改 9646 行」的前提下改成打开选择器。
   document.addEventListener("click", function (event) {
     if (!event.target || !event.target.closest) { return; }
+    // v0.16.28.5（F1）：净资产卡的「图片」按钮已从模板移除（用户反馈多余），
+    // 改为点卡片空白处打开封面选择器，桌面 / 手机同一套逻辑。
+    // 排除卡片内的圆形图标按钮、链接、输入框、label 等可交互元素，避免抢它们的事件。
+    var hero = event.target.closest("#assets-hero");
+    if (hero && !event.target.closest(".hero-icon-btn, a, button, input, label, select, textarea, [contenteditable='true']")) {
+      event.preventDefault();
+      event.stopPropagation();
+      // 资产明细浮层若正开着（桌面 hover 自动弹出 / 手机问号点开），先收起，
+      // 否则两层浮层叠在一起。
+      try {
+        if (window.ZhzAssetDetail && typeof window.ZhzAssetDetail.state === "function" &&
+            window.ZhzAssetDetail.state().open && typeof window.ZhzAssetDetail.close === "function") {
+          window.ZhzAssetDetail.close();
+        }
+      } catch (e) { /* 明细浮层加载失败不影响封面选择器 */ }
+      openPicker("assets-hero");
+      return;
+    }
     var assetBtn = event.target.closest("#hero-bg-btn");
     if (assetBtn) {
       event.preventDefault();
@@ -346,6 +431,7 @@
   window.addEventListener("zhz:coverchange", function (event) {
     if (event && event.detail && event.detail.cardId === activeCard) {
       syncSelection();
+      renderCurrent();
       setStatus("已保存：自定义图片（仅当前账号可见）");
     }
   });

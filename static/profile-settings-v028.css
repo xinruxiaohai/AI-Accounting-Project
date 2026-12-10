@@ -1,0 +1,91 @@
+/* ==========================================================================
+ * 智汇账 · v0.16.28.5（F2）我的页身份卡右上「系统设置」齿轮入口
+ *
+ * 背景：我的页（≤768px）改成 4 列图标网格后，只剩下第 3 行「系统设置」那张
+ *       入口格能开设置弹窗，位置偏下。用户在顶部身份卡右上角还需要一个直接入口。
+ *
+ * 边界（硬）：
+ *   - 本文件是唯一新增样式文件；不改 style.css / script.js / mobile-layout-v025.css /
+ *     profile-hero-v027.css / hero-cover-v028.css 等任何既有文件。
+ *   - 按钮 absolute 定位、脱离 .profile-head 的 flex 流 ⇒ 卡片高度 96px、
+ *     .profile-grid 的 4 列布局、其它卡片的顺序与几何全部零改动。
+ *   - 桌面（>768px）display:none，卡片本身不再被强制 position:relative，
+ *     桌面端像素级不变。
+ *   - 加载顺序排在 profile-hero-v027.css / mobile-layout-v025.css 之后。
+ * ========================================================================== */
+
+/* 默认（含桌面）：完全不显示，不占位、不参与命中测试 */
+#profile-settings-btn {
+  display: none !important;
+}
+
+@media (max-width: 768px) {
+  /* 绝对定位的包含块。只加 position，不碰 padding / 高度 / 背景。
+     !important 用来压过 mobile-layout-v025.css 的 `> .panel{position:relative!important}`
+     的同族声明（值相同，但保证不会被后续层级改回 static）。 */
+  #page-profile .profile-grid > .panel.profile-card {
+    position: relative !important;
+  }
+
+  /* 44×44 圆钮，贴卡片右上角 10px */
+  #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn {
+    display: inline-flex !important;
+    position: absolute !important;
+    top: 10px !important;
+    right: 10px !important;
+    left: auto !important;
+    bottom: auto !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    max-width: 44px !important;
+    max-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    /* 半透明白底：压住底下资产文案时仍可读，同时保留琥珀渐变 */
+    background: rgba(255, 255, 255, 0.66) !important;
+    background-image: none !important;
+    box-shadow: 0 1px 3px rgba(34, 31, 26, 0.12) !important;
+    color: #6B5B3E !important;
+    cursor: pointer !important;
+    z-index: 3 !important;
+    -webkit-tap-highlight-color: transparent !important;
+    transition: background-color 0.15s ease, transform 0.15s ease;
+  }
+
+  #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn svg {
+    width: 22px !important;
+    height: 22px !important;
+    display: block !important;
+    pointer-events: none !important;
+  }
+
+  #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn:hover {
+    background: rgba(255, 255, 255, 0.9) !important;
+  }
+
+  #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn:active {
+    transform: scale(0.94);
+    background: rgba(255, 255, 255, 0.98) !important;
+  }
+
+  #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn:focus-visible {
+    outline: 2px solid #A85F00 !important;
+    outline-offset: 2px !important;
+  }
+
+  /* 暗色：白底会过亮，换成低亮玻璃底 */
+  [data-theme="dark"] #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn,
+  [data-mode="dark"] #page-profile .profile-grid > .panel.profile-card > #profile-settings-btn {
+    background: rgba(255, 255, 255, 0.16) !important;
+    color: #F4E7CE !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35) !important;
+  }
+}

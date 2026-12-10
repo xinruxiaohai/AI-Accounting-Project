@@ -6665,6 +6665,16 @@ body {
   #page-assets .assets-left .accounts-panel > .account-groups {
     max-height: 60vh;
   }
+
+  /* v0.16.28.4（E2）：分组盒子不得被 flex 压扁。
+     .account-groups 是限高 60vh 的 flex 列，.account-group 默认 flex-shrink:1，
+     内容（head 44px + 每行 52px）超限时分组盒子被压缩，内部 .account-collapse-wrap
+     （grid 1fr + overflow:hidden）把最后一行裁掉，下一组白底再盖在上面，
+     表现为「信用卡」被「投资账户」压住半行。分组按内容定高，滚动交给
+     .account-groups 的 overflow-y:auto。 */
+  #page-assets .assets-left .accounts-panel > .account-groups > .account-group {
+    flex: 0 0 auto !important;
+  }
 }
 
 /* ==================================================================

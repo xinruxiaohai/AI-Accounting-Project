@@ -142,6 +142,47 @@
     return w;
   }
 
+  /* ---------- 手机判定（v0.16.28.4） ----------
+   * 用户真机截图：密度 3x / 系统字体放大时，`avail = clientWidth - dayRight - 3`
+   * 会高估剩余宽度，农历小字被判成「放得下」，于是贴到日期数字右侧直接压住数字。
+   * 结论：手机端**不再做**右侧同排试算，一律另起一行（is-below）。
+   * 桌面 > 768px 保留原「够宽同排 / 不够宽换行」。 */
+  var MQ_MOBILE = (typeof window.matchMedia === "function")
+    ? window.matchMedia("(max-width: 767.98px)")
+    : null;
+
+  function isMobile() {
+    return !!(MQ_MOBILE && MQ_MOBILE.matches);
+  }
+
+  function below(cell, span, dayEl) {
+    span.classList.remove("is-side");
+    span.classList.add("is-below");
+    span.style.left = "2px";
+    span.style.right = "2px";
+    span.style.lineHeight = "";
+    var gap = isMobile() ? 2 : 1;
+    span.style.top = (!dayEl ? 2 : dayEl.offsetTop + dayEl.offsetHeight + gap) + "px";
+  }
+
+  /* 格子还在 display:none（手机日历页未激活）时，offsetTop / offsetHeight 全是 0，
+   * 这时下任何定位都是错的（会落到 top:2px 压住日期数字）。先把这次定位记为待办，
+   * 等格子真正可见（IntersectionObserver / 下一次装饰）再摆。 */
+  function measurable(cell, dayEl) {
+    if (cell.clientWidth < 12) return false;
+    return dayEl ? dayEl.offsetHeight > 0 : cell.clientHeight > 0;
+  }
+
+  function markPending(cell) {
+    cell.setAttribute("data-zhz-lunar-pending", "1");
+  }
+
+  function clearPending(cell) {
+    if (cell.getAttribute("data-zhz-lunar-pending")) {
+      cell.removeAttribute("data-zhz-lunar-pending");
+    }
+  }
+
   /* ---------- 定位 ---------- */
   function place(cell, span, text) {
     var dayEl = cell.querySelector(".cal-day");
@@ -151,11 +192,24 @@
     span.style.top = "";
     span.style.lineHeight = "";
 
-    if (!dayEl) {
+    if (!measurable(cell, dayEl)) {
+      // 不可测量：占位但不定位，避免压在日期数字上；decorate 里会安排补摆
       span.classList.add("is-below");
-      span.style.left = "2px";
-      span.style.right = "2px";
-      span.style.top = "2px";
+      span.style.visibility = "hidden";
+      markPending(cell);
+      return;
+    }
+    clearPending(cell);
+    span.style.visibility = "";
+
+    if (!dayEl) {
+      below(cell, span, null);
+      return;
+    }
+
+    // 手机：跳过宽度试算，直接另起一行（请见上方 isMobile 注释）
+    if (isMobile()) {
+      below(cell, span, dayEl);
       return;
     }
 
@@ -208,6 +262,7 @@
     var grid = document.getElementById(GRID_ID);
     if (!grid) return;
     var cells = grid.querySelectorAll(".cal-cell[data-date]");
+    var pending = 0;
     for (var i = 0; i < cells.length; i += 1) {
       var cell = cells[i];
       var key = cell.getAttribute("data-date");
@@ -239,9 +294,26 @@
       span.setAttribute("data-lunar", info.text);
 
       place(cell, span, info.text);
+      if (cell.getAttribute("data-zhz-lunar-pending")) pending += 1;
       makeRoomForSched(cell, span);
     }
+    // 有「不可测量」的格子（切页瞬间 / 页面刚从 display:none 变可见）→ 限次补摆，
+    // 不用 rAF 自激，避免隐藏时死循环空转。
+    if (pending > 0) {
+      if (pendingRetries < 20 && !pendingTimer) {
+        pendingRetries += 1;
+        pendingTimer = window.setTimeout(function () {
+          pendingTimer = null;
+          schedule();
+        }, 200);
+      }
+    } else {
+      pendingRetries = 0;
+    }
   }
+
+  var pendingRetries = 0;
+  var pendingTimer = null;
 
   var scheduled = false;
   function schedule() {
@@ -263,6 +335,11 @@
     if (grid && !grid.__zhzLunarWatched && window.MutationObserver) {
       grid.__zhzLunarWatched = true;
       new MutationObserver(schedule).observe(grid, { childList: true, subtree: true });
+      // 手机日历页切回来时整页从 display:none 变可见，offset 全是 0 → 必须重新摆一次
+      if (window.IntersectionObserver) {
+        grid.__zhzLunarIO = new IntersectionObserver(function () { schedule(); }, { threshold: 0 });
+        grid.__zhzLunarIO.observe(grid);
+      }
     }
     // 切页 / 年月视图切换会整体换掉格子以外的节点，补一个低频兜底
     if (!window.__zhzLunarTimer) {
@@ -271,7 +348,8 @@
         if (!g) return;
         var n = g.querySelectorAll(".cal-cell[data-date]").length;
         var marked = g.querySelectorAll(".cal-cell[data-date] ." + TAG).length;
-        if (n !== marked) schedule();
+        var pendingN = g.querySelectorAll(".cal-cell[data-date][data-zhz-lunar-pending]").length;
+        if (n !== marked || pendingN > 0) schedule();
       }, 900);
     }
   }
@@ -279,6 +357,17 @@
   function boot() {
     watch();
     schedule();
+    // 视口变化（横竖屏 / 手机↔桌面）要重新判定：否则手机会残留桌面算出来的 is-side。
+    function onViewportChange() {
+      probeCache = {};
+      schedule();
+    }
+    window.addEventListener("resize", onViewportChange);
+    if (MQ_MOBILE && typeof MQ_MOBILE.addEventListener === "function") {
+      MQ_MOBILE.addEventListener("change", onViewportChange);
+    } else if (MQ_MOBILE && typeof MQ_MOBILE.addListener === "function") {
+      MQ_MOBILE.addListener(onViewportChange);
+    }
   }
 
   if (document.readyState === "loading") {
