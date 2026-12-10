@@ -1432,4 +1432,79 @@
     background-color: #F8B038 !important;
     background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E") !important;
   }
+
+  /* ------------------------------------------------------------------
+   * 5) 我的页顶部 14px 空白 + 三张卡的封面按钮占位（用户 2026-12-10 截图）
+   * 顶部空白：.content 固定 padding-top:14px，我的页没有 header，卡片被整体下推。
+   * 头像：.profile-card::before 原本把 --m1-icon 按 44px 居中绘制，真实头像只有
+   * 44×44 缩在 72px 白圆里；有头像时改为 cover 铺满 72px 圆。
+   * 三张卡（月度结单/投资收益/黄金）的封面按钮原本直接占了 40px 图标槽，
+   * 看起来像三张灰色破图；恢复各自的 --m1-icon 线性图标，封面按钮缩成右上角
+   * 24px 半透明小图标，不抢主视觉。
+   * ------------------------------------------------------------------ */
+  #page-profile .profile-grid {
+    margin-top: -13px !important;
+  }
+
+  html body #page-profile .profile-grid > .panel.mr-entry-card::before,
+  html body #page-profile .profile-grid > .panel.gold-entry-card::before,
+  html body #page-profile .profile-grid > .panel.invest-return-card::before {
+    content: "" !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    width: 40px !important;
+    height: 40px !important;
+    margin: 0 auto !important;
+    background: var(--m1-icon) center / 40px 40px no-repeat !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    opacity: 0.92 !important;
+  }
+
+  html body #page-profile .profile-grid > .panel #mr-cover-btn.zhz-cover-trigger,
+  html body #page-profile .profile-grid > .panel #gold-cover-picker-btn,
+  html body #page-profile .profile-grid > .panel #ir-cover-picker-btn {
+    position: absolute !important;
+    top: 4px !important;
+    right: 4px !important;
+    width: 24px !important;
+    min-width: 24px !important;
+    height: 24px !important;
+    min-height: 24px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background: transparent !important;
+    color: #6B5B3E !important;
+    opacity: 0.5 !important;
+    z-index: 3 !important;
+    align-self: auto !important;
+  }
+
+  html body #page-profile .profile-grid > .panel #mr-cover-btn.zhz-cover-trigger svg,
+  html body #page-profile .profile-grid > .panel #gold-cover-picker-btn svg,
+  html body #page-profile .profile-grid > .panel #ir-cover-picker-btn svg {
+    width: 14px !important;
+    height: 14px !important;
+  }
+
+  html body #page-profile .profile-grid > .panel #mr-cover-btn.zhz-cover-trigger::after,
+  html body #page-profile .profile-grid > .panel #gold-cover-picker-btn::after,
+  html body #page-profile .profile-grid > .panel #ir-cover-picker-btn::after {
+    content: "" !important;
+    position: absolute !important;
+    inset: -6px !important;
+    border-radius: 0 !important;
+  }
+
+  #page-profile .profile-grid > .panel.profile-card.p1b-has-avatar::before {
+    background-size: cover !important;
+    background-position: center 36% !important;
+  }
+
+  #topbar-avatar .brand-avatar-img {
+    object-position: center 35% !important;
+  }
 }
