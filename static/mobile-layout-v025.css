@@ -1542,4 +1542,25 @@
     background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A85F00' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z'/%3E%3Cpath d='M13.5 6.5l3 3'/%3E%3C/svg%3E") !important;
     border-color: rgba(168, 95, 0, 0.24) !important;
   }
+
+  /* 图表页：时间维度一排、月份导航一排；不再一个左一个右拉出大空白 */
+  #page-charts .chart-toolbar {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 8px !important;
+  }
+
+  #page-charts .chart-periods {
+    display: flex !important;
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+
+  #page-charts .chart-nav {
+    display: flex !important;
+    align-self: center !important;
+    justify-content: center !important;
+    gap: 28px !important;
+  }
 }
