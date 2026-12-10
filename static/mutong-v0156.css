@@ -713,12 +713,35 @@
 
 #mtc-home-tools {
   position: absolute;
-  top: 0;
+  top: 1px;
   right: 24px;
   z-index: 5;
-  height: 31px;
+  height: 30px;
   padding: 0;
   align-items: center;
+}
+
+/* 2026-12-10：文字胶囊 → 30px 圆形铅笔图标（用户：太丑、太占位置）。
+   只改外观，Toggle 文案仍在 DOM 里供读屏；禁止 background 简写。 */
+#mtc-home-tools .btn {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 0;
+  background-color: rgba(255, 255, 255, 0.92);
+  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6268' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z'/%3E%3Cpath d='M13.5 6.5l3 3'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 16px 16px;
+  border: 1px solid rgba(90, 98, 104, 0.35);
+  box-shadow: 0 2px 6px rgba(34, 31, 26, 0.08);
+}
+
+#mtc-home-tools .btn[aria-expanded="true"] {
+  background-color: #F8B038;
+  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23221F1A' stroke-width='2.1' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E");
 }
 
 @media (max-width: 767.98px) {

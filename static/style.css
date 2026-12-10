@@ -4310,16 +4310,10 @@ body {
   box-shadow: 0 18px 36px -20px rgba(37, 99, 235, 0.65);
 }
 
-.assets-hero::after {
-  content: "";
-  position: absolute;
-  right: -60px;
-  top: -70px;
-  width: 240px;
-  height: 240px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-}
+/* K1b 2026-12-10：删除 .assets-hero::after 大白色半透明装饰圆。
+   原 240×240 / right:-60px / top:-70px 的伪元素在卡片右上角露出一道白弧，
+   且被 style.css:20149 的暖底覆盖提到 rgba(255,255,255,0.5)，用户两次反馈。
+   双端（桌面/手机）同一元素，删后卡片布局与背景渐变均不变。 */
 
 .assets-hero-label {
   font-size: 13px;
@@ -4910,7 +4904,7 @@ body {
 }
 
 #hero-bg-btn {
-  right: 46px;
+  right: 50px;
 }
 
 .assets-hero.is-masked .assets-hero-value,
@@ -15411,7 +15405,7 @@ body.is-sidebar-collapsed #sidebar-toggle {
   }
 
   #page-assets #hero-bg-btn {
-    right: 44px;
+    right: 60px;
   }
 
   /* 眼睛遮住金额时，副行数字也跟着变成圆点间距 */
@@ -20143,12 +20137,8 @@ html:not([data-theme="dark"]):not([data-mode="dark"])
   #page-assets .assets-hero:not(.zhz-cover-applied) .assets-hero-sub strong {
   color: #63492a;
 }
-/* 右上角装饰圆：蓝紫底上是「白色 12% 高光」，暖底上同样的白 12% 会脏成灰，
-   换成更暖的高光，保留「一道光」的体积感。 */
-html:not([data-theme="dark"]):not([data-mode="dark"])
-  #page-assets .assets-hero:not(.zhz-cover-applied)::after {
-  background: rgba(255, 255, 255, 0.5);
-}
+/* K1b 2026-12-10：原「暖底装饰圆 rgba(255,255,255,0.5)」覆盖已随
+   .assets-hero::after 一并删除（白弧真凶：0.12 被此处提到 0.5）。 */
 /* 卡内两枚图标按钮：原来是「白色 18% 底 + 白图标」，在暖底上既看不见底也看不见图标，
    改深墨图标 + 白 62% 底，图标对比度 ~4.6:1（≥3:1 图形基线）。 */
 html:not([data-theme="dark"]):not([data-mode="dark"])
@@ -20443,5 +20433,80 @@ html #page-profile .profile-grid > .panel.invest-return-card.zhz-cover-applied h
   .irr-cover-btn {
     min-height: 40px;
     padding: 0 12px;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.27（K1）P3-2 遗留：封面「摘类反证」机制兜底 —— 末尾追加，不改上方任何既有行
+ * --------------------------------------------------------------------------
+ * 背景：F1 B3 反证发现「运行时摘掉 .zhz-cover-applied」后，部分卡片仍因
+ *       cover-picker 写在元素上的 inline background-image 残留 url(。
+ *       applyCoverTo 总是成对设置 class + inline，所以用户路径不受影响，
+ *       但「回落原皮肤」此前只靠 JS 约定，不是 CSS 机制保障。
+ * 方案：给每张卡补一条 :not(.zhz-cover-applied) 守卫，显式写回**改前逐字一致**的
+ *       原皮肤长写值，并带 !important 以压过 inline（inline 仍无 !important）。
+ *       套封面时 class 在场 → 守卫跳过 → inline url( 正常可见。
+ * 约束：只用 background-color / background-image 长写；不写 background 简写；
+ *       不按货币符号判断，按卡片 id / 精确类名选择。
+ * ========================================================================== */
+
+/* 首页 hero：手机端 mobile-layout-v025.css:347 已有守卫（暖米渐变），本次只补桌面/平板
+   缺失的那一半；用 min-width:769px 隔离，绝不覆盖手机端暖调。 */
+@media (min-width: 769px) {
+  #page-home #home-hero-card:not(.zhz-cover-applied) {
+    background-image: var(--hero-bg) !important;
+  }
+}
+
+/* 资产 hero：浅色暖琥珀 / 深色蓝紫，均与原规则逐字一致 */
+html:not([data-theme="dark"]):not([data-mode="dark"])
+  #page-assets .assets-hero:not(.zhz-cover-applied) {
+  background-image: linear-gradient(135deg, #f8e8c8 0%, #f8e0a8 55%, #f8d090 100%) !important;
+}
+html[data-theme="dark"] #page-assets .assets-hero:not(.zhz-cover-applied),
+html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
+  background-image: linear-gradient(135deg, #1e3a8a, #33377a 55%, #4b3a80) !important;
+}
+
+/* 月度结单入口卡：改前 computed 是 background-image:none（浅底 var(--surface) / 手机 #FCFCFC），
+   这里只把图像层置空，不动 background-color，避免改变默认配色。 */
+#page-profile .profile-grid > .panel.mr-entry-card:not(.zhz-cover-applied) {
+  background-image: none !important;
+}
+
+/* 黄金 / 投资收益：原皮肤是琥珀 / 品牌蓝径向光晕。桌面这两条与 gold-v024.css /
+   invest-return-v024.css 现有守卫逐字一致（幂等加固）；手机端 mobile-layout-v025.css:136
+   的 `.panel:not()` background-image:none 是既有实现（F1 基线已确认），本条用
+   min-width:769px 隔离，不改手机端观感。 */
+@media (min-width: 769px) {
+  #page-profile .gold-entry-card:not(.zhz-cover-applied) {
+    background-image: radial-gradient(
+      130% 150% at 100% 0%,
+      rgba(234, 179, 8, 0.16),
+      transparent 58%
+    ) !important;
+  }
+  html[data-theme="dark"] #page-profile .gold-entry-card:not(.zhz-cover-applied),
+  html[data-mode="dark"] #page-profile .gold-entry-card:not(.zhz-cover-applied) {
+    background-image: radial-gradient(
+      130% 150% at 100% 0%,
+      rgba(234, 179, 8, 0.14),
+      transparent 58%
+    ) !important;
+  }
+  #page-profile .invest-return-card:not(.zhz-cover-applied) {
+    background-image: radial-gradient(
+      120% 140% at 100% 0%,
+      rgba(37, 99, 235, 0.1),
+      transparent 60%
+    ) !important;
+  }
+  html[data-theme="dark"] #page-profile .invest-return-card:not(.zhz-cover-applied),
+  html[data-mode="dark"] #page-profile .invest-return-card:not(.zhz-cover-applied) {
+    background-image: radial-gradient(
+      120% 140% at 100% 0%,
+      rgba(59, 130, 246, 0.16),
+      transparent 60%
+    ) !important;
   }
 }

@@ -44,6 +44,8 @@ check_password_hash = security.verify_password
 import ai_service
 import cache_ext
 import database
+# v0.16.27 多币种：外部汇率边界 + 内置 161 种币种元数据（唯一外网入口）
+import exchange_service
 # v0.16.20 财务洞察聚合 API（B4 新建模块）：本文件对它的改动只有「这一行 import」
 # 和下面一次蓝图注册，既有路由 / 鉴权 / 缓存逻辑一行未动。
 import insight_api
@@ -1272,6 +1274,13 @@ def _parse_record(data):
         data.get("source") if data.get("source") in database.RECORD_SOURCES
         else database.DEFAULT_RECORD_SOURCE
     )
+    # v0.16.27：币种显式传了才校验；不传时由 database.add_record 取账户原币自动继承。
+    # 非法值一律 400，绝不静默写成 CNY（用户会以为自己记的是美元）。
+    if "currency" in data and data.get("currency") not in (None, ""):
+        code = exchange_service.normalize_code(data.get("currency"))
+        if code is None or not exchange_service.is_supported(code):
+            return None, (jsonify(error="currency 必须是支持的三位 ISO 币种代码"), 400)
+        payload["currency"] = code
     return payload, None
 
 
@@ -1315,6 +1324,7 @@ def create_record():
         payload["fee"],
         exclude_from_stats=payload["exclude_from_stats"],
         source=payload["source"],
+        currency=payload.get("currency"),
     )
     if error_message is not None:
         # 余额不足、账户不存在这类业务校验失败是「参数/状态不对」，400
@@ -1322,6 +1332,17 @@ def create_record():
 
     # v0.14.1：新增账单后立刻清缓存（全局 after_request 还会再兜一次）
     cache_ext.invalidate_record_caches()
+
+    # v0.16.27：没显式传币种时，把自动继承到的账户原币回传给前端，响应自描述
+    if "currency" not in payload:
+        payload["currency"] = exchange_service.DEFAULT_CURRENCY
+        try:
+            for acc in database.list_accounts():
+                if acc.get("name") == payload["account"]:
+                    payload["currency"] = acc.get("currency") or exchange_service.DEFAULT_CURRENCY
+                    break
+        except Exception:  # noqa: BLE001 - 回传字段失败不影响已落库的账目
+            pass
 
     # 201 表示"已创建"
     return jsonify(id=new_id, **payload), 201
@@ -3628,7 +3649,7 @@ def _mascot_facts(uid, monthly_budget=None):
                     continue
                 raw_date = str(record.get("date") or "")
                 day = raw_date[5:10] if len(raw_date) >= 10 else raw_date
-                # Z3 fix2（v0.16.26）：原来只给 MM-DD + 一个 +/- 符号，模型据此把
+                # Z3 fix2（v0.16.27）：原来只给 MM-DD + 一个 +/- 符号，模型据此把
                 # 「11-05 工资薪酬 +¥22927.83」（**收入**、**上个月**）说成"本月最大一笔**支出**"
                 # （Z4 实测 20 轮中 6 轮，30% 复现率），还基于此给出"制定紧急备用金计划"这类
                 # 有害建议。硬校验管不到——数字是真的，只是归属错了。
@@ -3715,7 +3736,7 @@ _MASCOT_ANGLE_RULES = (
         r"下降趋势|上升趋势|上涨趋势|走低趋势|"
         r"(?:\d{1,2}|上个|上)月[^。！？]{0,10}(?:降到|降了|涨了|升到|比|少于|多于)"
     )),
-    # Z3（v0.16.26）：「每天」必须紧跟着数字才算日均预算角度。原来的 r"每天|日均|平摊|一天"
+    # Z3（v0.16.27）：「每天」必须紧跟着数字才算日均预算角度。原来的 r"每天|日均|平摊|一天"
     # 会把“多记几天账，我就能看出每天的走势”这种**下一步建议的套话**误判成"已用过日均预算"，
     # 导致后面的追问轮把一个还很有用的角度当成用过了。
     ("日均预算", re.compile(
@@ -3723,7 +3744,7 @@ _MASCOT_ANGLE_RULES = (
         r"每天[^。！？]{0,8}[¥￥\d]|一天[^。！？]{0,8}[¥￥\d]"
     )),
     ("单笔最大", re.compile(r"最大一笔|单笔|那笔|最大的?支出|最大支出")),
-    # Z3 fix2（v0.16.26）：补「最近明细」角度——Z4 指出原来漏了它，导致事实块里明明有
+    # Z3 fix2（v0.16.27）：补「最近明细」角度——Z4 指出原来漏了它，导致事实块里明明有
     # 「最近 5 笔」这一行可讲，口令却从不让模型用。
     ("最近明细", re.compile(r"最近\s*\d+\s*笔|最近记了|最近这几笔|明细|哪几笔")),
     # 注意：这里**故意没有「结余率」**。结余率要算（income/expense 相除），而主 prompt
@@ -3731,7 +3752,7 @@ _MASCOT_ANGLE_RULES = (
     # 而事实块里本月收入是 ¥0，纯属瞎算）。四个角度已够答满 4 轮追问。
 )
 
-# Z3（v0.16.26）：角度 → **该角度在当轮 facts 里必须真的存在的数据行**。
+# Z3（v0.16.27）：角度 → **该角度在当轮 facts 里必须真的存在的数据行**。
 # （名字, 事实行正则, 最少命中行数, 下发口令时点名的那一行）
 # 根因（V1 P0）：原来只按「上一轮用过哪个角度」挑 left[0]，**从不校验 facts 里到底有没有
 # 那一行**，于是给模型下发了「用事实块里对应那一行的真实数字」这种**不可能完成的指令**，
@@ -3746,7 +3767,7 @@ _MASCOT_ANGLE_FACTS_RULES = (
      "「预算节奏」那一行"),
     ("单笔最大", re.compile(r"^-\s*本月记录中的最大一笔(?:支出)?：", re.M), 1,
      "「本月记录中的最大一笔支出」那一行"),
-    # Z3 fix2（v0.16.26）：补「最近明细」角度（Z4 指出原来漏了）
+    # Z3 fix2（v0.16.27）：补「最近明细」角度（Z4 指出原来漏了）
     ("最近明细", re.compile(r"^-\s*最近\s*\d+\s*笔", re.M), 1,
      "「最近 5 笔」那一行（引用时必须连年月和收支方向一起说）"),
 )
@@ -3770,7 +3791,7 @@ def _mascot_followup_hint(message, history, facts=None):
     判据（两条都满足才算追问）：① 这句话命中追问正则；② 历史里有上一条 assistant
     回复（没有上一轮就谈不上“换角度”，交给主 prompt 按普通建议问题处理）。
 
-    Z3（v0.16.26）两处硬修正：
+    Z3（v0.16.27）两处硬修正：
       * facts 传进来，**只有 facts 真含该角度数据行**的角度才进候选；绝不下发
         「用事实块里对应那一行的真实数字」而那行根本不存在的指令（那是编造的直接来源）。
       * 候选为空 → 走「维度用尽」分支，只让模型明说"角度就这些"并给下一步，
@@ -3832,7 +3853,7 @@ def _mascot_followup_hint(message, history, facts=None):
     )
 
 
-# ---------------- v0.16.26（Z3）：模型编造数字硬校验 ----------------
+# ---------------- v0.16.27（Z3）：模型编造数字硬校验 ----------------
 # V1 P0：glm-4-flash 不 obey prompt——主 prompt 写了十几条"不许编数字"仍会编出
 # 事实块里没有的金额/百分比。**prompt 约束是软的，只有后端校验是硬的**：
 # 回复在返回前端之前先过一遍「回复里的每个 ¥金额 / X% 是否都能在当轮 facts 里找到」，
@@ -3846,11 +3867,11 @@ _MASCOT_MONEY_TOKEN = re.compile(
 _MASCOT_PCT_TOKEN = re.compile(r"(-?\d+(?:\.\d+)?)\s*%")
 # facts 里所有数字（含日期、笔数、天数——宁可放宽，避免把"还剩 22 天"这种照抄误杀）
 _MASCOT_ANY_NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
-# Z3（v0.16.26）自测踩到的坑：把主 prompt 里的示例金额换成 <金额>/<分类>/<MM-DD> 这类
+# Z3（v0.16.27）自测踩到的坑：把主 prompt 里的示例金额换成 <金额>/<分类>/<MM-DD> 这类
 # 占位符之后，glm-4-flash 会把**占位符本身原样抄进回复**（实测：“<上月>支出 ¥<金额>、
 # <本月>降到 ¥<金额>”）。这比编数字更糟——用户看到的是一句明显的假话。
 # 所以占位符泄漏和编造数字一样走硬校验：拦下 → 重试 → 兜底。
-# Z3 fix2（v0.16.26）：原来这里是**枚举白名单**（只认 13 个固定词），Z4 构造 9 个用例
+# Z3 fix2（v0.16.27）：原来这里是**枚举白名单**（只认 13 个固定词），Z4 构造 9 个用例
 # 漏拦 7 个——`¥<本月支出总额>`、`¥<剩余金额>`、`<amount>`、`< 金额 >` 全部放行，
 # 且真实复现过（空 facts 问金额 → 模型回 `这个月你花了 ¥<本月支出总额>。` 直接发给前端）。
 # 改成**通用尖括号检测**：只要回复里出现 <…> 结构一律算泄漏。
@@ -3864,7 +3885,7 @@ _MASCOT_PLACEHOLDER_TOKEN = re.compile(
 )
 
 
-# ---------------- v0.16.26（Z3 fix2）：语义归属硬校验 ----------------
+# ---------------- v0.16.27（Z3 fix2）：语义归属硬校验 ----------------
 # Z4 复现：20 轮中 6 轮（30%）把「2026-11 工资薪酬 收入 ¥22927.83」说成"本月最大一笔**支出**"，
 # 还基于此给出"制定紧急备用金计划"这类有害建议。
 # 第一版修法（facts 加年月+收支方向文字 + prompt 归属禁令）实测**仍然 6/20** —— prompt 约束
@@ -4161,7 +4182,7 @@ def _mascot_enforce_budget_state(reply, facts, message):
 def _mascot_finalize_reply(reply, message, history, context, facts, extra):
     """模型回复 → 硬校验 →（必要时）重试一次 →（仍不合格）确定性兜底 → 预算口径纠正。
 
-    硬校验三类（v0.16.26 起）：
+    硬校验三类（v0.16.27 起）：
       1. 编造数字（facts 外的金额/百分比）
       2. 占位符泄漏（把 prompt 里的 <…> 抄出来）
       3. **语义归属错误**（把收入说成支出 / 把非本月记录说成本月）
@@ -4215,7 +4236,7 @@ def _mascot_finalize_reply(reply, message, history, context, facts, extra):
     return _mascot_enforce_budget_state(reply, facts, message)
 
 
-# Z3（v0.16.26）：**建议轮**同样要按 facts 挑角度。
+# Z3（v0.16.27）：**建议轮**同样要按 facts 挑角度。
 # 验收实测：第 3 次复跑的「给我点预算建议」被答成“本月支出前三的分类是餐饮，占了你本月支出的 0%”
 # —— 而当轮 facts 里**根本没有「本月支出前三」那一行**（本月 0 笔）。数字 0% 恰好在 facts 里，
 # 硬校验拦不住，但"本月支出前三是餐饮"是凭空捏的事实。追问轮已经按 facts 挑角度了，
@@ -4419,10 +4440,10 @@ def mascot_stream_api():
     facts = _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
-    # Z3（v0.16.26）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # Z3（v0.16.27）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
     followup = _mascot_followup_hint(message, history, facts)
-    # Z3（v0.16.26）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # Z3（v0.16.27）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
     suggest = _mascot_suggestion_hint(message, facts)
     if followup is None:
@@ -4479,7 +4500,7 @@ def mascot_stream_api():
                     drafted = True
 
             if not drafted:
-                # 聊天：Z3（v0.16.26）起先**整段收齐再下发**。
+                # 聊天：Z3（v0.16.27）起先**整段收齐再下发**。
                 # 为什么不再边生成边推：delta 一旦发出去就撤不回来，而编造数字必须 100% 拦住，
                 # 所以硬校验只能发生在「发出去之前」。meta 帧已经先冲出去了，前端"在思考"
                 # 的状态照旧；收齐后按 9 字一片切开发，SSE 事件序列与老行为完全一致。
@@ -4592,10 +4613,10 @@ def mascot_chat_api():
     facts = _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
-    # Z3（v0.16.26）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
+    # Z3（v0.16.27）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
     followup = _mascot_followup_hint(message, history, facts)
-    # Z3（v0.16.26）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
+    # Z3（v0.16.27）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
     suggest = _mascot_suggestion_hint(message, facts)
     if followup is None:
@@ -4605,7 +4626,7 @@ def mascot_chat_api():
     ok = False
     try:
         reply = ai_service.mascot_chat(message, history, context, facts, followup)
-        # Z3（v0.16.26）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
+        # Z3（v0.16.27）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
         # 当轮 facts 里找到，对不上就重试一次，仍对不上就换成确定性兜底回复。
         # prompt 约束是软的，这一步是唯一能真正兜住 glm-4-flash 编造数字的硬手段。
         reply = _mascot_finalize_reply(reply, message, history, context, facts, followup)
@@ -5078,6 +5099,14 @@ def create_account():
     if not isinstance(account_type, str) or account_type not in database.ACCOUNT_TYPES:
         return jsonify(error="type 只能是 normal / investment"), 400
 
+    # v0.16.27：币种缺省 CNY，显式传了必须是 161 种法定货币之一
+    currency = exchange_service.DEFAULT_CURRENCY
+    if "currency" in data and data.get("currency") not in (None, ""):
+        code = exchange_service.normalize_code(data.get("currency"))
+        if code is None or not exchange_service.is_supported(code):
+            return jsonify(error="currency 必须是支持的三位 ISO 币种代码"), 400
+        currency = code
+
     # v0.16.24 账户三类型：account_kind 优先，account_type 兼容；老 type 语义不变
     kind = _v024_account_kind(data, database.DEFAULT_ACCOUNT_KIND)
     if kind == "__invalid__":
@@ -5094,7 +5123,8 @@ def create_account():
         extras["monthly_limit"] = database.FAMILY_DEFAULT_MONTHLY_LIMIT  # 默认 3000
 
     account, error = database.create_account(
-        name.strip(), group_name, balance, account_type, kind=kind, **extras
+        name.strip(), group_name, balance, account_type, kind=kind,
+        currency=currency, **extras
     )
     if error is not None:
         status = 409 if "已存在" in error else 400
@@ -5120,9 +5150,10 @@ def update_account(name):
         and "group_name" not in data
         and "new_name" not in data
         and "type" not in data
+        and "currency" not in data
         and not any(key in data for key in kind_fields)
     ):
-        return jsonify(error="至少要传 new_name / balance / group_name / type / account_kind 之一"), 400
+        return jsonify(error="至少要传 new_name / balance / group_name / type / account_kind / currency 之一"), 400
 
     # v0.11.6：账户改名（改名后后续余额/大类修改都作用在新名字上）
     final_name = name
@@ -5165,8 +5196,16 @@ def update_account(name):
     extras, extra_error = _v024_account_extras(data, creating=False)
     if extra_error:
         return jsonify(error=extra_error), 400
+    # v0.16.27：不传 currency 时保留原值；显式传了必须是支持的 3 位 ISO 币种
+    currency = None
+    if "currency" in data and data.get("currency") not in (None, ""):
+        code = exchange_service.normalize_code(data.get("currency"))
+        if code is None or not exchange_service.is_supported(code):
+            return jsonify(error="currency 必须是支持的三位 ISO 币种代码"), 400
+        currency = code
     account, error = database.update_account(
-        final_name, balance, group_name, account_type, kind=kind, **extras
+        final_name, balance, group_name, account_type, kind=kind,
+        currency=currency, **extras
     )
     if error is not None:
         return jsonify(error=error), 404 if "不存在" in error else 400
@@ -7489,7 +7528,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.26"
+APP_VERSION_FALLBACK = "v0.16.27"
 
 
 def detect_version():
@@ -9384,6 +9423,127 @@ def delete_schedule_api(schedule_id):
     if not database.delete_schedule(schedule_id):
         return jsonify(ok=False, error="日程不存在"), 404
     return jsonify(ok=True, deleted=True)
+
+
+# ============================================================================
+# v0.16.27 多币种 API（D1）
+# 全部走全局 JWT before_request + @login_required；uid 只取 JWT，不读请求体参数。
+# ============================================================================
+
+
+@app.route("/api/currencies", methods=["GET"])
+@login_required
+def currencies_api():
+    """全量币种元数据（161 种法定货币）+ 常用置顶 12 种；内置常量，不打网络。"""
+    currencies, common = database.list_currencies()
+    return jsonify(ok=True, count=len(currencies), currencies=currencies, common=common)
+
+
+def _v027_fx_pair(params):
+    """从 query / body 取 from、to 并校验；失败返回 (None, None, (响应, 状态码))。"""
+    from_code = exchange_service.normalize_code(params.get("from"))
+    to_code = exchange_service.normalize_code(params.get("to"))
+    if (
+        from_code is None or to_code is None
+        or not exchange_service.is_supported(from_code)
+        or not exchange_service.is_supported(to_code)
+    ):
+        return None, None, (
+            jsonify(
+                ok=False,
+                code="invalid_currency",
+                error="from / to 必须是支持的 3 位 ISO 币种代码",
+            ),
+            400,
+        )
+    return from_code, to_code, None
+
+
+@app.route("/api/exchange/rate", methods=["GET"])
+@login_required
+def exchange_rate_api():
+    """查询币种对汇率（1 from = rate to）。24h 缓存；失败返回 stale:true / fallback。
+
+    ?force=1 仅供排障强制刷新（仍受上游 8s 超时约束），前端日常不要传。
+    """
+    from_code, to_code, failure = _v027_fx_pair(request.args)
+    if failure is not None:
+        return failure
+    force = request.args.get("force") in ("1", "true", "yes")
+    payload, error = database.get_exchange_rate(from_code, to_code, force_refresh=force)
+    if payload is None or error is not None:
+        return jsonify(
+            ok=False, code="rate_unavailable", error=error or "汇率暂不可用"
+        ), 503
+    return jsonify(ok=True, **payload)
+
+
+@app.route("/api/exchange/convert", methods=["POST"])
+@login_required
+def exchange_convert_api():
+    """金额换算：body {amount, from, to}；Decimal 8 位小数精度，不写入任何账目。"""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, code="invalid_body", error="请求体必须是 JSON 对象"), 400
+    from_code, to_code, failure = _v027_fx_pair(data)
+    if failure is not None:
+        return failure
+    amount = data.get("amount")
+    if isinstance(amount, bool) or not isinstance(amount, (int, float)):
+        return jsonify(ok=False, code="invalid_amount", error="amount 必须是数字"), 400
+    converted, rate, stale, source = database.convert_amount(amount, from_code, to_code)
+    if converted is None:
+        return jsonify(
+            ok=False, code="rate_unavailable", error="汇率暂不可用，无法换算"
+        ), 503
+    return jsonify(
+        ok=True,
+        amount=amount,
+        converted=converted,
+        rate=rate,
+        stale=stale,
+        source=source,
+    )
+
+
+# ============================================================================
+# K2 投资收益历史快照 API —— 仅末尾追加，上方既有路由/鉴权/缓存一行未改
+# uid 唯一来源是 JWT 解析出的 g.current_user；body / query 里塞的 uid 一律无视。
+# ============================================================================
+
+@app.route("/api/invest/return-series", methods=["GET"])
+@login_required
+def invest_return_series_api():
+    """近 7 天 / 近 30 天 / 今年以来收益序列；快照不足如实标注，不造数据。"""
+    try:
+        days = int(request.args.get("days", "30"))
+    except (TypeError, ValueError):
+        return jsonify(ok=False, error="days 只能是 7 / 30 / 365"), 400
+    if days not in (7, 30, 365):
+        return jsonify(ok=False, error="days 只能是 7 / 30 / 365"), 400
+
+    uid = int(g.current_user["id"])
+    try:
+        payload = database.get_return_series(uid, days)
+    except Exception as exc:  # noqa: BLE001 - 单用户查询失败不影响其它接口
+        app.logger.warning("[历史快照] 收益序列失败 uid=%s: %s", uid, exc)
+        return jsonify(ok=False, error="收益序列读取失败"), 500
+    return jsonify(payload)
+
+
+@app.route("/api/invest/snapshot", methods=["POST"])
+@login_required
+def invest_snapshot_api():
+    """手动触发当天快照（登录后可调一次）。已有当天快照则 created:false。"""
+    uid = int(g.current_user["id"])
+    try:
+        snapshot, created = database.ensure_daily_snapshot(uid)
+    except Exception as exc:  # noqa: BLE001 - 快照失败不阻断主流程
+        app.logger.warning("[历史快照] 落快照失败 uid=%s: %s", uid, exc)
+        return jsonify(ok=False, error="快照写入失败"), 500
+    # 与全局 after_request 双保险；invalidate_record_caches 本身幂等，不冲突。
+    cache_ext.invalidate_record_caches()
+    return jsonify(ok=True, created=created, snapshot=snapshot)
 
 
 if __name__ == "__main__":

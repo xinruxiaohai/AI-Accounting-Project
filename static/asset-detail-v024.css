@@ -10,13 +10,13 @@
  */
 
 /* ---------- 1. 问号按钮排位 ----------
- * 基础 .hero-icon-btn：30px 圆，right:10px；#hero-bg-btn：right:46px。
- * 第三个按钮顺时针再往左 36px → desktop right:82px。
- * 手机断点（style.css:15390）把前两个改成 28px / 10px / 44px，
- * 这里同步成 right:78px，三按钮间距仍是 6px。
+ * 基础 .hero-icon-btn：30px 圆，right:10px；#hero-bg-btn：right:50px。
+ * 第三个按钮顺时针再往左 40px → desktop right:90px，圆边缘间距统一 10px。
+ * 手机断点（style.css:15395）把前两个改成 28px / 10px / 48px，
+ * 这里同步成 right:86px（28px 圆 → 间距 10px）。
  */
 #page-assets #asset-detail-btn {
-  right: 82px;
+  right: 90px;
 }
 
 #asset-detail-btn svg {
@@ -141,9 +141,9 @@
 /* ---------- 3. 手机断点：和 style.css:15390 的 28px 对齐 ---------- */
 @media (max-width: 768px) {
   #page-assets #asset-detail-btn {
-    right: 78px;
-    width: 28px;
-    height: 28px;
+    right: 110px;
+    width: 40px;
+    height: 40px;
     top: 10px;
   }
 

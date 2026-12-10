@@ -23,6 +23,8 @@ const PAGE_TITLES = {
   bills: "账单",
   charts: "图表",
   profile: "我的",
+  // v0.16.27（Q1）：手机底栏第二位「日历」独立页（桌面侧栏不加入口，页面标题表兜底）
+  calendar: "日历",
 };
 
 // localStorage 键名集中在这里，避免各函数各写一份字符串
@@ -9754,13 +9756,18 @@ function bindEvents() {
     openRecordModal({});
   });
 
-  // v0.17 移动端底栏中央记账键：只唤出「记一笔」弹窗。
-  // 它不是 tab（没有 data-page，不参与 switchPage）；记账也不属于 AI 功能，
-  // 所以不受 AI 功能设置里的 master / text 开关控制。
+  // v0.17 移动端底栏中央记账键。
+  // v0.16.26（T2-S）改：它平时不出现（CSS 只在 body.mascot-off 时显示），
+  // 而且它的职责不是「开记一笔弹窗」，而是**在账小幽关闭后替代它**——
+  // 点一下要像电脑端点钢笔那样展开同样的四入口菜单（记账 / AI / 截图 / 帮助），
+  // 而不是只做一次普通记账。所以这里直接把点击委托给 toggleFab()。
   var mtabAdd = $("mtab-add-record");
   if (mtabAdd) {
-    mtabAdd.addEventListener("click", function () {
-      openRecordModal({});
+    mtabAdd.addEventListener("click", function (event) {
+      // 必须在捕获后立刻掐断冒泡：document 上有一条「点 #fab 外面就收起菜单」的监听，
+      // 不拦的话刚展开就被自己关掉。
+      event.stopPropagation();
+      toggleFab();
     });
   }
 
@@ -9932,9 +9939,15 @@ function bindEvents() {
         if (!fab || !fab.classList.contains("is-open")) {
           return;
         }
-        if (!fab.contains(event.target)) {
-          closeFab();
+        if (fab.contains(event.target)) {
+          return;
         }
+        // v0.16.26（T2-S）：加号现在是「账小幽关闭后的替代入口」，点它要能开 / 收菜单，
+        // 不能被这条「点外部收起」抢先关掉（否则第二次点只会「关了又开」，永远收不起来）。
+        if (event.target.closest && event.target.closest("#mtab-add-record")) {
+          return;
+        }
+        closeFab();
       },
       { passive: true }
     );
@@ -13374,6 +13387,17 @@ async function init() {
   const budgetElement = $("budget-modal");
   if (window.bootstrap) {
     recordModal = new window.bootstrap.Modal(modalElement);
+    // v0.16.26（T2-S）：手机端「记一笔」改成全屏页面式（见 v025 末尾 T2-S 段）。
+    // 这里只负责在 Bootstrap 开合时给 body 打一个类，用来隐藏遮罩 / 触发滑入动画；
+    // 不改弹窗 DOM、不改提交逻辑、不改表单校验，桌面端这个类一条规则都不命中。
+    if (modalElement) {
+      modalElement.addEventListener("show.bs.modal", function () {
+        document.body.classList.add("zhz-record-full");
+      });
+      modalElement.addEventListener("hidden.bs.modal", function () {
+        document.body.classList.remove("zhz-record-full");
+      });
+    }
     accountModal = new window.bootstrap.Modal(accountElement);
     categoryModal = new window.bootstrap.Modal(categoryElement);
     if (detailElement) {
@@ -18374,8 +18398,12 @@ function mascotClamp(left, top) {
     }
   }
   const scale = currentScale > 1 ? currentScale : 1;
-  const width = size.w / scale * MASCOT_FAB_OPEN_SCALE;
-  const height = size.h / scale * MASCOT_FAB_OPEN_SCALE;
+  // v0.16.27（Q2/D2）：1.05 只是「展开扇面」态球的放大系数。收起静止态按 52px 真实球径夹边，
+  // 否则右侧/底部会多让 3px（旧逻辑无条件乘 1.05 → 右缘 gap=11，用户要求 8）。展开态仍预留 1.05，F8 描边不被裁。
+  const openNow = !!(fab && fab.classList.contains("is-open"));
+  const openFactor = openNow ? MASCOT_FAB_OPEN_SCALE : 1;
+  const width = size.w / scale * openFactor;
+  const height = size.h / scale * openFactor;
   const insets = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
   const minLeft = MASCOT_FAB_PAD + insets.left;
   const minTop = MASCOT_FAB_PAD + insets.top;
@@ -18774,10 +18802,14 @@ function mascotFanBreakpoint(vw) {
 }
 
 function mascotFanButtonSize(ballSide) {
-  // v0.16.18（F8）：0.78 倍串上 30° 弦长约束会把手机按钮推到 43px、间隙 45px；
+  // v0.16.18（F8）：0.45 倍串上 30° 弦长约束会把手机按钮推到 43px、间隙 45px；
   // 改为 0.45 倍并配合 104° 扇面，手机取 36px 热区下限、桌面默认约 45px。
   // 下限 36 保证可点，上限 64 防止大屏按钮比幽灵还大。
-  return Math.max(36, Math.min(64, Math.round(ballSide * 0.45)));
+  // v0.16.27（Q1）：手机（≤768px）实测热区只有 36×36（A6b/T4 真机验收 FAIL），
+  // 低于 40×40 可点标准 —— 手机档下限提到 44（扇面半径会相应放大到 ≈84px，
+  // 四角翻转仍有视口余量）；桌面档继续 36，保证 1920×1080 逐像素零影响。
+  const mobileFloor = (window.innerWidth || 0) <= 768 ? 44 : 36;
+  return Math.max(mobileFloor, Math.min(64, Math.round(ballSide * 0.45)));
 }
 
 function mascotFanClamp(value, min, max) {
@@ -18802,12 +18834,17 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
   const downRoom = vh - (ball.top + ball.height) - pad;
+  // v0.16.27（Q1）：手机档按钮下限提到 44 后，原「相邻弦长 = 按钮 + 6」只够圆与圆相切，
+  // 44px 的轴对齐方块（ai/shot 两颗几乎同一水平线）仍会横向压 2px —— A6b/H-5 要求
+  // 四枚两两不相交。手机档把弦长余量从 6 提到 20（扇半径 ≈92→≈107），只影响 ≤768px，
+  // 桌面档保持 6，1920×1080 的扇面几何逐像素不变。
+  const chordPad = (window.innerWidth || 0) <= 768 ? 20 : 6;
   // v0.16.18（F8）：半径 = 「紧凑空隙」与「104° 扇相邻弦长」两条约束取大：
-  //   1) 相邻 34.67° 弦长必须容得下按钮（button + 6）；
+  //   1) 相邻 34.67° 弦长必须容得下按钮（button + chordPad）；
   //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（大屏不会比旧版更远）。
   const initialReach = Math.max(
     ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
-    (button + 6) / (2 * MASCOT_FAN_HALF_STEP_SIN)
+    (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
   );
   const wantedReach = initialReach;
   const flipX = leftRoom < wantedReach && rightRoom > leftRoom;
@@ -18820,7 +18857,7 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   for (let pass = 0; pass < 3; pass += 1) {
     const compact = Math.max(
       ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
-      (button + 6) / (2 * MASCOT_FAN_HALF_STEP_SIN)
+      (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
     );
     const wantScale = compact / baseR;
     const maxScaleX = Math.max(0.1, (xRoom - button / 2 - MASCOT_FAN_MIN_GAP) / baseR);
@@ -18838,8 +18875,12 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const maxCx = vw - pad - button / 2;
   const minCy = pad + button / 2;
   const maxCy = vh - pad - button / 2;
-  const placements = [];
-
+  /* v0.16.27（Q1）：手机档改「整簇平移」夹边。
+     逐个按钮夹边在贴右/贴下时会同时把 ai 与 shot 推到同一条边线上（44px 方块横向只剩 40px，
+     实测重叠 2~4px），违反 A6b/H-5「四枚两两不相交」。整簇一起平移不改变四枚相对位置。
+     桌面档继续用原来的逐个夹边，1920×1080 几何逐像素不变。 */
+  const mobileCluster = (window.innerWidth || 0) <= 768;
+  const raw = [];
   MASCOT_FAN_NAMES.forEach(function (name) {
     const offset = fan[name];
     const ox = (flipX ? -offset[0] : offset[0]) * scale;
@@ -18854,17 +18895,55 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
       px = cx + (px - cx) / dist * minR;
       py = cy + (py - cy) / dist * minR;
     }
-    px = mascotFanClamp(px, minCx, maxCx);
-    py = mascotFanClamp(py, minCy, maxCy);
-    const labelDir = Math.abs(ox) >= Math.abs(oy)
-      ? (ox < 0 ? "left" : "right")
-      : (oy < 0 ? "up" : "down");
-    placements.push({
-      name: name,
-      dx: Math.round(px - baseX),
-      dy: Math.round(py - baseY),
-      labelDir: labelDir,
+    if (!mobileCluster) {
+      px = mascotFanClamp(px, minCx, maxCx);
+      py = mascotFanClamp(py, minCy, maxCy);
+    }
+    raw.push({ name: name, px: px, py: py, ox: ox, oy: oy });
+  });
+
+  if (mobileCluster && raw.length) {
+    const half = button / 2;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    raw.forEach(function (item) {
+      minX = Math.min(minX, item.px - half);
+      maxX = Math.max(maxX, item.px + half);
+      minY = Math.min(minY, item.py - half);
+      maxY = Math.max(maxY, item.py + half);
     });
+    let sx = 0;
+    let sy = 0;
+    if (maxX > vw - pad) {
+      sx = (vw - pad) - maxX;
+    }
+    if (minX + sx < pad) {
+      sx = pad - minX;
+    }
+    if (maxY > vh - pad) {
+      sy = (vh - pad) - maxY;
+    }
+    if (minY + sy < pad) {
+      sy = pad - minY;
+    }
+    raw.forEach(function (item) {
+      item.px += sx;
+      item.py += sy;
+      /* 整簇也放不下时（极窄屏）才退回逐按钮夹边 */
+      item.px = mascotFanClamp(item.px, minCx, maxCx);
+      item.py = mascotFanClamp(item.py, minCy, maxCy);
+    });
+  }
+
+  const placements = raw.map(function (item) {
+    const labelDir = Math.abs(item.ox) >= Math.abs(item.oy)
+      ? (item.ox < 0 ? "left" : "right")
+      : (item.oy < 0 ? "up" : "down");
+    return {
+      name: item.name,
+      dx: Math.round(item.px - baseX),
+      dy: Math.round(item.py - baseY),
+      labelDir: labelDir,
+    };
   });
   return { placements: placements, button: button, flipX: flipX, flipY: flipY, scale: scale };
 }
