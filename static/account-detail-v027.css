@@ -6,6 +6,9 @@
  *   1) 把二级页的视觉补到「独立页面」的质感（栈头阴影 / 余额卡留白 / 流水行触控高度）；
  *   2) 用同权重的关键定位规则兜底，防止后续别的移动端覆盖层把 .assets-right 拉回文档流。
  *
+ * v0.16.31：v0.16.29 第 5 节「二级页隐藏 #account-records」按用户澄清撤回（见文件末尾第 5 节注释），
+ * 账单显隐改由 mobile-stack-v0152.css 的默认态规则统一负责。
+ *
  * 桌面 1920×1080 零影响：所有规则都在 @media (max-width:768px) 内。
  * ========================================================================== */
 
@@ -64,15 +67,12 @@
     border-radius: 12px;
   }
 
-  /* ---------- 5. 手机二级页不展示账单流水（用户明确要求） ----------
-   * 只隐藏普通流水列表 #account-records；余额卡 / 栈头 / 记一笔按钮 / invest-board 不受影响。
-   * 桌面 >768px 不在本 @media 内，流水照旧显示。 */
-  #page-assets.is-account-open #account-records {
-    display: none !important;
-  }
-
-  /* 注：#account-records 隐藏后整页只剩余额卡 / 记一笔 / 投资看板，
-     原「流水行触控高度 + bill-feed 底边距」两条规则已随列表一起失效，故移除。 */
+  /* ---------- 5. v0.16.31：撤销「二级页隐藏流水」----------
+   * v0.16.29（E3）曾在此处用 `#page-assets.is-account-open #account-records{display:none!important}`，
+   * 把用户明确要求「点账户后才显示该账户账单」误读成「详情页里也不给看账单」，已删除。
+   * 现在默认可见性由 mobile-stack-v0152.css 的 2.2.1 负责：资产首屏（未开二级页）整列右栏隐藏，
+   * 打开二级页后余额卡 + #account-records 流水 + invest-board 全部正常可见。
+   * 原随列表一起删掉的「流水行触控高度 / bill-feed 底边距」两条也保持删除状态。 */
 
   /* 投资账户看板同一条滚动条，底部同样让出安全区 */
   #page-assets.is-account-open .invest-board {

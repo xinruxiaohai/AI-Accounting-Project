@@ -7,6 +7,7 @@
  *   2) 桌面端一行不生效：全部规则都关在 @media (max-width: 1023.98px) 里，
  *      断点与 style.css:6268 那条「两栏压上下堆叠」的规则完全对齐 ——
  *      正是因为那条规则，手机点账户才变成「下方滚出一块流水」。
+ *      （v0.16.31 例外：文件末尾 2.10「资产首屏隐藏右栏」收在 767.98px，与栈入口断点对齐。）
  *
  * 层级（实测读取，不是猜的）：
  *   .mobile-tabbar → 1040（style.css:12379）
@@ -117,6 +118,8 @@
     align-items: center;
     gap: 4px;
     box-sizing: border-box;
+    /* P3：栈头本身也允许收缩，连续弹窗 / 窄视口下不让返回按钮把标题挤出边界 */
+    min-width: 0;
     min-height: 56px;
     /* 顶部安全区：刘海屏 / 灵动岛下不被状态栏压住。
        --zhz-stack-top-extra 由 JS 实测写入：全局跑马灯（#global-marquee，z-index 7000，
@@ -135,6 +138,9 @@
   #page-assets .stack-head .stack-btn {
     display: grid;
     place-items: center;
+    /* P3：返回 / ⋯ 是固定 44px 触控目标，不参与 flex 收缩，
+       标题有 min-width:0 + ellipsis，长账户名只截断自己，不会挤回箭头上方 */
+    flex: 0 0 auto;
     width: 44px;
     height: 44px;
     min-width: 44px;
@@ -219,6 +225,31 @@
   #page-assets.is-account-open .assets-right .invest-board {
     margin-left: 12px;
     margin-right: 12px;
+  }
+}
+
+/* ---------- 2.10 手机默认态：资产首屏不出现右栏（余额卡 + 账单流水） ----------
+ * 用户要求（v0.16.31）：手机资产页先只看到账户列表，点某个账户进二级页后才看该账户账单。
+ * 断点必须是 767.98px：栈入口（mobile-nav-v027.js）只在 ≤768 拦截账户行点击，
+ * 769~1023.98px 点账户只会开「编辑账户」表单、不会进二级页；若跟随 1023.98 隐藏，
+ * 平板就再也看不到任何流水。桌面 / 平板右栏照旧常显（手机顶部另有 1023.98 那一层栈样式）。 */
+@media (max-width: 767.98px) {
+  #page-assets:not(.is-account-open) .assets-right {
+    display: none !important;
+  }
+}
+
+/* ---------- 2.11 P1：二级页全屏态与站点顶栏操作区互斥 ----------
+ * 360/390 实测 #add-record-btn 字形与栈头 .stack-more-dots 相交 16.5×17px，
+ * 两个可点控件落在同一坐标（elementFromPoint 命中 ⋯），容易误触。
+ * 全屏层 z-index:1052 本来就盖住顶栏，顶栏按钮在二级页里点不到；
+ * 这里直接把整块 .topbar-actions 从布局/可访问树里摘掉，避免幽灵焦点与误触。
+ * 功能取舍：AI 快记 / 主题 / 搜索等全局入口在二级页内不可见，返回列表即恢复；
+ * 「记一笔」主操作由栈页内 #quick-add-btn 保留，「⋯」菜单仍在栈头，语义不丢。
+ * 只在栈打开期间生效，且完全关在窄屏媒体查询里，桌面 >768px 零变化。 */
+@media (max-width: 1023.98px) {
+  body.zhz-stack-open .topbar-actions {
+    display: none !important;
   }
 }
 
@@ -331,6 +362,17 @@ body.zhz-stack-open .modal-backdrop {
   #stat-detail-modal .modal-footer .btn {
     flex: 1 1 40%;
     min-height: 44px;
+  }
+}
+
+/* ---------- 4.2 P3：记账弹窗「‹ 返回」与标题互斥 ----------
+ * I2 把这段重叠记成 .stack-back，但实测「‹ 返回」来自 #record-modal 的
+ * .btn-close::before：style.css 把叉 absolute 锚在 left:16px、头部左内边距
+ * 只留 56px，而手机端返回按钮实宽 58px，字形正好压到 x=56 的标题起点。
+ * 这里只给记账弹窗把标题区右移到 84px，留 10px 间隙；不动其它弹窗，桌面不生效。 */
+@media (max-width: 768px) {
+  #record-modal .modal-header {
+    padding-left: 84px !important;
   }
 }
 

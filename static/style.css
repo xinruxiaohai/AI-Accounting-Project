@@ -20535,3 +20535,111 @@ html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
     ) !important;
   }
 }
+
+/* ==================================================================
+ * v0.16.31（H2）资产页「我的账户」标题右侧三枚按钮：尺寸 / 底色 / 边框 / 图标统一
+ * ------------------------------------------------------------------
+ * CSSOM 实测根因（390，浅色主题），不是猜：
+ *  1) mobile-layout-v025.css「触控目标 ≥40」那条
+ *       #page-assets .accounts-panel .panel-tools .btn { min-width/min-height:40px !important }
+ *     与本文件 15533 的 28×28 同权重（1 id + 3 class），但它后加载 → 三枚全被顶成 40×40。
+ *  2) 本文件「磨砂按钮」全局杀蓝规则（13062 / 14041 / 14073 段）给 .btn-primary 打了
+ *       border:1px solid !important + background:…!important +
+ *       [data-theme="light"] .btn-primary{background:rgba(15,23,42,.043)!important;
+ *       border-color:rgba(15,23,42,.12)!important}
+ *     → 只有「+ 新增账户」（.btn-primary）变成灰底 + 1px 描边，
+ *       另两枚 .btn-outline-secondary 走 15533 的浅灰底 + 0 边框，三枚不是一套。
+ *  3) 图标偏上：inline-grid 里除 ::before 外还有一个 font-size:0 的匿名文本网格项，
+ *       默认 align-content:stretch 把两行拉伸，图标整体上移（实测 dy=-2.75px，见 H2/h2_probe2.json）。
+ *
+ * 处理：在手机断点内用 1 id + 5 class 的权重 + !important 压过第 1/2 条，
+ *       把三枚统一回 15533 的设计值（28×28 圆 / --surface-3 底 / 0 边框 /
+ *       16×16 图标绝对居中）；桌面 >768px 不落任何一条规则。
+ *       文字仍靠 font-size:0 收进无障碍树，不做 DOM 改动，事件 id 原样。
+ * ================================================================== */
+@media (max-width: 575.98px) {
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm:hover,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm:focus,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm:focus-visible,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm:active,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm.active,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm.is-active {
+    display: inline-grid !important;
+    place-items: center !important;
+    /* 单行里还有一个 font-size:0 的匿名文本网格项，默认 align-content:stretch
+       会把 16px 图标行拉伸后整体上移 3px（实测 dy=-2.75）；这里显式居中。 */
+    align-content: center !important;
+    justify-content: center !important;
+    flex: 0 0 28px !important;
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    max-width: 28px !important;
+    max-height: 28px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 50% !important;
+    background-color: var(--surface-3, #f1f5f9) !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    color: var(--text-main, #1f2937) !important;
+    font-size: 0 !important;
+    line-height: 1 !important;
+    white-space: nowrap;
+  }
+
+  /* 按压 / 批量开启：三枚共用同一条浅色反馈（沿用 15549 既有取值） */
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm:active,
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm.is-active {
+    background-color: var(--line, #e6ebf2) !important;
+  }
+
+  /* 图标：16×16，网格居中；显式居中兜住任何祖先的 padding / 文字行高 */
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm::before {
+    display: block !important;
+    width: 16px !important;
+    height: 16px !important;
+    margin: 0 !important;
+    -webkit-mask-position: center center !important;
+    mask-position: center center !important;
+    -webkit-mask-size: 16px 16px !important;
+    mask-size: 16px 16px !important;
+    -webkit-mask-repeat: no-repeat !important;
+    mask-repeat: no-repeat !important;
+  }
+
+  /* ------------------------------------------------------------------
+   * v0.16.31（J1）44×44 命中区，不撑开 28×28 视觉尺寸
+   * ------------------------------------------------------------------
+   * 用户明确要求视觉仍是 H2 已修好的 28×28 圆钮（原来 40 偏大），
+   * 只把可点热区抬到 44×44。做法：按钮 position:relative，::after
+   * 绝对定位 + 负偏移居中扩展；::after 透明、不占文档流，
+   * 因此按钮盒 / 图标 / 底色 / 边框 / gap 全部保持 H2 现值。
+   * 相邻命中区互盖实测（CDP 注入）：三枚间距 8px 时 ::after 左右各外扩
+   * 8px → 相邻重叠 8px，故把 panel-tools 的 gap 8→16px 让热区恰好相切
+   * （overlap=0）；16px gap 在 360/390 均无横向溢出。点击行为不变：
+   * 事件仍在原按钮 id 上，::after 只是命中面。
+   * ---------------------------------------------------------------- */
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm {
+    position: relative !important;
+  }
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm::after {
+    content: "" !important;
+    position: absolute !important;
+    left: 50% !important;
+    top: 50% !important;
+    width: 44px !important;
+    height: 44px !important;
+    transform: translate(-50%, -50%) !important;
+    pointer-events: auto !important;
+    background: transparent !important;
+    z-index: 1 !important;
+  }
+  #page-assets .accounts-panel > .panel-head .panel-tools {
+    gap: 16px !important;
+  }
+}

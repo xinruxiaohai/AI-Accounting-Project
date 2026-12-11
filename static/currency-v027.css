@@ -211,6 +211,186 @@
   color: var(--color-expense, #f87171);
 }
 
+/* ==================== I1：总净资产口径对齐 + 换算明细浮层 ==================== */
+
+.cur-nw-recon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--surface-2, var(--bg-soft, #f8fafc));
+  color: var(--text-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-nw-recon-label {
+  color: var(--text-dim, #94a3b8);
+  font-size: 10.5px;
+}
+
+.cur-nw-recon b {
+  color: var(--text-strong, #0f172a);
+  font-weight: 700;
+}
+
+.cur-nw-recon .cur-nw-recon-eq {
+  flex: 1 1 100%;
+  margin-top: 1px;
+  padding-top: 3px;
+  border-top: 1px dashed var(--line, #e6ebf2);
+}
+
+.cur-nw-recon .cur-nw-recon-eq b {
+  color: var(--brand-blue-ink, var(--brand-blue, #2563eb));
+}
+
+#cur-fx-detail-popover {
+  position: fixed;
+  z-index: 1090;
+  width: 310px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 96px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: 14px;
+  background: var(--surface, #ffffff);
+  background: color-mix(in srgb, var(--surface, #ffffff) 94%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  backdrop-filter: blur(14px) saturate(1.15);
+  box-shadow: var(--shadow-lg, 0 18px 44px rgba(15, 23, 42, 0.16));
+  color: var(--text-main, #1f2937);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+#cur-fx-detail-popover[hidden] {
+  display: none !important;
+}
+
+#cur-fx-detail-popover.is-open {
+  animation: asset-detail-in 0.16s ease-out;
+}
+
+.cur-fx-meta,
+.cur-fx-foot {
+  color: var(--text-dim, #94a3b8);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+
+.cur-fx-thead,
+#cur-fx-detail-popover .cur-fx-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
+.cur-fx-thead {
+  margin: 6px 0 2px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--line-faint, var(--line, #e6ebf2));
+  color: var(--text-dim, #94a3b8);
+  font-size: 10.5px;
+}
+
+.cur-fx-thead span:last-child {
+  text-align: right;
+}
+
+#cur-fx-detail-popover .cur-fx-row {
+  min-height: 0;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line-faint, var(--line, #e6ebf2));
+}
+
+#cur-fx-detail-popover .cur-fx-row dt,
+#cur-fx-detail-popover .cur-fx-row dd {
+  min-width: 0;
+}
+
+.cur-fx-code {
+  color: var(--text-strong, #0f172a);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.cur-fx-main-tag {
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--brand-soft, rgba(37, 99, 235, 0.1));
+  color: var(--brand-blue-ink, var(--brand-blue, #2563eb));
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.cur-fx-raw,
+.cur-fx-rate {
+  display: block;
+  margin-top: 1px;
+  color: var(--text-dim, #94a3b8);
+  font-size: 10.5px;
+  font-weight: 400;
+}
+
+.cur-fx-conv,
+.cur-fx-share {
+  display: inline-block;
+  font-variant-numeric: tabular-nums;
+}
+
+.cur-fx-share {
+  margin-left: 7px;
+  color: var(--text-muted, #64748b);
+}
+
+#cur-fx-detail-popover .cur-fx-row.is-main .cur-fx-conv,
+#cur-fx-detail-popover .cur-fx-row.is-main .cur-fx-share {
+  color: var(--brand-blue-ink, var(--brand-blue, #2563eb));
+  font-weight: 700;
+}
+
+.cur-fx-summary {
+  margin-top: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line-strong, var(--line, #e6ebf2));
+}
+
+.cur-fx-equation {
+  margin-bottom: 4px;
+  color: var(--text-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.cur-fx-equation b {
+  color: var(--text-strong, #0f172a);
+}
+
+.cur-fx-summary .adp-row {
+  min-height: 20px;
+  font-size: 11.5px;
+}
+
+.cur-fx-neg {
+  color: var(--neg, #dc2626) !important;
+}
+
+.cur-fx-foot {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--line, #e6ebf2);
+}
+
 /* ==================== 手机 390 ==================== */
 
 @media (max-width: 768px) {
@@ -253,6 +433,23 @@
   .cur-nw-table th,
   .cur-nw-table td {
     padding: 4px 2px;
+  }
+
+  .cur-nw-recon {
+    padding: 5px 7px;
+    font-size: 10.5px;
+    gap: 1px 6px;
+  }
+
+  #cur-fx-detail-popover {
+    width: 288px;
+    max-height: calc(100vh - 92px);
+    padding: 10px 12px 9px;
+    font-size: 11.5px;
+  }
+
+  #cur-fx-detail-popover .cur-fx-row {
+    padding: 3px 0;
   }
 }
 
