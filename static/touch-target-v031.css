@@ -1,0 +1,156 @@
+/* v0.16.31（J3）：手机端触控热区补丁（P2/P3）。
+ * 只改命中区，不改视觉：所有可视按钮的 rect / 背景 / 圆角 / 字号 / 布局位置保持原样，
+ * 命中区用透明 ::after（或锚定 pseudo）扩到 >=44x44。全部规则只在 <=767.98px 生效，
+ * 桌面（含 1920）零规则、零几何变化。
+ *
+ * 已知几何约束（见 temp/20261210_CALFIX/J3/index.md）：
+ * - 顶栏 4 枚动作图标的视觉间距是 6px，34->44 的对称外扩会正好占满这段空白间隙；
+ *   命中区交集仅落在空白间隙，不覆盖任何可见按钮的视觉矩形，因此不会抢点击。
+ * - 资产页 3 枚工具按钮的 H2 补丁用 absolute pseudo 扩到 44，但 .accounts-panel
+ *   的 overflow:hidden 会裁掉顶部 2px；这里用 CSS anchor + fixed pseudo 逃出裁剪，
+ *   视觉仍 28x28，命中 44x44；现有 16px gap 让三枚命中区恰好相切、不重叠。
+ * - 日历格 360 宽时单格 39.7px：7x44=308px > 可用 277.9px，不能在不改布局/不横向溢出的
+ *   前提下把宽度硬撑到 44；高度已是 56px（>=44），本文件只显式兜底 min-height。
+ * - 图表周期按钮 40px 宽且 0px 间隔，扩到 44 后相邻命中区在 2px 边界带重叠；
+ *   重叠区不含文字中心，按 DOM 顺序由右侧按钮接管，与分段控件惯例一致。
+ */
+@media (max-width: 767.98px) {
+
+  /* ---------- 1) 顶栏 5 枚图标：视觉 34x34 不变，命中 44x44 ---------- */
+  #topbar-avatar,
+  #topbar-search-btn,
+  #notification-btn,
+  #theme-toggle,
+  #ai-open-btn {
+    position: relative;
+  }
+
+  #topbar-avatar::after,
+  #topbar-search-btn::after,
+  #notification-btn::after,
+  #theme-toggle::after,
+  #ai-open-btn::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    pointer-events: auto;
+  }
+
+  /* ---------- 2) 资产页三枚按钮：H2 的 absolute pseudo 被 .accounts-panel 裁顶，
+   *    这里用唯一 anchor + fixed pseudo 重做命中区；视觉 28x28 与 gap 16 均不动。 */
+  #page-assets .accounts-panel > .panel-head .panel-tools > #accounts-batch-toggle { anchor-name: --j3-tool-1; }
+  #page-assets .accounts-panel > .panel-head .panel-tools > #open-category-btn { anchor-name: --j3-tool-2; }
+  #page-assets .accounts-panel > .panel-head .panel-tools > #open-account-btn { anchor-name: --j3-tool-3; }
+
+  #page-assets .accounts-panel > .panel-head .panel-tools > #accounts-batch-toggle::after { position-anchor: --j3-tool-1; }
+  #page-assets .accounts-panel > .panel-head .panel-tools > #open-category-btn::after { position-anchor: --j3-tool-2; }
+  #page-assets .accounts-panel > .panel-head .panel-tools > #open-account-btn::after { position-anchor: --j3-tool-3; }
+
+  #page-assets .accounts-panel > .panel-head .panel-tools > .btn.btn-sm::after {
+    position: fixed !important;
+    top: calc(anchor(top) - 8px) !important;
+    left: calc(anchor(left) - 8px) !important;
+    width: 44px !important;
+    height: 44px !important;
+    transform: none !important;
+    pointer-events: auto !important;
+    background: transparent !important;
+    z-index: 1 !important;
+  }
+
+  /* ---------- 3) 记账弹窗「取消 / 保存」：视觉 58x38 不变，命中 58x44 ---------- */
+  #record-modal .modal-footer button {
+    position: relative;
+  }
+
+  #record-modal .modal-footer button::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+
+  /* ---------- 4) 日历格：高度兜底 44（视觉已 56，不改）；360 宽不做硬撑 ---------- */
+  #calendar-grid button.cal-cell {
+    min-height: 44px;
+  }
+
+  /* ---------- 5) 设置弹窗子 tab：视觉 47x29.4 不变，命中 47x44 ---------- */
+  .settings-subtab {
+    position: relative;
+  }
+
+  .settings-subtab::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+
+  /* ---------- 6) 图表子导航：容器 overflow-y:hidden 会裁掉普通 absolute pseudo，
+   *    用 CSS anchor 把伪元素锚到各自按钮，position:fixed 逃出裁剪；视觉仍 66/54x28。
+   *    每枚按钮单独 anchor-name，避免同名锚点解析到最后一枚。 */
+  #page-charts .chart-subnav-item:nth-child(1) { anchor-name: --j3-subnav-1; }
+  #page-charts .chart-subnav-item:nth-child(2) { anchor-name: --j3-subnav-2; }
+  #page-charts .chart-subnav-item:nth-child(3) { anchor-name: --j3-subnav-3; }
+  #page-charts .chart-subnav-item:nth-child(4) { anchor-name: --j3-subnav-4; }
+  #page-charts .chart-subnav-item:nth-child(5) { anchor-name: --j3-subnav-5; }
+  #page-charts .chart-subnav-item:nth-child(6) { anchor-name: --j3-subnav-6; }
+
+  #page-charts .chart-subnav-item:nth-child(1)::after { position-anchor: --j3-subnav-1; }
+  #page-charts .chart-subnav-item:nth-child(2)::after { position-anchor: --j3-subnav-2; }
+  #page-charts .chart-subnav-item:nth-child(3)::after { position-anchor: --j3-subnav-3; }
+  #page-charts .chart-subnav-item:nth-child(4)::after { position-anchor: --j3-subnav-4; }
+  #page-charts .chart-subnav-item:nth-child(5)::after { position-anchor: --j3-subnav-5; }
+  #page-charts .chart-subnav-item:nth-child(6)::after { position-anchor: --j3-subnav-6; }
+
+  #page-charts .chart-subnav-item::after {
+    content: "";
+    position: fixed;
+    top: calc(anchor(top) - 8px);
+    left: anchor(left);
+    width: anchor-size(width);
+    height: 44px;
+    pointer-events: auto;
+  }
+
+  /* ---------- 7) 图表周期四按钮：视觉 40x36 不变，命中 44x44 ---------- */
+  .chart-period-btn {
+    position: relative;
+  }
+
+  .chart-period-btn::after {
+    content: "";
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+
+  /* ---------- 8) 封面选择器「完成」：视觉 70x35.5 不变，命中 70x44 ---------- */
+  .zhz-cover__done {
+    position: relative;
+  }
+
+  .zhz-cover__done::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+}

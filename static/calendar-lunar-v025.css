@@ -50,3 +50,27 @@
     line-height: 11px;
   }
 }
+
+/* ==================================================================
+ * v0.16.30（G1）：日历字体统一 —— 中文优先字体栈
+ * ------------------------------------------------------------------
+ * 反馈：「日历文字字体都不统一」。
+ * 根因：body 的字体栈把 "Segoe UI" 排在中文之前，Windows 上数字实际走
+ *       Segoe UI（细、窄、几何感），中文走微软雅黑（粗、方），同一格里
+ *       数字与农历的字形割裂（实测数字宽 6.03px = Segoe UI，微软雅黑 9.25px）。
+ * 处理：在 #calendar-month 范围内把三处文字统一成中文优先字体栈，数字与
+ *       中文都从同一字族取字形；仅换字族 + 等宽数字，不改字号 / 字重 /
+ *       颜色 / 定位 / 行高（日期 15px·600、农历 10px·500、星期标题 12px
+ *       均沿用原有规则），因此格子几何、行高、滚动都不受影响。
+ * ================================================================== */
+#calendar-month .calendar-week span,
+#calendar-month .cal-day,
+#calendar-month .zhz-lunar {
+  font-family: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB",
+    "Heiti SC", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif !important;
+}
+
+/* 数字等宽（tnum）：翻月/切日期时日期数字宽度不抖，格子内居中更稳 */
+#calendar-month .cal-day {
+  font-variant-numeric: tabular-nums;
+}

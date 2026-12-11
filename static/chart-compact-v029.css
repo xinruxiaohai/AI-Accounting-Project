@@ -1,0 +1,224 @@
+/* ==========================================================================
+ * chart-compact-v029.css — 图表页顶部「无用信息」压缩（仅手机端 ≤768px）
+ * --------------------------------------------------------------------------
+ * 用户反馈（2026-12-10 截图）：「图表界面上面的这些无用信息占用了太多位置了，
+ * 压缩一下」。改前 390px 实测：子菜单两行 98px、时间维度/月份导航两行 98px、
+ * 支出/收入/结余纵向三行 209px，再加消费人格卡，趋势图被挤到 y=558 才开头。
+ *
+ * 本文件只做手机端一条条收口，桌面（>768px）不写任何规则，几何零变化：
+ *   1) .chart-subnav  6 枚按钮 → 单行横向可滑，高 34px（原 98px），当前项高亮保留
+ *   2) .chart-toolbar 时间维度 + 上一/下一周期 → 同一行 40px（原 98px），
+ *                     触控宽度 40px、互不重叠
+ *   3) .chart-overview 三指标 → 横向三列 66~83px（原 209px 三行），
+ *                     数值字号 15px / 标签 12px，不再低于 12px
+ *   4) .chart-persona-card 手机端 display:none（DOM 不动，纯 CSS 隐藏）
+ *
+ * 覆盖对象全部是历史文件里带 !important 的手机规则（style.css 15874/15893/
+ * 15146/15166 与 mobile-layout-v025.css 1076/1084/1595~1613/12478），
+ * 本文件在 index.html 资源区最后加载，同权重后者胜；选择器一律带 #page-charts
+ * 抬高权重，避免再被后续文件反压。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* ---------- 1) 子菜单：6 枚按钮单行，横向可滑，高 34px ---------- */
+  #page-charts .chart-subnav {
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 4px !important;
+    height: 34px !important;
+    padding: 0 6px !important;
+    box-sizing: border-box;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    /* 15874 的吸顶逻辑保留：top / z-index 不动，只把两行压成一行 */
+  }
+
+  #page-charts .chart-subnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  #page-charts .chart-subnav-item {
+    /* 15893 的 flex:1 1 33.333% 是「强制两行」的元凶，改回按内容宽度 */
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    height: 28px;
+    padding: 0 9px !important; /* 390px 下前 5 项完整可见，第 6 项露 14px 提示可横滑 */
+    font-size: 12px !important;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap !important;
+  }
+  /* 当前项高亮不动：active 的橙底 rgba(249,115,22,.1) + 橙字 #ea580c + 600 字重沿用 style.css */
+
+  /* ---------- 2) 工具栏：时间维度 + 周期翻页合并成一行 40px ---------- */
+  #page-charts .chart-toolbar {
+    /* mobile-layout-v025.css 1595 把工具栏拆成上下两行（flex-direction:column） */
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 4px !important;
+  }
+
+  #page-charts .chart-periods {
+    width: auto !important;
+    flex: 0 0 auto;
+    justify-content: flex-start !important;
+    padding: 1px !important;
+    gap: 0 !important;
+    border-radius: 10px;
+  }
+
+  #page-charts .chart-period-btn {
+    min-width: 40px !important;
+    width: 40px;
+    min-height: 36px !important;
+    height: 36px;
+    padding: 0 4px !important;
+    font-size: 12.5px !important;
+    line-height: 1;
+    border-radius: 8px;
+  }
+
+  #page-charts .chart-nav {
+    flex: 0 0 auto;
+    align-self: center !important;
+    justify-content: flex-end !important;
+    gap: 2px !important; /* 原 28px，压掉纯空白 */
+  }
+
+  #page-charts .chart-nav-btn {
+    min-width: 40px !important;
+    width: 40px !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    border-radius: 8px;
+  }
+
+  #page-charts .chart-period-label {
+    /* 12482 的 min-width:90 是两行布局时代的取值，单行后按内容走；
+       极窄屏允许收缩到省略号，避免把 40px 触控宽度的按钮挤出的横向滚动 */
+    min-width: 0 !important;
+    flex: 0 1 auto;
+    padding: 0 !important;
+    font-size: 12.5px !important;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- 3) 三指标：纵向三行 → 横向三列（空数据 66px，带较上期 83px） ---------- */
+  #page-charts .chart-overview {
+    /* style.css 15146 把 .chart-overview 压成单列，这里恢复三列 */
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    padding: 8px 4px !important;
+    border-radius: 14px;
+  }
+
+  #page-charts .chart-metric {
+    flex-direction: column !important;
+    gap: 2px !important;
+    padding: 6px 2px !important;
+    min-width: 0;
+  }
+
+  /* 15166 把竖分隔线换成了横线 + padding-top:10，横向三列后改回竖线 */
+  #page-charts .chart-metric + .chart-metric {
+    border-left: 1px solid var(--line) !important;
+    border-top: 0 !important;
+    padding-top: 6px !important;
+  }
+
+  #page-charts .chart-metric-label {
+    font-size: 12px !important;
+    line-height: 1.4;
+    letter-spacing: 0;
+  }
+
+  #page-charts .chart-metric-value {
+    /* 原 20px，三列后仍要 ≥12px，同时给大额金额留出横向空间 */
+    font-size: 15px !important;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    max-width: 100%;
+    white-space: nowrap;
+  }
+
+  /* 「较上期」副文案：允许保留一行，字号抬到 12px 兜底可读，超宽省略不撑破列 */
+  #page-charts .chart-metric-delta {
+    font-size: 12px !important;
+    line-height: 1.25 !important;
+    margin-top: 0 !important;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* ---------- 4) 消费人格卡：手机端整卡隐藏（用户明确说这类信息无用） ---------- */
+  #page-charts .chart-persona-card {
+    display: none !important; /* 只 CSS 隐藏，DOM 与 charts-v013.js 的镜像逻辑不动 */
+  }
+}
+
+/* 极窄屏兜底（≤344）：40px 触控宽度 + 完整周期文案已放不进一行，
+   退回「时间维度一排 / 周期导航一排」的两行布局，保证不横向溢出。
+   不是本轮压缩的目标设备档（目标 390），只做安全阀。 */
+@media (max-width: 344px) {
+  #page-charts .chart-toolbar {
+    flex-wrap: wrap !important;
+  }
+  #page-charts .chart-periods {
+    width: 100% !important;
+    justify-content: space-between !important;
+  }
+  #page-charts .chart-nav {
+    align-self: center !important;
+  }
+}
+
+/* ==========================================================================
+ * v0.16.31（H3 追加）：「我的」页系统设置卡 DOM 提前到网格首位后，桌面端还原原视觉顺序
+ * --------------------------------------------------------------------------
+ * 用户第三张截图要求：系统设置卡从「回收站与黄金之间」挪到常用功能网格左上角第一格。
+ * 手机端（≤768，4 列图标网格）DOM 提前即可生效；桌面端是 2 列大卡网格，且
+ * .mr-entry-card 在 >820px 横跨两列，直接提前会在第一行右侧留一个半格空洞，
+ * 后面 11 张卡的落位整体前移 —— 属于「桌面几何变化」。
+ *
+ * 因此只在 >768 用 order 把视觉顺序还原成改前：
+ *   order:0 = 月度结单…回收站（DOM 顺序未变）
+ *   order:1 = 系统设置（改前位置：回收站之后）
+ *   order:2 = 外币（hidden）+ 4 张 JS 注入卡（改前都排在设置之后）
+ * 投资受益卡由 invest-return-v024.js 插在 #invest-overview-card 之后，仍属 order:0，不受影响。
+ * ========================================================================== */
+@media (min-width: 769px) {
+  #page-profile .profile-grid > .panel#settings-card {
+    order: 1 !important;
+    /* style.css:14677 的 `.profile-grid > .panel:first-child{padding-bottom:20px!important}`
+       原本落在月度结单卡上（该卡自带 padding，规则被后者覆盖、实际无效果）。
+       DOM 提前后它会落到设置卡上（设置卡没有自己的 padding 规则，会真的少吃 2px），
+       因此把设置卡底部内边距钉回默认 22px。 */
+    padding-bottom: 22px !important;
+  }
+  #page-profile .profile-grid > .panel#foreign-currency-card,
+  #page-profile .profile-grid > .panel.gold-entry-card,
+  #page-profile .profile-grid > .panel.sub-entry-card,
+  #page-profile .profile-grid > .panel#zhz-sched-entry-card {
+    order: 2 !important;
+  }
+}
+
+/* 手机端（≤768，4 列图标网格）：设置卡成为 :first-child 后会被 style.css:14677 塞进
+   20px 的底部内边距（其它格子是 4px），既不一致、又把 88px 内容区压到临界。
+   这里按 mobile-layout-v025.css 的格子规范钉回 4px。 */
+@media (max-width: 768px) {
+  #page-profile .profile-grid > .panel#settings-card {
+    padding-bottom: 4px !important;
+  }
+}

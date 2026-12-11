@@ -1004,6 +1004,162 @@
     if (card && card.parentNode) card.parentNode.removeChild(card);
   }
 
+  /* ---------- I1：总净资产口径对齐 / 换算明细浮层（只读 DOM + state） ---------- */
+  // hero 里的金额是「账户折算额 + 借出 − 借入」，后端 net-worth 卡只给账户折算额。
+  // 这里把两端对齐到同一个总净资产，并把差异拆成可见的 reconciliation 行。
+  function parseMoneyText(text) {
+    var s = String(text == null ? "" : text);
+    if (!s || /[•·]/.test(s)) return null;
+    var n = Number(s.replace(/[^0-9.\-]/g, ""));
+    return isFinite(n) ? n : null;
+  }
+
+  function domMoney(id) {
+    var el = document.getElementById(id);
+    if (!el) return { value: null, text: "", masked: false };
+    var text = (el.textContent || "").trim();
+    return { value: parseMoneyText(text), text: text, masked: /[•·]/.test(text) };
+  }
+
+  function maskText(value, code) {
+    return meta(code).symbol + "••••";
+  }
+
+  function debtAdjustment() {
+    var lendDom = domMoney("asset-lend");
+    var borrowDom = domMoney("asset-borrow");
+    var lend = lendDom.value;
+    var borrow = borrowDom.value;
+    var source = "dom";
+    if (lend == null || borrow == null) {
+      var s = appState();
+      var ds = s && s.debtSummary;
+      var factor = rateFor("CNY");
+      if (ds && factor != null && isFinite(factor)) {
+        if (lend == null && ds.lend != null) { lend = Number(ds.lend) * factor; source = "state"; }
+        if (borrow == null && ds.borrow != null) { borrow = Number(ds.borrow) * factor; source = "state"; }
+      }
+    }
+    return {
+      lend: lend,
+      borrow: borrow,
+      masked: lendDom.masked || borrowDom.masked,
+      source: source,
+      lendText: lendDom.text,
+      borrowText: borrowDom.text
+    };
+  }
+
+  function accountConverted(d) {
+    var direct = pick(d, "totalCNY", "netWorth", "convertedTotal", "total");
+    if (direct != null && isFinite(Number(direct))) return Number(direct);
+    var sum = 0;
+    var count = 0;
+    asRows(d && (d.byCurrency || d.by_currency)).forEach(function (row) {
+      var v = pick(row, "converted", "amountCNY", "amount_cny");
+      if (v != null && isFinite(Number(v))) { sum += Number(v); count++; }
+    });
+    return count ? sum : null;
+  }
+
+  function netWorthView(d) {
+    var primary = P.primary;
+    var x = accountConverted(d);
+    var adj = debtAdjustment();
+    var hero = domMoney("asset-net");
+    var computed = (x != null && adj.lend != null && adj.borrow != null)
+      ? x + adj.lend - adj.borrow : null;
+    var total = null;
+    var source = "computed";
+    var tolerance = Math.max(0.05, Math.abs(computed || 0) * 0.00002);
+    if (hero.value != null && computed != null && Math.abs(hero.value - computed) <= tolerance) {
+      total = hero.value;
+      source = "hero";
+    } else if (computed != null) {
+      total = computed;
+    } else if (hero.value != null) {
+      total = hero.value;
+      source = "hero-only";
+    }
+    var masked = hero.masked || adj.masked;
+    function fmtPart(v) {
+      if (masked) return maskText("", primary);
+      return v == null || !isFinite(v) ? "—" : formatWith(v, primary);
+    }
+    return {
+      code: primary,
+      x: x,
+      lend: adj.lend,
+      borrow: adj.borrow,
+      total: total,
+      source: source,
+      adjustmentSource: adj.source,
+      masked: masked,
+      heroText: hero.text,
+      xText: fmtPart(x),
+      lendText: fmtPart(adj.lend),
+      borrowText: fmtPart(adj.borrow),
+      totalText: masked ? maskText("", primary)
+        : (total == null ? "—" : formatWith(total, primary))
+    };
+  }
+
+  function reconciliationHtml(v) {
+    if (v.x == null || v.lend == null || v.borrow == null) return "";
+    return '<div class="cur-nw-recon" data-cur-recon="1">' +
+      '<span class="cur-nw-recon-label">总净资产口径</span>' +
+      '<span>账户余额折算 <b>' + v.xText + "</b></span>" +
+      '<span class="cur-nw-recon-op">＋借出 <b>' + v.lendText + "</b></span>" +
+      '<span class="cur-nw-recon-op">−借入 <b>' + v.borrowText + "</b></span>" +
+      '<span class="cur-nw-recon-eq">＝总净资产 <b>' + v.totalText + "</b></span>" +
+      "</div>";
+  }
+
+  function currencyShareRows(d, view) {
+    var rows = [];
+    asRows(d && (d.byCurrency || d.by_currency)).forEach(function (row) {
+      var code = normCode(pick(row, "currency", "code")) || "CNY";
+      var raw = pick(row, "raw", "amount", "balance", "total", "value");
+      var converted = pick(row, "converted", "amountCNY", "amount_cny", "totalCNY");
+      var rate = pick(row, "rate");
+      if (converted == null && rate != null && raw != null &&
+          isFinite(Number(rate)) && isFinite(Number(raw))) converted = Number(raw) * Number(rate);
+      if (converted == null || !isFinite(Number(converted))) return;
+      rows.push({
+        code: code,
+        raw: raw == null || !isFinite(Number(raw)) ? null : Number(raw),
+        converted: Number(converted),
+        rate: rate == null || !isFinite(Number(rate)) ? rateFor(code) : Number(rate),
+        date: row.date || row.fetchedAt || row.fetched_at || "",
+        stale: rateStatusOf(row)
+      });
+    });
+    function abs(v) { return Math.abs(Number(v) || 0); }
+    var base = rows.reduce(function (a, r) { return a + abs(r.converted); }, 0);
+    rows.forEach(function (r) {
+      r.share = base > 0 ? abs(r.converted) / base * 100 : 0;
+    });
+    rows.sort(function (a, b) { return b.share - a.share; });
+    if (rows.length > 5) {
+      var rest = rows.slice(5);
+      var restRaw = null;
+      if (rest.every(function (r) { return r.raw != null; })) {
+        restRaw = rest.reduce(function (a, r) { return a + r.raw; }, 0);
+      }
+      rows = rows.slice(0, 5).concat([{
+        code: "其余 " + rest.length + " 种",
+        raw: restRaw,
+        converted: rest.reduce(function (a, r) { return a + r.converted; }, 0),
+        rate: null,
+        date: "",
+        stale: null,
+        share: rest.reduce(function (a, r) { return a + r.share; }, 0),
+        isRest: true
+      }]);
+    }
+    return { rows: rows, base: base, view: view };
+  }
+
   function renderNetWorth() {
     if (!P.enabled) { removeNetWorthCard(); return; }
     var left = document.querySelector("#page-assets .assets-left");
@@ -1031,8 +1187,9 @@
     var unconv = asRows(d && (d.unconverted || d.un_converted));
     var status = rateStatusOf(d) || rateStatusOf(db.rateStatus);
     var dateText = d ? (d.date || d.fetchedAt || d.fetched_at || "") : "";
+    var view = netWorthView(d);
 
-    var total = null;
+    var total = view.total;
     var rowsHtml = "";
     var missingList = [];
     var sum = 0;
@@ -1063,10 +1220,6 @@
         "<td>" + rateText + "</td></tr>";
     }).join("");
 
-    if (d && normCode(d.currency) === primary) {
-      var backendTotal = pick(d, "totalCNY", "netWorth", "total_cny", "total");
-      if (backendTotal != null && isFinite(Number(backendTotal))) total = Number(backendTotal);
-    }
     if (total == null) total = counted ? sum : null;
 
     var missing = unconv.map(function (row) {
@@ -1082,7 +1235,9 @@
     }
     var metaBits = [];
     if (dateText) metaBits.push("汇率日期 " + String(dateText).slice(0, 10));
-    if (d && d.scope === "accounts_only") metaBits.push("按账户余额口径 · 不含持仓市值与借贷");
+    if (d && d.scope === "accounts_only") {
+      metaBits.push("账户余额口径（含持仓市值）· 借入借出见下方调整");
+    }
 
     var statusHtml = status
       ? '<span class="cur-status ' + status.cls + '">' + status.text + "</span>" : "";
@@ -1091,17 +1246,216 @@
     var missHtml = missing.length
       ? '<div class="cur-nw-missing">' + missing.join("、") + " · 汇率缺失，未计入</div>" : "";
 
+    var reconHtml = reconciliationHtml(view);
+    var totalText = view.masked ? maskText("", primary)
+      : (total == null ? "—" : formatWith(total, primary));
     card.innerHTML =
       '<div class="cur-nw-head">' +
-        '<span class="cur-nw-title">净资产（账户口径 · 折算' + pm.name + " · " + primary + "）</span>" + statusHtml +
+        '<span class="cur-nw-title">总净资产（折算' + pm.name + " · " + primary + "）</span>" + statusHtml +
       "</div>" +
-      '<strong class="cur-nw-total">' + (total == null ? "—" : formatWith(total, primary)) + "</strong>" +
+      '<strong class="cur-nw-total" data-cur-net-total="' + (total == null ? "" : total) + '">' +
+        totalText + "</strong>" +
       '<div class="cur-nw-meta">' + dateHtml + "</div>" +
+      reconHtml +
       (rowsHtml
         ? '<table class="cur-nw-table"><thead><tr><th>币种</th><th>原币</th><th>折合' +
           primary + "</th><th>汇率</th></tr></thead><tbody>" + rowsHtml + "</tbody></table>"
         : '<div class="cur-nw-empty">暂无分币种明细</div>') +
       missHtml;
+    refreshFxPopover();
+  }
+
+  /* ---------- I1 问号浮层：多币种开启时显示「换算明细」 ---------- */
+  var FX_POP_ID = "cur-fx-detail-popover";
+  var fxOpen = false;
+
+  function fxEsc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function fxPopover() {
+    return document.getElementById(FX_POP_ID);
+  }
+
+  function fxRateText(row, code) {
+    var rate = row.rate;
+    if (rate == null || !isFinite(Number(rate))) return "—";
+    return Number(rate).toFixed(4);
+  }
+
+  function fxBodyHtml() {
+    var d = db.netWorth;
+    var primary = P.primary;
+    var pm = meta(primary);
+    var view = netWorthView(d);
+    var share = currencyShareRows(d, view);
+    var rows = share.rows;
+    var dateText = d ? (d.date || d.fetchedAt || d.fetched_at || "") : "";
+    asRows(d && (d.byCurrency || d.by_currency)).some(function (r) {
+      dateText = dateText || r.date || r.fetchedAt || r.fetched_at || "";
+      return !!dateText;
+    });
+
+    var mainCount = rows.length > 3 ? 2 : 1;
+    var mainBits = rows.slice(0, mainCount).map(function (r) {
+      return fxEsc(r.code) + " " + r.share.toFixed(1) + "%";
+    }).join(" · ");
+
+    var rowsHtml = rows.length ? rows.map(function (r, i) {
+      var isMain = i < mainCount && !r.isRest;
+      var rawText = r.raw == null || view.masked ? (view.masked ? maskText("", r.code) : "—")
+        : formatWith(r.raw, r.code);
+      var convText = view.masked ? maskText("", primary) : formatWith(r.converted, primary);
+      return '<div class="adp-row cur-fx-row' + (isMain ? " is-main" : "") + '"' +
+        ' data-cur-fx-row="1" data-code="' + fxEsc(r.code) + '" data-share="' +
+        r.share.toFixed(2) + '"' + (isMain ? ' data-cur-fx-main="1"' : "") + ">" +
+          "<dt>" +
+            '<b class="cur-fx-code">' + fxEsc(r.code) + "</b>" +
+            (isMain ? '<span class="cur-fx-main-tag">主要</span>' : "") +
+            '<small class="cur-fx-raw">' + rawText + "</small>" +
+          "</dt>" +
+          "<dd>" +
+            '<span class="cur-fx-conv">' + convText + "</span>" +
+            '<span class="cur-fx-share">' + r.share.toFixed(1) + "%</span>" +
+            '<small class="cur-fx-rate">' + (isMain ? "汇率 ×" + fxRateText(r, r.code) : "") + "</small>" +
+          "</dd>" +
+        "</div>";
+    }).join("") : '<div class="cur-nw-empty">暂无可折算的分币种明细</div>';
+
+    var recon = view.x == null || view.lend == null || view.borrow == null
+      ? '<div class="cur-fx-equation">总净资产 ' + view.totalText + "</div>"
+      : '<div class="cur-fx-equation">账户折算 <b>' + view.xText + "</b>" +
+          " + 借出 <b>" + view.lendText + "</b>" +
+          " − 借入 <b>" + view.borrowText + "</b>" +
+          " = 总净资产 <b>" + view.totalText + "</b></div>";
+
+    return '<div class="adp-head"><span>换算明细</span><span class="adp-hint">Esc / 点击外部关闭</span></div>' +
+      '<div class="cur-fx-meta">主货币 ' + fxEsc(primary) + " · " + fxEsc(pm.name) +
+        (dateText ? " · 汇率日期 " + fxEsc(String(dateText).slice(0, 10)) : "") + "</div>" +
+      '<div class="cur-fx-thead"><span>币种 / 原币</span><span>折合' + fxEsc(primary) + " / 占比</span></div>" +
+      '<div class="cur-fx-rows">' + rowsHtml + "</div>" +
+      '<div class="cur-fx-summary">' + recon +
+        '<div class="adp-row" data-key="lend-adjust"><dt>借出调整</dt><dd>+' +
+          view.lendText + "</dd></div>" +
+        '<div class="adp-row" data-key="borrow-adjust"><dt>借入调整</dt><dd class="cur-fx-neg">−' +
+          view.borrowText + "</dd></div>" +
+      "</div>" +
+      '<div class="cur-fx-foot">' + (mainBits ? "主要币种 " + mainBits + " · " : "") +
+        "占比按账户折算额计算，借入/借出调整后为总净资产</div>";
+  }
+
+  function fxPlace() {
+    var pop = fxPopover();
+    if (!pop || !fxOpen) return;
+    var hero = document.getElementById("assets-hero");
+    var btn = document.getElementById("asset-detail-btn");
+    if (!hero || !hero.offsetParent) { closeFxPopover(); return; }
+    var r = (btn || document.getElementById("asset-net") || hero).getBoundingClientRect();
+    var vw = window.innerWidth;
+    var vh = window.innerHeight;
+    var pw = pop.offsetWidth || 300;
+    var ph = pop.offsetHeight || 240;
+    var margin = 12;
+    var left = vw >= 900 ? r.right + 12 : r.left - 4;
+    var top = vw >= 900 ? Math.max(margin, r.top) : r.bottom + 10;
+    if (vw < 900 && top + ph > vh - 76) top = Math.max(margin, vh - ph - 76);
+    if (top + ph > vh - margin) top = Math.max(margin, vh - ph - margin);
+    left = Math.max(margin, Math.min(left, vw - pw - margin));
+    pop.style.left = Math.round(left) + "px";
+    pop.style.top = Math.round(top) + "px";
+  }
+
+  function fxBuild() {
+    var pop = fxPopover();
+    if (pop) return pop;
+    pop = document.createElement("div");
+    pop.id = FX_POP_ID;
+    pop.className = "asset-detail-popover cur-fx-popover";
+    pop.setAttribute("role", "tooltip");
+    pop.setAttribute("data-cur-skip", "1");
+    pop.hidden = true;
+    (document.body || document.documentElement).appendChild(pop);
+    return pop;
+  }
+
+  function refreshFxPopover() {
+    if (!fxOpen) return;
+    var pop = fxPopover();
+    if (!pop) return;
+    pop.innerHTML = fxBodyHtml();
+    fxPlace();
+  }
+
+  function openFxPopover() {
+    var pop = fxBuild();
+    var old = document.getElementById("asset-detail-popover");
+    if (old && window.ZhzAssetDetail && typeof window.ZhzAssetDetail.close === "function") {
+      window.ZhzAssetDetail.close();
+    }
+    pop.innerHTML = fxBodyHtml();
+    pop.hidden = false;
+    pop.classList.add("is-open");
+    fxOpen = true;
+    var btn = document.getElementById("asset-detail-btn");
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    fxPlace();
+  }
+
+  function closeFxPopover() {
+    var pop = fxPopover();
+    if (pop) {
+      pop.hidden = true;
+      pop.classList.remove("is-open");
+    }
+    fxOpen = false;
+    var btn = document.getElementById("asset-detail-btn");
+    if (btn) btn.setAttribute("aria-expanded", "false");
+  }
+
+  function fxFrom(target) {
+    var el = target;
+    while (el && el !== document.body) {
+      if (el.id === "asset-detail-btn") return "btn";
+      if (el.id === FX_POP_ID) return "pop";
+      el = el.parentNode;
+    }
+    return "";
+  }
+
+  function initFxInterceptor() {
+    document.addEventListener("click", function (e) {
+      if (!P.enabled) return;
+      var where = fxFrom(e && e.target);
+      if (where === "btn") {
+        e.preventDefault();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        e.stopPropagation();
+        if (fxOpen) closeFxPopover(); else openFxPopover();
+        return;
+      }
+      if (where === "pop") return;
+      if (fxOpen) closeFxPopover();
+    }, true);
+    document.addEventListener("pointerdown", function (e) {
+      if (!P.enabled || !fxOpen) return;
+      var where = fxFrom(e && e.target);
+      if (where === "btn" || where === "pop") return;
+      closeFxPopover();
+    }, true);
+    document.addEventListener("keydown", function (e) {
+      if (!P.enabled || !fxOpen || !e) return;
+      if (e.key === "Escape" || e.keyCode === 27) {
+        e.preventDefault();
+        if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        var btn = document.getElementById("asset-detail-btn");
+        closeFxPopover();
+        if (btn && btn.focus) btn.focus();
+      }
+    }, true);
+    window.addEventListener("resize", fxPlace, { passive: true });
+    window.addEventListener("scroll", fxPlace, { passive: true, capture: true });
   }
 
   /* ==================== 十、设置区注入（#settings-modal） ==================== */
@@ -1265,6 +1619,7 @@
   }
 
   var intervalId = 0;
+  var lastHeroNetText = "";
 
   function arm() {
     syncFromAppState(true);
@@ -1280,6 +1635,14 @@
       intervalId = window.setInterval(function () {
         syncFromAppState(true);
         syncHeroCurrency(); // 只查 1 个 class，成本可忽略
+        // hero 金额动画/刷新后，让折算卡的总额跟着同一个总净资产走
+        var heroNet = document.getElementById("asset-net");
+        var heroText = heroNet ? String(heroNet.textContent || "").trim() : "";
+        if (heroText !== lastHeroNetText) {
+          lastHeroNetText = heroText;
+          if (db.netWorth) renderNetWorth();
+          else refreshFxPopover();
+        }
       }, 4000);
     }
   }
@@ -1288,6 +1651,7 @@
     teardownTexts();
     restoreGroupTotals();
     syncHeroCurrency(true);
+    closeFxPopover();
     removeNetWorthCard();
     removeControls();
     if (intervalId) {
@@ -1384,6 +1748,7 @@
     db.ready = true;
 
     buildSettings();
+    initFxInterceptor();
 
     observer = new MutationObserver(function (records) {
       if (!P.enabled || suppress) return;
@@ -1445,6 +1810,10 @@
       renderNetWorth: function () { removeNetWorthCard(); renderNetWorth(); },
       rescan: function () { scheduleScan(document.body); },
       reload: function () { loadCurrencies(); loadNetWorth(); },
+      netWorthView: netWorthView,
+      currencyShareRows: currencyShareRows,
+      openFxDetail: openFxPopover,
+      closeFxDetail: closeFxPopover,
       teardown: function () { disarm(); },
       prefs: function () {
         return { enabled: P.enabled, primary: P.primary, apiOk: P.apiOk, supported: P.supported.length };
