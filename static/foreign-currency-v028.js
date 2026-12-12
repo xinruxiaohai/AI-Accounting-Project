@@ -1,6 +1,6 @@
 /* 智汇账 · v0.16.28（B2）·「我的」页外币入口 + 外币视图浮层
  * --------------------------------------------------------------------------
- * 边界：只改本文件与 static/foreign-currency-v028.css、templates/index.html 的一张卡；
+ * 边界：只改本文件与 static/foreign-currency-v028.css；
  *      不碰 script.js / style.css / mobile-layout-v025.css / currency-v027.js。
  *
  * 职责：
@@ -10,8 +10,12 @@
  *      原币金额、折合主货币金额、汇率与汇率日期、stale / missing 标注。
  *   3. 手机页式全屏浮层（CSS 控制，z-index 低于底栏与记账键）、桌面居中弹窗；
  *      关闭后恢复焦点与页面滚动位置。
+ *   4. （C1 增强）顶部「当前币种构成」：主货币 + 各币种原币合计 / 折合主货币 /
+ *      占比；每行「设为主货币」按钮 → 二次确认 → POST /api/currency-pref →
+ *      调 __curV028.applyPref 让全站刷新（并派发 currency:pref-changed）→ 即时重绘本页。
  *
- * 容错：pref 读不到（401/404/异常）时卡片保持隐藏，不 console.error、不影响既有页面。
+ * 容错：pref 读不到（401/404/异常）时卡片保持隐藏，不 console.error、不影响既有页面；
+ *      切换失败只出错误提示，不改写任何状态、不崩界面。
  */
 (function () {
   "use strict";
@@ -29,7 +33,10 @@
     supported: [],
     open: false,
     busy: false,
-    data: null
+    data: null,
+    switching: false,    /* 正在切换主货币（防重复提交） */
+    confirmCode: "",     /* 二次确认待切换的币种 */
+    prefChangeCount: 0   /* 本模块收到 currency:pref-changed 的次数（验收用） */
   };
 
   /* 常用币种兜底元数据（pref.supported 缺失时用；与 currency-v027 的符号口径一致） */
@@ -60,6 +67,21 @@
         if (!res || !res.ok) throw new Error("HTTP " + (res && res.status));
         return res.json();
       });
+  }
+
+  function postJSON(url, body) {
+    return fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(body)
+    }).then(function (res) {
+      if (!res || !res.ok) throw new Error("HTTP " + (res && res.status));
+      return res.json();
+    }).then(function (d) {
+      if (!d || d.ok === false) throw new Error((d && d.error) || "保存失败");
+      return d;
+    });
   }
 
   function metaOf(code) {
@@ -96,6 +118,49 @@
     var n = Number(v);
     if (v == null || v === "" || !isFinite(n)) return "未折算";
     return "≈ " + money(n, pmeta);
+  }
+
+  /* 组/构成使用的币种元数据：符号优先取接口，小数位与既有分组明细保持 2 位口径 */
+  function currencyMetaOf(code, apiSymbol) {
+    var m = metaOf(code);
+    if (apiSymbol) m.symbol = String(apiSymbol);
+    m.decimals = 2;
+    return m;
+  }
+
+  var CODE_NAMES = {
+    CNY: "人民币", USD: "美元", EUR: "欧元", JPY: "日元", KRW: "韩元",
+    GBP: "英镑", HKD: "港币", TWD: "新台币", SGD: "新加坡元", AUD: "澳元",
+    CAD: "加元", CHF: "瑞士法郎", RUB: "卢布", THB: "泰铢", INR: "印度卢比"
+  };
+
+  function currencyName(code) {
+    var upper = String(code || "").toUpperCase();
+    var hit = null;
+    (state.supported || []).some(function (m) {
+      if (m && String(m.code).toUpperCase() === upper) { hit = m; return true; }
+      return false;
+    });
+    if (hit && hit.name) return String(hit.name);
+    return CODE_NAMES[upper] || upper;
+  }
+
+  /* 浮层内 Toast：不碰全局 #toast-stack，深色主题下也保证可读 */
+  function notify(text, kind) {
+    if (!overlay) return;
+    var t = overlay.querySelector(".fc-toast");
+    if (!t) {
+      t = el("div", "fc-toast");
+      t.setAttribute("role", "status");
+      t.setAttribute("aria-live", "polite");
+      overlay.appendChild(t);
+    }
+    t.textContent = String(text || "");
+    t.className = "fc-toast is-visible" + (kind === "error" ? " is-error" : "");
+    if (t._timer) clearTimeout(t._timer);
+    t._timer = setTimeout(function () {
+      t.classList.remove("is-visible");
+    }, 2800);
   }
 
   /* ==================== 二、卡片显隐 ==================== */
@@ -241,6 +306,7 @@
 
   function closeOverlay() {
     if (!state.open) return;
+    closeConfirm();
     state.open = false;
     overlay.classList.remove("is-visible");
     document.documentElement.classList.remove("fc-open");
@@ -329,11 +395,112 @@
     return box;
   }
 
+  /* ==================== 五·B、当前币种构成一览（C1） ==================== */
+
+  function setPrimaryButton(code, name) {
+    var b = el("button", "fc-comp-set", "设为主货币");
+    b.type = "button";
+    b.setAttribute("data-code", code);
+    b.setAttribute("aria-label", "将主货币切换为 " + (name || code));
+    b.addEventListener("click", function () { askSwitchPrimary(code); });
+    return b;
+  }
+
+  function compRow(code, name, rawText, subText, flagText, isPrimary, isMissing) {
+    var row = el("div", "fc-comp-row" +
+      (isPrimary ? " is-primary" : "") + (isMissing ? " is-missing" : ""));
+    row.setAttribute("data-code", code);
+
+    var id = el("div", "fc-comp-id");
+    id.appendChild(el("span", "fc-comp-code", code));
+    id.appendChild(el("span", "fc-comp-name", name));
+    row.appendChild(id);
+
+    var val = el("div", "fc-comp-val");
+    val.appendChild(el("b", null, rawText));
+    if (subText) val.appendChild(el("small", null, subText));
+    row.appendChild(val);
+
+    if (isPrimary) row.appendChild(el("span", "fc-comp-flag", "当前主货币"));
+    else row.appendChild(setPrimaryButton(code, name));
+    return row;
+  }
+
+  function compositionSection(data) {
+    var groups = Array.isArray(data.groups) ? data.groups : [];
+    var missing = Array.isArray(data.missing) ? data.missing : [];
+    var pmeta = metaOf(state.primary);
+    var primaryCode = pmeta.code;
+
+    var sec = el("section", "fc-composition");
+    sec.id = "fc-composition";
+    sec.setAttribute("data-primary", primaryCode);
+
+    var head = el("div", "fc-comp-head");
+    var heading = el("div", "fc-comp-heading");
+    heading.appendChild(el("h3", "fc-comp-title", "当前币种构成"));
+    var codes = groups.map(function (g) {
+      return g && g.code ? String(g.code).toUpperCase() : "";
+    }).concat(missing.map(function (m) {
+      return m ? String(m.code || m.currency || "").toUpperCase() : "";
+    })).filter(function (c) { return c && c !== primaryCode; });
+    heading.appendChild(el("p", "fc-comp-sub",
+      "主货币 " + pmeta.symbol + " " + primaryCode + " · 共 " +
+      (codes.length + 1) + " 种币种 · 按账户余额折算"));
+    head.appendChild(heading);
+    head.appendChild(el("span", "fc-comp-live", "实时"));
+    sec.appendChild(head);
+
+    /* 折合合计只累加有可用汇率的账户合计，与后端 missing 不按 0 混入的口径一致 */
+    var totalConverted = 0;
+    groups.forEach(function (g) {
+      var v = Number(g && g.accountConverted);
+      if (g && isFinite(v)) totalConverted += v;
+    });
+
+    var list = el("div", "fc-comp-list");
+    list.appendChild(compRow(primaryCode, currencyName(primaryCode) + " · 基准币种",
+      "—", "折算基准", "", true, false));
+
+    groups.forEach(function (g) {
+      if (!g || !g.code) return;
+      var code = String(g.code).toUpperCase();
+      var gm = currencyMetaOf(code, g.symbol);
+      var conv = Number(g.accountConverted);
+      var pct = (isFinite(conv) && totalConverted > 0) ? (conv / totalConverted * 100) : null;
+      var sub = convertedText(g.accountConverted, pmeta) +
+        (pct != null ? " · " + fmtNum(pct, 1) + "%" : "");
+      list.appendChild(compRow(code, g.name || code, money(g.accountRaw, gm), sub, "", false, false));
+    });
+
+    missing.forEach(function (m) {
+      if (!m) return;
+      var code = String(m.code || m.currency || "").toUpperCase();
+      if (!code) return;
+      var gm = currencyMetaOf(code, m.symbol);
+      list.appendChild(compRow(code, m.name || code,
+        money(m.accountRaw, gm), "未折算 · 缺可用汇率", "", false, true));
+    });
+
+    sec.appendChild(list);
+
+    var foot = el("div", "fc-comp-foot");
+    foot.appendChild(el("span", null, "折合 " + primaryCode + " 合计（账户余额）"));
+    foot.appendChild(el("b", null, totalConverted > 0 ? money(totalConverted, pmeta) : "—"));
+    sec.appendChild(foot);
+    sec.appendChild(el("p", "fc-comp-hint",
+      "点币种右侧「设为主货币」即可切换，切换前会再确认一次。"));
+    return sec;
+  }
+
   function renderData(data) {
     var groups = Array.isArray(data.groups) ? data.groups : [];
     var pmeta = metaOf(state.primary);
     els.body.setAttribute("data-state", groups.length ? "ready" : "empty");
     els.body.textContent = "";
+
+    /* 顶部固定展示「当前币种构成」，即使暂无明细也看得见主货币 */
+    els.body.appendChild(compositionSection(data));
 
     if (!groups.length) {
       els.body.appendChild(emptyBox());
@@ -433,6 +600,129 @@
     return box;
   }
 
+  /* ==================== 五·C、切换主货币：二次确认 + POST（C1） ==================== */
+
+  function ensureConfirm() {
+    if (els.confirm) return els.confirm;
+
+    var box = el("div", "fc-confirm");
+    box.hidden = true;
+    var dlg = el("div", "fc-confirm-box");
+    dlg.setAttribute("role", "alertdialog");
+    dlg.setAttribute("aria-modal", "true");
+    dlg.setAttribute("aria-labelledby", "fc-confirm-title");
+    dlg.setAttribute("aria-describedby", "fc-confirm-desc");
+
+    var title = el("h3", "fc-confirm-title", "切换主货币");
+    title.id = "fc-confirm-title";
+    els.confirmDesc = el("div", "fc-confirm-desc");
+    els.confirmDesc.id = "fc-confirm-desc";
+    var note = el("p", "fc-confirm-note",
+      "切换后全站金额按新主货币重新折算显示；账户原币金额不会被改写。");
+
+    var actions = el("div", "fc-confirm-actions");
+    var cancel = el("button", "fc-confirm-cancel", "取消");
+    cancel.type = "button";
+    cancel.addEventListener("click", closeConfirm);
+    var ok = el("button", "fc-confirm-ok", "确认切换");
+    ok.type = "button";
+    ok.addEventListener("click", function () {
+      var code = state.confirmCode;
+      closeConfirm();
+      if (code) doSwitchPrimary(code);
+    });
+    actions.appendChild(cancel);
+    actions.appendChild(ok);
+
+    dlg.appendChild(title);
+    dlg.appendChild(els.confirmDesc);
+    dlg.appendChild(note);
+    dlg.appendChild(actions);
+    box.appendChild(dlg);
+    box.addEventListener("click", function (e) { if (e.target === box) closeConfirm(); });
+
+    overlay.appendChild(box);
+    els.confirm = box;
+    els.confirmOk = ok;
+    return box;
+  }
+
+  function askSwitchPrimary(code) {
+    var target = String(code || "").toUpperCase();
+    if (!target || target === state.primary || state.switching) return;
+    ensureConfirm();
+    state.confirmCode = target;
+    els.confirmDesc.textContent = "";
+    els.confirmDesc.appendChild(el("span", null, "确定把主货币从 "));
+    els.confirmDesc.appendChild(el("b", null, state.primary));
+    els.confirmDesc.appendChild(el("span", null, " 切换为 "));
+    els.confirmDesc.appendChild(el("b", null, target));
+    els.confirmDesc.appendChild(el("span", null, "（" + currencyName(target) + "）吗？"));
+    els.confirm.hidden = false;
+    els.confirm.classList.add("is-visible");
+    try { els.confirmOk.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+  }
+
+  function closeConfirm() {
+    if (!els.confirm) return;
+    els.confirm.hidden = true;
+    els.confirm.classList.remove("is-visible");
+    state.confirmCode = "";
+  }
+
+  function dispatchPrefChanged(pref) {
+    var detail = {
+      ok: true,
+      enabled: pref && typeof pref.enabled === "boolean" ? pref.enabled : state.enabled,
+      primary: (pref && pref.primary) || state.primary,
+      supported: (pref && Array.isArray(pref.supported)) ? pref.supported : state.supported
+    };
+    try {
+      window.dispatchEvent(new CustomEvent("currency:pref-changed", { detail: detail }));
+    } catch (e) {
+      try {
+        var ev = document.createEvent("CustomEvent");
+        ev.initCustomEvent("currency:pref-changed", false, false, detail);
+        window.dispatchEvent(ev);
+      } catch (e2) { /* 老浏览器忽略 */ }
+    }
+  }
+
+  function doSwitchPrimary(code) {
+    var target = String(code || "").toUpperCase();
+    if (!target || target === state.primary || state.switching) return;
+    state.switching = true;
+    notify("正在切换主货币为 " + target + "…", "info");
+
+    postJSON("/api/currency-pref", { enabled: true, primary: target })
+      .then(function (pref) {
+        state.switching = false;
+        state.enabled = !!(pref && pref.enabled);
+        state.primary = (pref && pref.primary) ? String(pref.primary).toUpperCase() : target;
+        if (Array.isArray(pref && pref.supported)) state.supported = pref.supported;
+        applyEnabled();
+
+        /* 借 currency-v027 的公开出口让全站金额/符号跟随；applyPref 内部会派发事件 */
+        var applied = false;
+        try {
+          if (window.__curV028 && typeof window.__curV028.applyPref === "function") {
+            window.__curV028.applyPref(pref, { from: "api" });
+            applied = true;
+          }
+        } catch (e) { applied = false; }
+        if (!applied) dispatchPrefChanged(pref);
+
+        if (els.primary) els.primary.textContent = primaryLabel(state.primary);
+        notify("已切换主货币为 " + state.primary, "success");
+        if (state.open && state.enabled) loadData();
+      })
+      .catch(function (err) {
+        state.switching = false;
+        /* 只提示，不改本地状态、不关浮层，界面保持可用 */
+        notify("切换失败：" + ((err && err.message) || "请稍后重试"), "error");
+      });
+  }
+
   /* ==================== 六、启动 ==================== */
 
   function boot() {
@@ -469,6 +759,7 @@
 
     window.addEventListener("currency:pref-changed", function (e) {
       var d = (e && e.detail) || {};
+      state.prefChangeCount++;
       state.loaded = true;
       state.enabled = !!d.enabled;
       if (d.primary) state.primary = String(d.primary).toUpperCase();
@@ -492,6 +783,13 @@
     state: state,
     refresh: fetchPref,
     open: openOverlay,
-    close: closeOverlay
+    close: closeOverlay,
+    /* 以下仅用于自动化验收：受控触发二次确认，不绕过 POST 与状态更新 */
+    askSwitch: askSwitchPrimary,
+    confirmSwitch: function () {
+      if (els.confirm && !els.confirm.hidden && els.confirmOk) els.confirmOk.click();
+    },
+    cancelSwitch: closeConfirm,
+    composition: function () { return document.getElementById("fc-composition"); }
   };
 })();

@@ -1,0 +1,614 @@
+/* ==========================================================================
+ * 智汇账 · 记一笔「内置数字键盘 + 竞品版式」补丁（record-keypad v031）
+ * 文件：static/record-keypad-v031.css
+ * 作者：G1（2026-12-12）
+ * --------------------------------------------------------------------------
+ * 设计约束（与实现规格 §3 / §6 对齐）：
+ *   1) 版式规则**全部**写在 @media (max-width: 768px) 内，桌面端（>=769px）一条都不命中；
+ *   2) 只新增 .rk-* / #record-keypad 选择器；对被复用的既有组件（.cat-item / .amount-chip /
+ *      #amount 等）仅在移动端覆盖皮肤，不改任何行为；
+ *   3) 选择器统一带 #record-modal 前缀，保证压过 style.css:15940 与
+ *      mobile-layout-v025.css 里的 !important —— 本文件是 <head>/末尾最后一个 CSS。
+ *   4) 不改 DOM 结构就完成的排版，靠 flex + order；结构改动只在 index.html 的
+ *      #record-modal 内部（分段 pill class、金额列 id、账户卡壳、键盘容器）。
+ * ========================================================================== */
+
+:root {
+  --rk-orange: #f97316;                      /* 项目既有橙（style.css:9652 / 9673） */
+  --rk-orange-ink: #ea580c;
+  --rk-orange-soft: rgba(249, 115, 22, 0.12);
+  --rk-blue-grad: linear-gradient(135deg, #5b9cf8 0%, #2f6fe4 100%);
+  --rk-key-h: 54px;                          /* 键盘键高（>=44px 触摸目标） */
+  --rk-key-gap: 6px;
+}
+
+/* 键盘容器：默认不占位。桌面端 / 手机端切换由 record-keypad-v031.js 的 hidden 属性控制，
+   这里再兜一层，防止任何 display:block 规则把桌面端撑开。 */
+#record-keypad {
+  display: none;
+}
+#record-keypad[hidden] {
+  display: none !important;
+}
+
+/* ==========================================================================
+ * 手机端（<=768px）：整页重排
+ * ========================================================================== */
+@media (max-width: 768px) {
+  /* ---------- 1. 弹窗外壳：header 固定 / body 滚 / 键盘贴底 ---------- */
+  #record-modal .modal-content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  #record-modal .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    /* 压过 style.css:15940 的 88px 吸底留白（键盘接管了 footer 的活） */
+    padding: 6px 14px 8px !important;
+  }
+
+  /* footer（保存 / 取消 / 连续记账开关）整体收起：保存与再记已内置到键盘。
+     #save-btn 仍在 DOM 中，element.click() 照常触发 saveRecord()。 */
+  #record-modal .modal-footer {
+    display: none !important;
+  }
+
+  /* ---------- 2. 表单骨架：form 纵向 flex，.row 用 display:contents 打散 ----------
+     作用：让 .mb-3（分段 pill）与 .row 里所有 .col-* 变成同一个 flex 容器的子项，
+     于是单个 order 就能跨层级排序，不用搬 DOM、不用动 .row 的网格语义。
+     桌面端这条不命中，Bootstrap 2 列布局完全不变。 */
+  #record-modal #record-form {
+    display: flex;
+    flex-direction: column;
+  }
+  #record-modal #record-form > .row.g-3 {
+    display: contents;
+  }
+  #record-modal #record-form > .row.g-3 > [class*="col-"] {
+    width: 100% !important;
+    max-width: none !important;
+    flex: 0 0 auto;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* 兜底：其他 agent 后续往记一笔里注入的新区块（如「标签 / 分期」）没有 order 时，
+     默认排到次级区（不计入统计之前），不会插到分段 pill 与分类网格之间。
+     下面带 id 的显式 order 规则特异性更高、写在后面，会盖过这一条。 */
+  #record-form > *:not(.mb-3):not(.row) {
+    order: 85;
+  }
+  #record-form > .row.g-3 > *:not([id]) {
+    order: 85;
+  }
+
+  /* ---------- 3. order：竞品从上到下的顺序 ---------- */
+  #record-modal #record-form > .mb-3 {
+    order: -10;
+  }
+  #record-modal #category-col {
+    order: 10;
+  }
+  #record-modal #amount-col {
+    order: 30;
+  }
+  #record-modal #note-col {
+    order: 40;
+  }
+  #record-modal #amount-shortcut-col {
+    order: 45;
+  }
+  #record-modal #time-col {
+    order: 50;
+  }
+  #record-modal #account-col {
+    order: 60;
+  }
+  #record-modal #to-account-wrap {
+    order: 62;
+  }
+  /* 币种选择器由 currency-v027.js 运行时注入到 #amount-shortcut-col 之前，
+     不补 order 就会掉到最前面（规格 §3.1 / R2） */
+  #record-modal #cur-record-col {
+    order: 75;
+    margin: 4px 0 !important;
+  }
+  #record-modal #contact-col,
+  #record-modal #debt-direction-wrap,
+  #record-modal #debt-due-wrap,
+  #record-modal #debt-interest-wrap,
+  #record-modal #debt-voucher-wrap {
+    order: 70;
+  }
+  #record-modal #fee-wrap {
+    order: 80;
+  }
+  #record-modal #exclude-stats-col {
+    order: 90;
+    margin-top: 8px !important;
+  }
+
+  /* ---------- 4. 分段 pill（支出 / 收入 / 转账 / 借贷） ----------
+     radio 的 id / name / value 一个字没改，:checked + label 纯 CSS 出选中态。 */
+  #record-modal #record-form > .mb-3 {
+    margin: 0 0 8px !important;
+  }
+  #record-modal #record-form > .mb-3 > .form-label {
+    display: none;                       /* 竞品没有「收支类型」这行小标题 */
+  }
+  #record-modal .rk-seg {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface-3);
+  }
+  #record-modal .rk-seg .btn-check {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+    width: 1px;
+    height: 1px;
+  }
+  #record-modal .rk-seg .rk-seg-item {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 8px 0 !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--text-muted) !important;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.1;
+    text-align: center;
+    white-space: nowrap;
+    transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  }
+  #record-modal .rk-seg .btn-check:checked + .rk-seg-item {
+    background: var(--surface) !important;
+    color: var(--text-strong) !important;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12) !important;
+  }
+  [data-theme="dark"] #record-modal .rk-seg .btn-check:checked + .rk-seg-item {
+    /* 深色下选中项要比容器更亮一档，否则「选中」看不出来 */
+    background: var(--line) !important;
+    color: var(--text-strong) !important;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36) !important;
+  }
+
+  /* ---------- 5. 分类网格：5 列、去边框、只让名称变橙 ---------- */
+  #record-modal #category-col {
+    margin: 0 0 2px !important;
+  }
+  #record-modal #category-col > .form-label {
+    display: none;
+  }
+  #record-modal #recent-cats-wrap {
+    margin: 0 0 4px;
+  }
+  #record-modal #category-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 3px 2px !important;
+    padding: 0 0 2px !important;
+    /* 21 个支出分类自然高度约 350px，会把这行超大金额顶到首屏之外
+       （点键盘时就看不见金额）。这里封顶 3 行、分类区自己滚，
+       大金额与工具条始终留在首屏。 */
+    max-height: 214px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  #record-modal #cat-picker .cat-item {
+    min-height: 68px;
+    padding: 6px 1px 4px;
+    gap: 4px;
+    border: 0 !important;
+    border-radius: 12px;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+  #record-modal #cat-picker .cat-item:hover {
+    background: var(--surface-2) !important;
+    box-shadow: none !important;
+  }
+  #record-modal #cat-picker .cat-item.is-active {
+    background: var(--rk-orange-soft) !important;
+    box-shadow: none !important;
+  }
+  #record-modal #cat-picker .cat-item.is-active .cat-item-name {
+    color: var(--rk-orange-ink);
+    font-weight: 600;
+  }
+  #record-modal #cat-picker .cat-item-name {
+    font-size: 11px;
+    line-height: 1.1;
+  }
+  #record-modal #cat-picker .cat-item-more {
+    top: 3px;
+    right: 1px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: rgba(148, 163, 184, 0.25);
+    font-size: 9px;
+    line-height: 14px;
+  }
+  #record-modal #category-flyout {
+    width: 216px;
+    max-width: calc(100vw - 40px);
+    border-radius: 14px;
+  }
+  #record-modal #category-hint {
+    display: inline-block;
+    margin: 2px 0 0;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--rk-orange-soft);
+    color: var(--rk-orange-ink);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  /* ---------- 6. 大金额区（右对齐超大橙字） ---------- */
+  #record-modal #amount-col {
+    margin: 6px 0 0 !important;
+  }
+  #record-modal #amount-col > .form-label {
+    display: none;
+  }
+  #record-modal #amount-col .input-group {
+    display: flex;
+    flex-wrap: nowrap;          /* Bootstrap 的 .input-group 默认 wrap，会把 ¥ 与数字拆成两行 */
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #record-modal #amount-col .input-group-text {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--rk-orange);
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  #record-modal #amount-col #amount {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    text-align: right;
+    font-size: 40px !important;   /* 压过 style.css:15234 的 input{font-size:16px!important} */
+    font-weight: 700;
+    line-height: 1.16;
+    letter-spacing: -0.5px;
+    color: var(--rk-orange);
+    caret-color: transparent;
+  }
+  #record-modal #amount-col #amount:focus {
+    box-shadow: none;
+  }
+  #record-modal #amount-col #amount::placeholder {
+    color: var(--text-dim);
+    font-size: 20px !important;
+    font-weight: 500;
+  }
+  #record-modal #amount-col #amount-hint {
+    min-height: 16px;
+    margin: 2px 0 0;
+    font-size: 12px;
+    text-align: right;
+  }
+
+  /* ---------- 7. 工具条：备注占位 / 常用金额 / 时间 都降级成无边框细行 ---------- */
+  #record-modal #note-col {
+    margin: 0 !important;
+  }
+  #record-modal #note-col > .form-label {
+    display: none;
+  }
+  #record-modal #note-col #note {
+    height: 32px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    /* 字号保持 16px：<16px 的输入框在 iOS 聚焦时会放大整页（style.css:15234） */
+  }
+  #record-modal #note-col #note:focus {
+    box-shadow: none;
+  }
+  #record-modal #amount-shortcut-col {
+    margin: 2px 0 0 !important;
+  }
+  #record-modal #amount-shortcuts {
+    gap: 6px;
+  }
+  #record-modal #amount-shortcuts .amount-chip {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  #record-modal #time-col {
+    margin: 0 !important;
+  }
+  #record-modal #time-col > .form-label {
+    display: none;
+  }
+  #record-modal #record-time {
+    width: auto;
+    max-width: 100%;
+    height: 30px;
+    padding: 0 2px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+  }
+
+  /* ---------- 8. 账户卡（转账态：蓝卡 + 灰卡 + 交换钮） ---------- */
+  #record-modal #account-col,
+  #record-modal #to-account-wrap {
+    margin: 2px 0 0 !important;
+  }
+  #record-modal #account-col > .form-label,
+  #record-modal #to-account-wrap > .form-label {
+    display: none;
+  }
+  #record-modal .rk-acct-card {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--surface-2);
+    overflow: hidden;
+  }
+  #record-modal .rk-acct-tag {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    color: var(--text-muted);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  #record-modal .rk-acct-card .rk-acct-select {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+    padding: 0 16px 0 0;
+    border: 0;
+    background-color: transparent;
+    background-position: right 0 center;
+    background-size: 12px;
+    box-shadow: none;
+    color: var(--text-strong);
+    font-weight: 600;
+  }
+  #record-modal .rk-acct-card .rk-acct-select:focus {
+    box-shadow: none;
+  }
+  #record-modal .rk-acct-amount {
+    display: none;
+    flex: 0 0 auto;
+    font-size: 15px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 转账态：转出蓝渐变卡 */
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out {
+    border-color: transparent;
+    background: var(--rk-blue-grad);
+    box-shadow: 0 8px 20px rgba(47, 111, 228, 0.26);
+    padding: 12px 14px;
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-tag {
+    background: rgba(255, 255, 255, 0.24);
+    color: #fff;
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-select {
+    color: #fff;
+    background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23ffffff'%3e%3cpath d='M8 11 3.5 6.5h9z'/%3e%3c/svg%3e");
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-select option {
+    color: #0f172a;
+    background: #fff;
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-amount {
+    display: block;
+    color: #fff;
+  }
+  /* 卡内水印（只在转账态，避免非转账时的普通账户行出现大字） */
+  #record-modal[data-type="transfer"] .rk-acct-card.is-out::after {
+    content: "支";
+    position: absolute;
+    right: 0;
+    bottom: -16px;
+    color: rgba(255, 255, 255, 0.18);
+    font-size: 64px;
+    font-weight: 800;
+    line-height: 1;
+    pointer-events: none;
+  }
+
+  /* 转账态：把备注 / 常用金额 / 时间挪到双卡之后（纯 order，不删任何字段），
+     让首屏读起来是「金额 → 转出卡 → 转入卡 → 手续费」，与竞品一致；
+     备注、时间、常用金额仍然都在，只是排到双卡下面。 */
+  #record-modal[data-type="transfer"] #note-col {
+    order: 65;
+    margin-top: 8px !important;
+  }
+  #record-modal[data-type="transfer"] #amount-shortcut-col {
+    order: 66;
+  }
+  #record-modal[data-type="transfer"] #time-col {
+    order: 67;
+    margin-top: 4px !important;
+  }
+
+  /* 转账态：转入灰卡 */
+  #record-modal[data-type="transfer"] .rk-acct-card.is-in .rk-acct-amount {
+    display: block;
+    color: var(--text-strong);
+  }
+
+  /* 交换钮：夹在两张卡中间的圆钮，只交换两个 select 的 value */
+  #record-modal .rk-swap {
+    display: none;
+    position: relative;
+    z-index: 2;
+    width: 38px;
+    height: 38px;
+    margin: -19px auto;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--rk-orange-ink);
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+  }
+  #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
+    display: block;
+  }
+
+  /* ---------- 9. 借贷 / 手续费 / 不计入统计：保留原样，只收紧间距 ---------- */
+  #record-modal #contact-col,
+  #record-modal #debt-direction-wrap,
+  #record-modal #debt-due-wrap,
+  #record-modal #debt-interest-wrap,
+  #record-modal #debt-voucher-wrap,
+  #record-modal #fee-wrap {
+    margin: 6px 0 0 !important;
+  }
+
+  /* ---------- 10. 底部内置数字键盘 ---------- */
+  #record-modal #record-keypad {
+    display: block;
+    flex: 0 0 auto;
+    position: relative;
+    z-index: 4;
+    padding: 8px 10px calc(8px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--line);
+    background: var(--surface);
+  }
+  #record-modal #record-keypad[hidden] {
+    display: none !important;
+  }
+  #record-modal .rk-pad {
+    display: grid;
+    gap: var(--rk-key-gap);
+  }
+  #record-modal .rk-pad[hidden] {
+    display: none !important;
+  }
+  #record-modal .rk-pad-num {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: var(--rk-key-h);
+  }
+  /* 算式层：5 列 × 4 行（数字 + 运算符一屏可选，输 15.5+20*2 不用来回切层），
+     右列最后两行是竖长橙键「保存」，与数字层同款。 */
+  #record-modal .rk-pad-fx {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-auto-rows: 48px;
+  }
+  #record-modal .rk-key {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--text-strong);
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+    transition: background 0.12s ease, transform 0.1s ease;
+  }
+  #record-modal .rk-key:active {
+    transform: scale(0.96);
+    background: var(--surface-3);
+  }
+  #record-modal .rk-key:focus,
+  #record-modal .rk-key:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+  #record-modal .rk-key.rk-del,
+  #record-modal .rk-key.rk-again,
+  #record-modal .rk-key.rk-fx,
+  #record-modal .rk-key.rk-back,
+  #record-modal .rk-key.rk-clear {
+    background: var(--surface-3);
+    color: var(--text-muted);
+    font-size: 15px;
+  }
+  #record-modal .rk-key.rk-del {
+    font-size: 19px;
+  }
+  #record-modal .rk-key.rk-save {
+    background: linear-gradient(180deg, #fb923c, #f97316);
+    color: #fff;
+    font-size: 16px;
+    font-weight: 700;
+    box-shadow: 0 6px 16px rgba(249, 115, 22, 0.32);
+  }
+  #record-modal .rk-key.rk-save:active {
+    background: linear-gradient(180deg, #f97316, #ea580c);
+  }
+  /* 数字层：保存键贯穿第 2、3 两行（竞品同款竖长橙键） */
+  #record-modal .rk-pad-num .rk-save {
+    grid-column: 4;
+    grid-row: 2 / span 2;
+  }
+  /* 算式层：保存键竖跨第 3、4 行最右列 */
+  #record-modal .rk-pad-fx .rk-save {
+    grid-column: 5;
+    grid-row: 3 / span 2;
+  }
+  #record-modal .rk-pad-fx .rk-key {
+    font-size: 20px;
+  }
+  #record-modal .rk-pad-fx .rk-key.rk-fx-key {
+    font-size: 14px;
+  }
+}
+
+/* 横屏手机（宽 844 这类）走桌面版式，这里只在真的矮屏时收紧键盘高度，防止撑破 */
+@media (max-width: 768px) and (max-height: 560px) {
+  :root {
+    --rk-key-h: 44px;
+  }
+}

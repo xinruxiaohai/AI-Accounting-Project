@@ -1,0 +1,624 @@
+/* ==========================================================================
+ * v0.16.31 · H1 · 手机端「账户详情页」竞品版式（纯视觉层，配套 account-page-v031.js）
+ *
+ * 全部规则关在 @media (max-width:1023.98px) 内，且绝大多数再以
+ * #page-assets.is-account-open 门控 —— 桌面 / 平板（>1023.98px）零命中、零影响。
+ * 不覆盖三态显隐（mobile-stack-v0152.css:236-240），不改任何既有文件的选择器语义。
+ * ========================================================================== */
+
+@media (max-width: 1023.98px) {
+  /* ---------- 0) 主题令牌：一处定义，深色只换值 ---------- */
+  #page-assets.is-account-open {
+    --acc-page-bg: #eef3fb;
+    --acc-card-bg: #ffffff;
+    --acc-card-line: rgba(15, 23, 42, 0.06);
+    --acc-ink: #0f172a;
+    --acc-ink-soft: #7b8798;
+    --acc-head-from: #dbe9ff;
+    --acc-head-mid: #eef5ff;
+    --acc-head-to: #ffffff;
+    --acc-head-btn: rgba(255, 255, 255, 0.78);
+    --acc-bar-bg: #ffffff;
+    --acc-bar-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  }
+
+  :root[data-theme="dark"] #page-assets.is-account-open,
+  :root[data-mode="dark"] #page-assets.is-account-open,
+  body[data-mode="dark"] #page-assets.is-account-open {
+    --acc-page-bg: #0b1220;
+    --acc-card-bg: #182233;
+    --acc-card-line: rgba(255, 255, 255, 0.07);
+    --acc-ink: #e2e8f0;
+    --acc-ink-soft: #94a3b8;
+    --acc-head-from: #16233a;
+    --acc-head-mid: #142034;
+    --acc-head-to: #131c2b;
+    --acc-head-btn: rgba(255, 255, 255, 0.1);
+    --acc-bar-bg: #1a2536;
+    --acc-bar-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+
+  #page-assets.is-account-open .assets-right {
+    background: var(--acc-page-bg);
+  }
+
+  /* ---------- 1) 顶部：浅蓝→白渐变 + 圆形按钮 + 搜索 ---------- */
+  #page-assets.is-account-open .stack-head {
+    background: linear-gradient(
+      180deg,
+      var(--acc-head-from) 0%,
+      var(--acc-head-mid) 58%,
+      var(--acc-head-to) 100%
+    );
+    border-bottom-color: transparent;
+    padding-bottom: 10px;
+  }
+
+  #page-assets.is-account-open .stack-head .stack-btn {
+    border-radius: 50%;
+    background: var(--acc-head-btn);
+    box-shadow: 0 2px 8px rgba(30, 64, 175, 0.12);
+    transition: background 0.16s ease, transform 0.16s ease;
+  }
+
+  #page-assets.is-account-open .stack-head .stack-btn:active {
+    background: rgba(30, 64, 175, 0.14);
+    transform: scale(0.95);
+  }
+
+  #page-assets.is-account-open .stack-head .stack-title {
+    font-size: 16.5px;
+    font-weight: 700;
+    color: var(--acc-ink);
+    letter-spacing: 0.2px;
+  }
+
+  /* 搜索圆钮：纯 CSS 放大镜，不引外部图标资源 */
+  .stack-search-icon {
+    position: relative;
+    display: block;
+    width: 17px;
+    height: 17px;
+  }
+
+  .stack-search-icon::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 12px;
+    height: 12px;
+    border: 1.9px solid currentColor;
+    border-radius: 50%;
+    box-sizing: border-box;
+  }
+
+  .stack-search-icon::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: 2px;
+    width: 7px;
+    height: 1.9px;
+    border-radius: 2px;
+    background: currentColor;
+    transform: rotate(45deg);
+    transform-origin: 100% 50%;
+  }
+
+  /* ---------- 2) 余额大卡：渐变 + 白字大号 + 铅笔 + 水印 ---------- */
+  /* 「在此账户下记一笔」收成一枚轻量胶囊，贴在余额卡上方右侧，
+     避免竞品版式里多出一条抢镜的大按钮（记账主入口已有右下角全局 #fab）。 */
+  #page-assets.is-account-open .assets-right > .panel-head {
+    padding: 6px 12px 0;
+    border-bottom: 0;
+  }
+
+  #page-assets.is-account-open .assets-right > .panel-head .panel-tools {
+    width: auto;
+    margin-left: auto;
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  #page-assets.is-account-open .assets-right > .panel-head .panel-tools .btn {
+    width: auto;
+    flex: 0 0 auto;
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--acc-card-line);
+    border-radius: 17px;
+    background: var(--acc-card-bg);
+    color: #2563eb;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  }
+
+  :root[data-theme="dark"] #page-assets.is-account-open .assets-right > .panel-head .panel-tools .btn,
+  body[data-mode="dark"] #page-assets.is-account-open .assets-right > .panel-head .panel-tools .btn {
+    color: #60a5fa;
+  }
+
+  #page-assets.is-account-open .account-balance-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 8px 12px 4px;
+    padding: 18px 18px 20px;
+    border-radius: 22px;
+    overflow: hidden;
+    /* 品牌渐变沿用 .is-card-*；这层内阴影统一压暗一点点，
+       保证现金（金黄）/ 默认（浅灰）卡上的白字同样 ≥4.5:1 可读。 */
+    box-shadow:
+      inset 0 0 0 999px rgba(10, 28, 56, 0.12),
+      0 14px 30px rgba(22, 104, 217, 0.26);
+    color: #fff;
+  }
+
+  /* .account-balance-head 的盒子取消掉，让 label-row / 金额行 / 名字按顺序排 */
+  #page-assets.is-account-open .account-balance-card .account-balance-head {
+    display: contents;
+  }
+
+  #page-assets.is-account-open .account-balance-label-row {
+    order: 1;
+    /* 老规则 .account-balance-label-row 带 align-self:center（style.css:14872），
+       在列向 flex 里会变成水平居中，这里掰回靠左 */
+    align-self: flex-start;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  #page-assets.is-account-open .account-balance-label {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: rgba(255, 255, 255, 0.86);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  }
+
+  /* 「余额(CNY)」：伪元素输出，currency-v027 的 TreeWalker 扫不到，安全 */
+  #page-assets.is-account-open .account-balance-label[data-cur]::after {
+    content: "(" attr(data-cur) ")";
+    margin-left: 2px;
+    font-size: 11.5px;
+    font-weight: 500;
+    opacity: 0.82;
+  }
+
+  #page-assets.is-account-open .acc-bal-amount-row {
+    order: 2;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  #page-assets.is-account-open .account-balance-value {
+    font-size: 34px;
+    line-height: 1.1;
+    font-weight: 750;
+    letter-spacing: -0.5px;
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 编辑铅笔：跟随金额右侧，仍是 script.js 绑定的同一个按钮（只挪位置，不重建） */
+  #page-assets.is-account-open #account-balance-adjust {
+    position: static;
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    min-width: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.24);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  #page-assets.is-account-open #account-balance-adjust svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  #page-assets.is-account-open #account-balance-adjust:active {
+    background: rgba(255, 255, 255, 0.4);
+  }
+
+  /* 账户名：金额下方一行小字（标题栏已有账户名，这里只做身份提示） */
+  #page-assets.is-account-open .account-balance-name {
+    order: 3;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.8);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* 右侧巨大浅色水印字：按品牌类出字，全 CSS 生成内容，不进文本树 */
+  #page-assets.is-account-open .account-balance-card::after {
+    content: "账";
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 116px;
+    font-weight: 800;
+    line-height: 1;
+    color: rgba(255, 255, 255, 0.15);
+    pointer-events: none;
+    user-select: none;
+    font-family: inherit;
+  }
+
+  #page-assets.is-account-open .account-balance-card.is-card-alipay::after { content: "支"; }
+  #page-assets.is-account-open .account-balance-card.is-card-wechat::after { content: "微"; }
+  #page-assets.is-account-open .account-balance-card.is-card-bank::after { content: "行"; }
+  #page-assets.is-account-open .account-balance-card.is-card-cash::after { content: "现"; }
+  #page-assets.is-account-open .account-balance-card.is-card-invest::after { content: "投"; }
+
+  /* ---------- 3) 「账单列表 + ✂ 收起」 ---------- */
+  .acc-bills-head {
+    display: none;
+  }
+
+  #page-assets.is-account-open .acc-bills-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 14px 16px 2px;
+  }
+
+  #page-assets.is-account-open .acc-bills-head[hidden] {
+    display: none;
+  }
+
+  #page-assets.is-account-open .acc-bills-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--acc-ink);
+    letter-spacing: 0.2px;
+  }
+
+  #page-assets.is-account-open .acc-bills-collapse {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 15px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--acc-ink-soft);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #page-assets.is-account-open .acc-bills-collapse:active {
+    background: rgba(148, 163, 184, 0.26);
+  }
+
+  /* ---------- 4) 流水容器：给底部浮动条让位 ---------- */
+  #page-assets.is-account-open #account-records {
+    padding: 6px 8px calc(124px + env(safe-area-inset-bottom));
+    background: transparent;
+  }
+
+  /* ---------- 5) 按月折叠白卡 ---------- */
+  #page-assets.is-account-open #account-records .acc-month {
+    flex: 0 0 auto;
+    margin: 0 4px 10px;
+    border-radius: 18px;
+    background: var(--acc-card-bg);
+    border: 1px solid var(--acc-card-line);
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+    overflow: hidden;
+  }
+
+  :root[data-theme="dark"] #page-assets.is-account-open #account-records .acc-month,
+  body[data-mode="dark"] #page-assets.is-account-open #account-records .acc-month {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 14px;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-head:active {
+    background: rgba(148, 163, 184, 0.1);
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-head:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-title {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--acc-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-range {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--acc-ink-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-sums {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-sums .feed-month-sub {
+    font-size: 11.5px;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-net {
+    color: var(--acc-ink-soft);
+    font-weight: 600;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-chev {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    margin-right: 2px;
+    border-right: 1.7px solid var(--acc-ink-soft);
+    border-bottom: 1.7px solid var(--acc-ink-soft);
+    transform: rotate(45deg);
+    transition: transform 0.2s ease;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month.is-open .acc-month-chev {
+    transform: rotate(-135deg);
+  }
+
+  #page-assets.is-account-open #account-records .acc-month-body {
+    display: none;
+  }
+
+  #page-assets.is-account-open #account-records .acc-month.is-open .acc-month-body {
+    display: block;
+  }
+
+  /* ---------- 6) 单笔流水行 ---------- */
+  #page-assets.is-account-open #account-records .feed-row.acc-txn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: auto;
+    margin: 0 12px;
+    padding: 10px 0;
+    border: 0;
+    border-top: 1px solid var(--acc-card-line);
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* 老规则给 .feed-row 加了斑马纹 / 圆角 hover，这里在栈页内还原成透明底 */
+  #page-assets.is-account-open #account-records .feed-row.acc-txn:nth-child(even) {
+    background: transparent;
+  }
+
+  #page-assets.is-account-open #account-records .feed-row.acc-txn:active {
+    background: rgba(148, 163, 184, 0.12);
+  }
+
+  #page-assets.is-account-open #account-records .feed-row.acc-txn:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+
+  #page-assets.is-account-open #account-records .acc-date-block {
+    flex: 0 0 auto;
+    width: 34px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    padding-right: 2px;
+    border-right: 1px solid var(--acc-card-line);
+  }
+
+  #page-assets.is-account-open #account-records .acc-date-block b {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.1;
+    color: var(--acc-ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  #page-assets.is-account-open #account-records .acc-date-block i {
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.1;
+    color: var(--acc-ink-soft);
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-icon {
+    flex: 0 0 auto;
+    display: grid;
+    place-items: center;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-cat {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--acc-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-meta {
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--acc-ink-soft);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-right {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    max-width: 42%;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-right .feed-amount {
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #page-assets.is-account-open #account-records .acc-txn-bal {
+    font-size: 10.5px;
+    font-weight: 500;
+    color: var(--acc-ink-soft);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* 空态在栈页里居中一点，不要顶着余额卡 */
+  #page-assets.is-account-open #account-records .feed-empty {
+    margin: 24px 12px;
+  }
+
+  /* ---------- 7) 底部三入口浮动条（body 层，避开 .assets-right 的 transform 包含块） ---------- */
+  .acc-bottom-bar {
+    display: none;
+  }
+
+  .acc-bottom-bar.is-visible {
+    position: fixed;
+    left: 12px;
+    right: 96px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    z-index: 1053;
+    display: flex;
+    align-items: stretch;
+    height: 52px;
+    padding: 0 4px;
+    box-sizing: border-box;
+    border-radius: 26px;
+    background: #fff;
+    border: 1px solid rgba(15, 23, 42, 0.06);
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.16);
+  }
+
+  /* 底栏挂在 body 上（避开 .assets-right 的 transform 包含块），
+     取不到 #page-assets 上的局部令牌，深色必须单独给一遍 */
+  :root[data-theme="dark"] .acc-bottom-bar.is-visible,
+  :root[data-mode="dark"] .acc-bottom-bar.is-visible,
+  body[data-mode="dark"] .acc-bottom-bar.is-visible {
+    background: #1a2536;
+    border-color: rgba(255, 255, 255, 0.07);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  }
+
+  .acc-bottom-bar.is-visible button {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px 0;
+    border: 0;
+    border-radius: 22px;
+    background: transparent;
+    color: #334155;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.1;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .acc-bottom-bar.is-visible button:active {
+    background: rgba(148, 163, 184, 0.18);
+  }
+
+  .acc-bottom-bar.is-visible button svg {
+    width: 19px;
+    height: 19px;
+    flex: 0 0 auto;
+    color: #2563eb;
+  }
+
+  :root[data-theme="dark"] .acc-bottom-bar.is-visible button,
+  body[data-mode="dark"] .acc-bottom-bar.is-visible button {
+    color: #cbd5e1;
+  }
+
+  :root[data-theme="dark"] .acc-bottom-bar.is-visible button svg,
+  body[data-mode="dark"] .acc-bottom-bar.is-visible button svg {
+    color: #60a5fa;
+  }
+}
+
+/* 超窄屏（≤359.98px）只保留 -支 / +收，给月名让出宽度 */
+@media (max-width: 359.98px) {
+  #page-assets.is-account-open #account-records .acc-month-net {
+    display: none;
+  }
+}

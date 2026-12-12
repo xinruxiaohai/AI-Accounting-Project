@@ -1,0 +1,211 @@
+/* ==========================================================================
+ * v0.16.31 · B1 · 通用全屏跳转式子页（配套 zhz-subpage-v031.js）
+ *
+ * 层级阶梯（对照 style.css:20055 的 z-index 规范与 mobile-stack-v0152.css）：
+ *   1040  .mobile-tabbar
+ *   2000  .toast-stack
+ *   200000 .funny-toast（全局异常幽默提示）
+ *   300000 本子页：压过底栏与所有 toast，但仍是普通文档流层级，
+ *          低于浏览器原生 alert/confirm（top layer，DOM z-index 无法超越）。
+ *   300010 子页里再开 Bootstrap modal 时的兜底层级，避免被子页盖住。
+ *
+ * 所有规则默认 display:none，只在 ≤768px 生效；桌面端一行都不参与布局，
+ * 由调用方 ZhzSubpage.open() 返回 false 后回退原 Bootstrap modal。
+ * 动效只碰 transform，沿用 mobile-stack-v0152 的 280ms 曲线。
+ * ========================================================================== */
+
+:root {
+  --zhz-subpage-z: 300000;
+  --zhz-subpage-ms: 280ms;
+  --zhz-subpage-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --zhz-subpage-top-extra: 0px;
+}
+
+.zhz-subpage {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .zhz-subpage {
+    display: flex;
+    flex-direction: column;
+    position: fixed;
+    inset: 0;
+    z-index: var(--zhz-subpage-z);
+    background: var(--surface, #fff);
+    color: var(--text-main, #1f2937);
+    transform: translateX(100%);
+    visibility: hidden;
+    pointer-events: none;
+    overscroll-behavior: contain;
+    transition:
+      transform var(--zhz-subpage-ms) var(--zhz-subpage-ease),
+      visibility 0s linear var(--zhz-subpage-ms);
+    will-change: transform;
+  }
+
+  .zhz-subpage.is-active {
+    visibility: visible;
+    pointer-events: auto;
+    transition:
+      transform var(--zhz-subpage-ms) var(--zhz-subpage-ease),
+      visibility 0s linear 0s;
+  }
+
+  .zhz-subpage.is-open {
+    transform: translateX(0);
+  }
+
+  /* 顶部返回栏：sticky 吸顶，滚动中始终可见 */
+  .zhz-subpage__bar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 56px;
+    padding: calc(6px + env(safe-area-inset-top, 0px) + var(--zhz-subpage-top-extra, 0px)) 8px 6px;
+    background: var(--surface, #fff);
+    border-bottom: 1px solid var(--line, #e5e7eb);
+  }
+
+  .zhz-subpage__back {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    min-width: 44px;
+    height: 44px;
+    padding: 0 8px 0 6px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-main, #1f2937);
+    font-size: 15px;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .zhz-subpage__back:active {
+    background: var(--surface-3, rgba(148, 163, 184, 0.16));
+  }
+
+  /* 返回箭头纯 CSS 绘制，不引入图标资源 */
+  .zhz-subpage__chevron {
+    width: 10px;
+    height: 10px;
+    margin-left: 4px;
+    border-left: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .zhz-subpage__title {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.3;
+    color: var(--text-main, #1f2937);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .zhz-subpage__spacer {
+    flex: 0 0 auto;
+    width: 44px;
+  }
+
+  /* 唯一滚动容器：margin:auto 保证短内容居中、长内容从顶部开始 */
+  .zhz-subpage__scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* 搬进来的 modal 原节点：抹掉居中弹窗的外形，铺满子页滚动区 */
+  .zhz-subpage .modal-dialog {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 100%;
+    margin: 0 !important;
+    transform: none !important;
+  }
+
+  .zhz-subpage .modal-content {
+    min-height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--surface, #fff);
+  }
+
+  .zhz-subpage .modal-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--surface, #fff);
+  }
+
+  .zhz-subpage .modal-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .zhz-subpage .modal-footer .btn {
+    min-height: 44px;
+  }
+
+  .zhz-subpage__fallback,
+  .zhz-subpage__custom {
+    min-height: 100%;
+  }
+
+  /* 背景滚动锁：body 被 fixed 住并用负 top 抵消，关闭时 JS 精确恢复 scrollY */
+  html.zhz-subpage-open,
+  body.zhz-subpage-open {
+    overflow: hidden !important;
+  }
+
+  body.zhz-subpage-open {
+    position: fixed;
+    left: 0;
+    right: 0;
+    width: 100%;
+  }
+
+  body.zhz-subpage-open .page.active,
+  body.zhz-subpage-open .main,
+  body.zhz-subpage-open .content {
+    overflow: hidden !important;
+  }
+
+  /* 子页里再开真正的确认弹窗时，让它压在子页之上（原生 alert/confirm 天然在最顶层） */
+  body.zhz-subpage-open .modal.show {
+    z-index: calc(var(--zhz-subpage-z) + 10) !important;
+  }
+
+  body.zhz-subpage-open .modal-backdrop {
+    z-index: calc(var(--zhz-subpage-z) + 5) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zhz-subpage,
+  .zhz-subpage.is-active {
+    transition-duration: 0.01ms !important;
+  }
+}

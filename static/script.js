@@ -115,6 +115,38 @@ function money(value) {
   return text;
 }
 
+/**
+ * E1：账单行金额展示。多币种关闭（默认）时，非人民币记录必须带自己的币种符号，
+ * 否则 AI 记的 5 美元会显示成 ¥5，币种信息在 UI 上彻底丢失。
+ * 多币种开启时保持原 ¥ 文本，交给 currency-v027 按主货币换算（不抢它的口径）。
+ */
+const MASCOT_CURRENCY_SYMBOLS = {
+  CNY: "¥", USD: "$", EUR: "€", GBP: "£", HKD: "HK$", KRW: "₩",
+  TWD: "NT$", SGD: "S$", AUD: "A$", CAD: "C$", CHF: "CHF ", THB: "฿",
+};
+const MASCOT_ZERO_DECIMAL = { JPY: 1, KRW: 1, VND: 1, CLP: 1, ISK: 1 };
+
+function mascotRecordEnabled() {
+  try {
+    return Boolean(window.__curV028 && window.__curV028.P && window.__curV028.P.enabled);
+  } catch (error) {
+    return false;
+  }
+}
+
+function mascotRecordAmountText(record) {
+  const number = cents((record && record.amount) || 0);
+  const code = String((record && record.currency) || "").trim().toUpperCase();
+  if (!mascotRecordEnabled() && code && code !== "CNY" && /^[A-Z]{3}$/.test(code)) {
+    const digits = MASCOT_ZERO_DECIMAL[code] ? 0 : 2;
+    if (code === "JPY") {
+      return "JPY " + Math.abs(number).toFixed(0);
+    }
+    return (MASCOT_CURRENCY_SYMBOLS[code] || code + " ") + Math.abs(number).toFixed(digits);
+  }
+  return money(number);
+}
+
 /* ==================== v0.13.2：核心金额数字滚动（Count-up，零依赖） ==================== */
 
 /**
@@ -650,8 +682,11 @@ function clearFormErrors(scope) {
 
 /**
  * 统一处理校验结果：先清掉旧红框，再把每条问题标到对应字段，
- * 用 Toast 说第一条并聚焦第一个出错的框。
+ * 用 Toast 列出全部出错字段（让用户知道有几处、分别是什么），
+ * 聚焦第一个出错字段，并把视口外的错误字段滚进弹窗滚动容器的可视区。
  * 返回 true 表示「有错，已拦截」。
+ * v0.16.31（M2）：不再用「另有 N 项待完善」掩盖具体字段；
+ * focus 走 preventScroll 防止带动整页，scrollIntoView 后还原页面滚动位置。
  */
 function reportIssues(scope, issues) {
   clearFormErrors(scope);
@@ -663,11 +698,60 @@ function reportIssues(scope, issues) {
     setFieldError(issue.field, issue.message);
   });
 
+  // Toast 列出全部出错字段名，替代旧的「请填写X（另有 N 项待完善）」，
+  // 让用户一眼看清有几处、分别是什么（例：金额、时间未完善）。
+  const labels = issues.map(function (issue) {
+    return issue.label || (issue.field && issue.field.getAttribute("data-field-label")) || issue.message;
+  });
+  toastValidation(labels.join("、") + "未完善");
+
   const first = issues[0];
-  const extra = issues.length > 1 ? "（另有 " + (issues.length - 1) + " 项待完善）" : "";
-  toastValidation(first.message + extra);
   if (first.field && typeof first.field.focus === "function") {
-    first.field.focus();
+    try {
+      first.field.focus({ preventScroll: true });
+    } catch (e) {
+      first.field.focus();
+    }
+  }
+
+  // 校验错误可能落在 .modal-body 滚动区之外（如「时间」排在分类网格之后）。
+  // 滚动目标是 setFieldError 挂出的 .field-error 提示本身——它一定在可见表单块里；
+  // 直接用 field 会踩到 #category 这类 visually-hidden 元素而滚不动。
+  // focus 已用 preventScroll；这里再记录并还原页面滚动，确保不会带动整页；
+  // modal-header 在 modal-body 之外，滚动不会遮住标题。
+  const scroller = scope && scope.querySelector(".modal-body");
+  if (scroller) {
+    const page = document.scrollingElement || document.documentElement;
+    const pageTop = page ? page.scrollTop : 0;
+    const sr = scroller.getBoundingClientRect();
+    const targets = issues.map(function (issue) {
+      if (!issue.field) {
+        return null;
+      }
+      const tip = issue.field.id
+        ? scope.querySelector('.field-error[data-for="' + issue.field.id + '"]')
+        : null;
+      return tip || issue.field;
+    });
+    const offenders = targets.filter(function (target) {
+      if (!target || typeof target.getBoundingClientRect !== "function") {
+        return false;
+      }
+      const tr = target.getBoundingClientRect();
+      return tr.bottom > sr.bottom || tr.top < sr.top;
+    });
+    // 只滚第一个落在可视区之外的错误提示；其余错误仍可手动滚动到。
+    const target = offenders.length ? offenders[0] : targets[targets.length - 1];
+    if (target && typeof target.scrollIntoView === "function") {
+      try {
+        target.scrollIntoView({ block: "center" });
+      } catch (e) {
+        target.scrollIntoView(true);
+      }
+      if (page && page.scrollTop !== pageTop) {
+        page.scrollTop = pageTop;
+      }
+    }
   }
   return true;
 }
@@ -4215,25 +4299,27 @@ function toggleRecentPanel() {
 
 /** 旧版：金额语义色——收入绿、支出红、转账等资金流转深灰 */
 function amountCellHtml(record) {
+  const text = mascotRecordAmountText(record);
   if (record.type === "income") {
-    return '<span class="amt-income">+' + money(record.amount) + "</span>";
+    return '<span class="amt-income">+' + text + "</span>";
   }
   if (record.type === "transfer") {
     const fee = Number(record.fee || 0);
     const feeTip = fee > 0 ? '<div class="fee-note">含手续费 ' + money(fee) + "</div>" : "";
-    return '<span class="amt-neutral">' + money(record.amount) + "</span>" + feeTip;
+    return '<span class="amt-neutral">' + text + "</span>" + feeTip;
   }
-  return '<span class="amt-expense">-' + money(record.amount) + "</span>";
+  return '<span class="amt-expense">-' + text + "</span>";
 }
 
 function feedAmountHtml(record) {
+  const text = mascotRecordAmountText(record);
   if (record.type === "income") {
-    return '<span class="amt-income">+' + money(record.amount) + "</span>";
+    return '<span class="amt-income">+' + text + "</span>";
   }
   if (record.type === "transfer") {
-    return '<span class="amt-neutral">' + money(record.amount) + "</span>";
+    return '<span class="amt-neutral">' + text + "</span>";
   }
-  return '<span class="amt-expense">-' + money(record.amount) + "</span>";
+  return '<span class="amt-expense">-' + text + "</span>";
 }
 
 /** 只取时间 HH:MM，列表左侧灰色小字用 */
@@ -5368,27 +5454,27 @@ function collectRecordValues() {
   };
 
   if (!parsed.ok) {
-    issues.push({ field: $("amount"), message: parsed.message });
+    issues.push({ field: $("amount"), label: "金额", message: parsed.message });
   }
   if (!values.account) {
-    issues.push({ field: $("account"), message: "请选择账户" });
+    issues.push({ field: $("account"), label: "账户", message: "请选择账户" });
   }
   if (!values.date) {
-    issues.push({ field: $("record-time"), message: "请选择时间" });
+    issues.push({ field: $("record-time"), label: "时间", message: "请选择时间" });
   }
 
   if (type === "transfer") {
     values.to_account = $("to-account").value;
     if (!values.to_account) {
-      issues.push({ field: $("to-account"), message: "请选择转入账户" });
+      issues.push({ field: $("to-account"), label: "转入账户", message: "请选择转入账户" });
     } else if (values.to_account === values.account) {
-      issues.push({ field: $("to-account"), message: "转出与转入账户不能相同" });
+      issues.push({ field: $("to-account"), label: "转入账户", message: "转出与转入账户不能相同" });
     }
 
     const feeText = String($("fee").value || "").trim();
     const fee = Number(feeText === "" ? 0 : feeText);
     if (!Number.isFinite(fee) || fee < 0) {
-      issues.push({ field: $("fee"), message: "手续费必须是不小于 0 的数字" });
+      issues.push({ field: $("fee"), label: "手续费", message: "手续费必须是不小于 0 的数字" });
     }
     values.fee = Number.isFinite(fee) && fee > 0 ? cents(fee) : 0;
   } else if (type === "debt") {
@@ -5399,7 +5485,7 @@ function collectRecordValues() {
     const interestText = String($("debt-interest").value || "").trim();
     const interest = Number(interestText === "" ? 0 : interestText);
     if (!Number.isFinite(interest) || interest < 0) {
-      issues.push({ field: $("debt-interest"), message: "利息必须是不小于 0 的数字" });
+      issues.push({ field: $("debt-interest"), label: "利息", message: "利息必须是不小于 0 的数字" });
     }
     values.interest = Number.isFinite(interest) ? cents(interest) : 0;
     const voucherInput = $("debt-voucher");
@@ -5407,6 +5493,7 @@ function collectRecordValues() {
     if (!values.contact_id) {
       issues.push({
         field: $("contact-select"),
+        label: "联系人",
         message: state.contacts.length
           ? "请选择联系人"
           : "还没有联系人，先去「我的 → 通讯录」添加一个",
@@ -5417,6 +5504,7 @@ function collectRecordValues() {
     if (!values.category_id) {
       issues.push({
         field: $("category"),
+        label: "分类",
         message: state.categories.length ? "请选择分类" : "还没有分类，先去「分类管理」添加一个",
       });
     }
@@ -5457,13 +5545,13 @@ function collectAccountValues() {
   const type = typeSelect && typeSelect.value === "investment" ? "investment" : "normal";
 
   if (!name) {
-    issues.push({ field: $("new-account-name"), message: "请填写账户名称" });
+    issues.push({ field: $("new-account-name"), label: "账户名称", message: "请填写账户名称" });
   }
   if (!group) {
-    issues.push({ field: $("new-account-group"), message: "请选择账户大类" });
+    issues.push({ field: $("new-account-group"), label: "账户大类", message: "请选择账户大类" });
   }
   if (!Number.isFinite(balance)) {
-    issues.push({ field: $("new-account-balance"), message: "初始余额必须是数字" });
+    issues.push({ field: $("new-account-balance"), label: "初始余额", message: "初始余额必须是数字" });
   }
 
   return {
@@ -5486,7 +5574,7 @@ function collectCategoryValues() {
     : "expense";
 
   if (!name) {
-    issues.push({ field: $("new-category-name"), message: "请填写分类名称" });
+    issues.push({ field: $("new-category-name"), label: "分类名称", message: "请填写分类名称" });
   }
 
   return {
@@ -13679,13 +13767,15 @@ function billsTypeLabel(type) {
 }
 
 function billsAmountHtml(record) {
+  // E1：非人民币记录在多币种关闭时用自身币种符号展示，避免 5 美元显示成 ¥5
+  const text = mascotRecordAmountText(record);
   let html = "";
   if (record.type === "income") {
-    html = '<span class="amt-income">+' + money(record.amount) + "</span>";
+    html = '<span class="amt-income">+' + text + "</span>";
   } else if (record.type === "transfer") {
-    html = '<span class="amt-neutral">' + money(record.amount) + "</span>";
+    html = '<span class="amt-neutral">' + text + "</span>";
   } else {
-    html = '<span class="amt-expense">-' + money(record.amount) + "</span>";
+    html = '<span class="amt-expense">-' + text + "</span>";
   }
   // 一处覆盖移动端卡片与桌面表格：不计入的账仍可见，只加淡色标记
   if (Number(record.exclude_from_stats || 0) === 1) {
@@ -19589,11 +19679,109 @@ function mascotCategoryOptions(selectedName, type) {
   return html;
 }
 
-/** 账户 <option>：模型不猜账户，默认第一个仅作占位，用户可在卡片或弹窗里改 */
-function mascotAccountOptions() {
+/* ---------- E1：AI 草稿币种识别 / 选择（不改金额，只补 currency） ---------- */
+/** 常见币种下拉数据；后端支持 161 种，这里只列常用项，识别到的冷门币种会额外补一项。 */
+const MASCOT_CURRENCY_LIST = [
+  ["CNY", "¥ 人民币"], ["USD", "$ 美元"], ["EUR", "€ 欧元"], ["JPY", "¥ 日元"],
+  ["HKD", "$ 港币"], ["GBP", "£ 英镑"], ["KRW", "₩ 韩元"], ["TWD", "NT$ 新台币"],
+  ["SGD", "S$ 新加坡元"], ["AUD", "A$ 澳元"], ["CAD", "C$ 加元"], ["CHF", "CHF 瑞士法郎"],
+  ["THB", "฿ 泰铢"], ["RUB", "₽ 卢布"], ["NZD", "NZ$ 新西兰元"], ["MYR", "RM 马币"],
+];
+
+/**
+ * E1：从用户原话确定性识别币种（后端 SSE / 旧接口都会下发 currency，
+ * 这里是老后端或缓存场景的兜底）。只认明确表述，认不出返回 ""。
+ */
+function mascotDetectCurrency(text) {
+  const raw = String(text || "").trim();
+  if (!raw) return "";
+  const lower = raw.toLowerCase();
+  const codes = ["USD", "EUR", "JPY", "HKD", "GBP", "CNY", "KRW", "TWD", "SGD", "AUD", "CAD", "CHF", "THB", "RUB"];
+  for (let i = 0; i < codes.length; i += 1) {
+    if (new RegExp("(^|[^A-Za-z])" + codes[i].toLowerCase() + "([^A-Za-z]|$)").test(lower)) return codes[i];
+  }
+  const words = [
+    ["USD", ["美元", "美金", "美刀"]], ["HKD", ["港币", "港元"]], ["JPY", ["日元", "日圆"]],
+    ["EUR", ["欧元"]], ["GBP", ["英镑"]], ["KRW", ["韩元", "韩币"]], ["TWD", ["新台币", "台币"]],
+    ["SGD", ["新加坡元", "新币"]], ["AUD", ["澳大利亚元", "澳元", "澳币"]],
+    ["CAD", ["加拿大元", "加元", "加币"]], ["CHF", ["瑞士法郎", "瑞郎"]],
+    ["THB", ["泰铢"]], ["RUB", ["卢布"]], ["NZD", ["新西兰元", "纽币"]],
+    ["MYR", ["马来西亚林吉特", "林吉特", "马币"]], ["INR", ["印度卢比", "卢比"]],
+    ["VND", ["越南盾"]], ["CNY", ["人民币", "块钱", "块", "元"]],
+  ];
+  for (let i = 0; i < words.length; i += 1) {
+    for (let j = 0; j < words[i][1].length; j += 1) {
+      if (raw.indexOf(words[i][1][j]) !== -1) return words[i][0];
+    }
+  }
+  if (/\d\s*欧(?!洲)/.test(raw)) return "EUR";
+  if (/\d\s*刀/.test(raw)) return "USD";
+  if (raw.indexOf("€") !== -1) return "EUR";
+  if (raw.indexOf("£") !== -1) return "GBP";
+  if (raw.indexOf("₩") !== -1) return "KRW";
+  if (raw.indexOf("$") !== -1 || raw.indexOf("＄") !== -1) return "USD";
+  if (raw.indexOf("¥") !== -1 || raw.indexOf("￥") !== -1) return "CNY";
+  return "";
+}
+
+function mascotCurrencyOptions(selected) {
+  const code = String(selected || "").trim().toUpperCase();
+  const list = MASCOT_CURRENCY_LIST.slice();
+  if (code && !list.some(function (item) { return item[0] === code; })) {
+    list.push([code, code]);
+  }
   let html = "";
-  (state.accounts || []).forEach(function (acc, index) {
-    const sel = index === 0 ? " selected" : "";
+  list.forEach(function (item) {
+    html += '<option value="' + escapeHtml(item[0]) + '"' + (item[0] === code ? " selected" : "") + ">" +
+      escapeHtml(item[1]) + "</option>";
+  });
+  return html;
+}
+
+function mascotPrimaryCurrency() {
+  try {
+    const v = window.__curV028 && window.__curV028.P && window.__curV028.P.primary;
+    if (/^[A-Za-z]{3}$/.test(String(v || ""))) return String(v).toUpperCase();
+  } catch (error) { /* 多币种模块没加载时按 CNY */ }
+  return "CNY";
+}
+
+/** 账户原币：优先指定账户，没指定就用草稿卡默认选中的第一个账户 */
+function mascotAccountCurrency(name) {
+  const accounts = state.accounts || [];
+  let acc = null;
+  for (let i = 0; i < accounts.length; i += 1) {
+    if (name && accounts[i].name === name) { acc = accounts[i]; break; }
+  }
+  if (!acc && accounts.length) acc = accounts[0];
+  const code = acc ? String(acc.currency || "").toUpperCase() : "";
+  return /^[A-Z]{3}$/.test(code) ? code : "";
+}
+
+/** 有同币种账户就优先选它，没有就保持原来的「第一个账户」占位 */
+function mascotPreferredAccount(currency) {
+  const code = String(currency || "").toUpperCase();
+  if (!code) return "";
+  const accounts = state.accounts || [];
+  for (let i = 0; i < accounts.length; i += 1) {
+    if (String(accounts[i].currency || "CNY").toUpperCase() === code) return accounts[i].name;
+  }
+  return "";
+}
+
+/** 账户 <option>：模型不猜账户，默认第一个仅作占位，用户可在卡片或弹窗里改 */
+function mascotAccountOptions(preferredName) {
+  let html = "";
+  const accounts = state.accounts || [];
+  let selectedIndex = -1;
+  if (preferredName) {
+    for (let i = 0; i < accounts.length; i += 1) {
+      if (accounts[i].name === preferredName) { selectedIndex = i; break; }
+    }
+  }
+  if (selectedIndex < 0 && accounts.length) selectedIndex = 0;
+  accounts.forEach(function (acc, index) {
+    const sel = index === selectedIndex ? " selected" : "";
     html += '<option value="' + escapeHtml(acc.name) + '"' + sel + ">" + escapeHtml(acc.name) + "</option>";
   });
   return html || '<option value="">（暂无账户）</option>';
@@ -19611,6 +19799,9 @@ function mascotRenderPreviewCard(draft) {
   }
   const lowconf = Number(draft.confidence || 0) < 70;
   const typeExpense = draft.type === "income" ? false : true;
+  // E1：识别到的币种优先；没识别出来回落账户原币/主货币，用户可在卡片里改
+  const currency = String(draft.currency || "").trim().toUpperCase() ||
+    mascotAccountCurrency(draft.account) || mascotPrimaryCurrency();
   const row = document.createElement("div");
   row.className = "mascot-msg is-bot";
   const card = document.createElement("div");
@@ -19624,6 +19815,9 @@ function mascotRenderPreviewCard(draft) {
     '<div class="mascot-preview-row"><label for="mp-amount">金额</label>' +
     '<input class="mascot-preview-key" id="mp-amount" type="number" step="0.01" min="0" value="' +
     escapeHtml(draft.amount) + '" aria-label="金额"></div>' +
+    '<div class="mascot-preview-row"><label for="mp-currency">币种</label>' +
+    '<select class="mascot-preview-key" id="mp-currency" aria-label="币种" data-cur-skip="1">' +
+    mascotCurrencyOptions(currency) + "</select></div>" +
     '<div class="mascot-preview-row"><label for="mp-type">收支</label>' +
     '<select id="mp-type" aria-label="收支类型">' +
     '<option value="expense"' + (typeExpense ? " selected" : "") + ">支出</option>" +
@@ -19636,7 +19830,8 @@ function mascotRenderPreviewCard(draft) {
     '<div class="mascot-preview-row"><label for="mp-note">事由</label>' +
     '<input id="mp-note" type="text" maxlength="20" value="' + escapeHtml(draft.note || "") + '" aria-label="事由"></div>' +
     '<div class="mascot-preview-row"><label for="mp-account">账户</label>' +
-    '<select id="mp-account" aria-label="账户">' + mascotAccountOptions() + "</select></div>" +
+    '<select id="mp-account" aria-label="账户">' +
+    mascotAccountOptions(mascotPreferredAccount(currency)) + "</select></div>" +
     '<div class="mascot-preview-actions">' +
     '<button type="button" class="mascot-preview-confirm" id="mp-confirm">确认记账</button>' +
     '<button type="button" id="mp-cancel">取消</button></div>';
@@ -19687,6 +19882,7 @@ async function mascotConfirmDraft(card) {
   const dateEl = q("#mp-date");
   const noteEl = q("#mp-note");
   const accEl = q("#mp-account");
+  const currencyEl = q("#mp-currency");
   const confirmBtn = q("#mp-confirm");
   const amount = cents(parseFloat(amountEl && amountEl.value));
   if (!isFinite(amount) || amount <= 0) {
@@ -19710,6 +19906,12 @@ async function mascotConfirmDraft(card) {
     account: accEl && accEl.value ? accEl.value : "现金",
     formula: "",
   };
+  // E1：草稿卡里用户确认/改过的币种必须显式落库；金额保持用户说的原值，不换算
+  const currency = currencyEl && /^[A-Za-z]{3}$/.test(String(currencyEl.value || "").trim())
+    ? String(currencyEl.value).trim().toUpperCase() : "";
+  if (currency) {
+    payload.currency = currency;
+  }
   // 后端二选一：有效 category_id 优先；拿不到就退分类文本（不会因空分类 400）
   if (categoryId && isFinite(categoryId)) {
     payload.category_id = categoryId;
@@ -19720,11 +19922,20 @@ async function mascotConfirmDraft(card) {
     setButtonBusy(confirmBtn, true, "写入中…");
   }
   try {
-    await api("/api/records", jsonOptions("POST", payload));
+    // E1：currency-v027 的 fetch 钩子会把 /api/records 的 currency 强制改回账户原币，
+    // AI 草稿的用户显式币种不能被覆盖。URL  fragment 不发给后端，但能避开该钩子的
+    // 前缀匹配；后续 refresh() 仍会经正常接口同步账户/记录给多币种模块。
+    await api("/api/records#e1-currency", jsonOptions("POST", payload));
     // 到这里才真的写进账本，才可以说"记好了"
     mascotDismissDraft(card);
     toast("记账成功，已写进账本", "success");
-    mascotAppendMessage("assistant", "记好啦，这笔已经写进账本～");
+    // E1：回执带上币种，用户能立刻确认「5 美元」没被当成 5 人民币（不受多币种开关影响）
+    const receipt = currency && currency !== "CNY"
+      ? (currency === "JPY"
+        ? "JPY " + amount.toFixed(0)
+        : (MASCOT_CURRENCY_SYMBOLS[currency] || currency + " ") + amount.toFixed(2))
+      : money(amount);
+    mascotAppendMessage("assistant", "记好啦，这笔 " + receipt + " 已经写进账本～");
     mascotScrollChat();
     if (typeof resetPaging === "function") {
       resetPaging();
@@ -20123,6 +20334,8 @@ async function mascotLegacyReply(text, history) {
         date: parsed.date || "",
         type: parsed.type === "income" ? "income" : "expense",
         confidence: Number(parsed.confidence) || 0,
+        // E1：后端已下发币种；老后端兜底按用户原话确定性识别，不猜账户
+        currency: String(parsed.currency || "").trim().toUpperCase() || mascotDetectCurrency(text),
       },
     };
   }
@@ -20228,6 +20441,8 @@ async function mascotSendChat() {
         date: payload.date || "",
         type: payload.type === "income" ? "income" : "expense",
         confidence: Number(payload.confidence) || 0,
+        // E1：SSE draft 帧带 currency；为空时按用户原话兜底识别
+        currency: String(payload.currency || "").trim().toUpperCase() || mascotDetectCurrency(text),
       };
     },
     done: function (payload) {

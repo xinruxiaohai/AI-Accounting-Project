@@ -28,6 +28,10 @@
   window.__curV028Installed = true;
   window.__curV027Installed = true; // 兼容旧探针
 
+  // 用户明确要求：资产页「总净资产（折算美元 · USD）」换算卡不再显示。
+  // 仅隐藏展示层；renderNetWorth 的数据计算与 syncHeroNetAmount 全部照常执行。
+  var HIDE_NETWORTH_CARD = true;
+
   /* ==================== 一、内置币种元数据（API 失败时兜底） ==================== */
 
   var COMMON = [
@@ -564,6 +568,7 @@
       roots.forEach(walk);
       syncGroupTotals();
       syncHeroCurrency();
+      syncHeroNetAmount(); // 动画/重渲染收尾后再对一次，避免 ¥ 文本残留
     }, 140);
   }
 
@@ -1104,6 +1109,94 @@
     };
   }
 
+  /* N1：hero 总净资产数字与下方换算卡共用 netWorthView 口径。
+     script.js 的数字滚动会在动画期间反复写回「¥数字」，原先只能等 140ms 去抖扫描
+     才换符号，卡已经显示主货币而 hero 仍是 CNY。这里只对 #asset-net 这一个节点做
+     定点同步（不扫全 DOM），并把原文留在 __curOrig 上，关闭多币种时由 teardownTexts 还原。 */
+  function heroNetNode() {
+    var el = document.getElementById("asset-net");
+    if (!el) return null;
+    for (var i = 0; i < el.childNodes.length; i++) {
+      var n = el.childNodes[i];
+      if (n.nodeType === 3 && String(n.nodeValue || "").trim()) return n;
+    }
+    return null;
+  }
+
+  function heroCnyOrig(node) {
+    try {
+      if (typeof lastAmountValues !== "undefined" && lastAmountValues &&
+          typeof lastAmountValues.get === "function" && typeof money === "function") {
+        var v = lastAmountValues.get("asset-net");
+        if (v != null && isFinite(Number(v))) return money(Number(v));
+      }
+    } catch (e) { /* 老页面没有这些全局时退回当前文本 */ }
+    var text = String(node.nodeValue || "");
+    var factor = rateFor("CNY");
+    if (text.indexOf("¥") === -1 && factor && factor !== 1) {
+      var n = parseMoneyText(text);
+      if (n != null) return formatWith(n / factor, "CNY");
+    }
+    return text;
+  }
+
+  function captureHeroOrig() {
+    var node = heroNetNode();
+    if (node && node.__curOrig == null) node.__curOrig = heroCnyOrig(node);
+  }
+
+  // followAnimation=true：动画每帧写回 ¥ 时按汇率换算当前帧，保留滚动且不留 CNY 文本；
+  // 平时用 view.totalText（与卡同一口径），保证两处金额精确一致。
+  function syncHeroNetAmount(view, followAnimation) {
+    if (!P.enabled) return;
+    var node = heroNetNode();
+    if (!node) return;
+    var text = String(node.nodeValue || "");
+    var masked = /[•·]/.test(text);
+    if (!view) view = db.netWorth ? netWorthView(db.netWorth) : null;
+
+    var want = null;
+    if (masked || (view && view.masked)) {
+      want = maskText("", P.primary);
+    } else if (followAnimation && text.indexOf("¥") !== -1) {
+      var factor = rateFor("CNY");
+      if (factor == null) return; // 汇率未到位：不写错数字，下一轮再同步
+      want = rewriteText(text, P.primary, factor);
+    } else if (view && view.total != null && view.x != null) {
+      want = view.totalText;
+    } else if (text.indexOf("¥") !== -1) {
+      var f2 = rateFor("CNY");
+      if (f2 == null) return;
+      want = rewriteText(text, P.primary, f2);
+    }
+    if (!want || want === "—" || want === text) return;
+
+    suppress++;
+    try {
+      if (node.__curOrig == null) node.__curOrig = heroCnyOrig(node);
+      node.nodeValue = want;
+      node.__curCode = "CNY";
+      node.__curAppliedValue = want;
+      if (touched.indexOf(node) === -1) touched.push(node);
+    } finally {
+      suppress--;
+    }
+  }
+
+  function isHeroNetMutation(r) {
+    var t = r && r.target;
+    if (!t) return false;
+    if (t.nodeType === 3) return !!(t.parentElement && t.parentElement.id === "asset-net");
+    if (t.nodeType === 1 && t.id === "asset-net") return true;
+    var added = (r && r.addedNodes) || [];
+    for (var i = 0; i < added.length; i++) {
+      var n = added[i];
+      if (n.nodeType === 1 && n.id === "asset-net") return true;
+      if (n.nodeType === 3 && n.parentElement && n.parentElement.id === "asset-net") return true;
+    }
+    return false;
+  }
+
   function reconciliationHtml(v) {
     if (v.x == null || v.lend == null || v.borrow == null) return "";
     return '<div class="cur-nw-recon" data-cur-recon="1">' +
@@ -1188,6 +1281,7 @@
     var status = rateStatusOf(d) || rateStatusOf(db.rateStatus);
     var dateText = d ? (d.date || d.fetchedAt || d.fetched_at || "") : "";
     var view = netWorthView(d);
+    syncHeroNetAmount(view); // hero 与卡同一次渲染落地，不留「¥ 数字 + $ 卡」的空窗
 
     var total = view.total;
     var rowsHtml = "";
@@ -1263,6 +1357,7 @@
         : '<div class="cur-nw-empty">暂无分币种明细</div>') +
       missHtml;
     refreshFxPopover();
+    if (HIDE_NETWORTH_CARD) removeNetWorthCard(); // 数据与 hero 同步已完成，仅撤掉展示卡
   }
 
   /* ---------- I1 问号浮层：多币种开启时显示「换算明细」 ---------- */
@@ -1623,6 +1718,7 @@
 
   function arm() {
     syncFromAppState(true);
+    captureHeroOrig();
     ensureControls();
     renderNetWorth(); // 主货币变化后先用现有数据原地重绘，不等接口
     loadCurrencies();
@@ -1635,6 +1731,7 @@
       intervalId = window.setInterval(function () {
         syncFromAppState(true);
         syncHeroCurrency(); // 只查 1 个 class，成本可忽略
+        syncHeroNetAmount(); // 单节点定点同步，不做全 DOM 扫描
         // hero 金额动画/刷新后，让折算卡的总额跟着同一个总净资产走
         var heroNet = document.getElementById("asset-net");
         var heroText = heroNet ? String(heroNet.textContent || "").trim() : "";
@@ -1648,6 +1745,14 @@
   }
 
   function disarm() {
+    // N1：小眼睛处于隐藏态时关闭多币种，不能把 __curOrig 里的真实数字放出来
+    try {
+      var s = appState();
+      var hn = heroNetNode();
+      if (hn && s && s.amountHidden && /[•·]/.test(String(hn.nodeValue || ""))) {
+        hn.__curOrig = "¥••••";
+      }
+    } catch (e) { /* 无 state 时按常规还原 */ }
     teardownTexts();
     restoreGroupTotals();
     syncHeroCurrency(true);
@@ -1753,6 +1858,8 @@
     observer = new MutationObserver(function (records) {
       if (!P.enabled || suppress) return;
       records.forEach(function (r) {
+        // N1：hero 只做单节点同步，跟住 script.js 的逐帧动画，不等 140ms 去抖
+        if (isHeroNetMutation(r)) syncHeroNetAmount(null, true);
         if (r.type === "characterData") {
           /* 数字滚动动画每帧都会改文本；scanOne 只认 ¥，纯数字变动直接跳过。 */
           var value = String(r.target && r.target.nodeValue || "");

@@ -1,0 +1,197 @@
+/* v0.16.31（M3）：补漏触控热区（K3B 审计 K3B-003 / 004 / 005 / 007）。
+ * 只加透明命中区（::after），不改视觉尺寸 / 颜色 / 字号 / 布局位置。
+ * A 段 ≤767.98px：命中 ≥44；B 段横屏（≤1023.98px + max-height:480 + pointer:coarse）：命中 ≥36。
+ * 桌面 1920 无规则、零几何变化。命中区只落在空白间隙，不覆盖任何可见按钮的视觉矩形。
+ */
+@media (max-width: 767.98px) {
+
+  /* A1. 首页「编辑卡片」：视觉 30x30 不变，命中 44x44。
+   * #page-home.active 有 overflow:hidden，普通 absolute pseudo 顶部会被裁 6px，
+   * 故用 CSS anchor + fixed pseudo 逃出裁剪；命中区以视觉圆为中心对称外扩 7px。 */
+  #mtc-cards-toggle {
+    anchor-name: --m3-mtc-toggle;
+  }
+  #mtc-cards-toggle::after {
+    content: "";
+    position: fixed;
+    position-anchor: --m3-mtc-toggle;
+    top: calc(anchor(top) - 7px);
+    left: calc(anchor(left) - 7px);
+    width: 44px;
+    height: 44px;
+    transform: none;
+    pointer-events: auto;
+    background: transparent;
+    z-index: 5;
+  }
+
+  /* A2. 净资产卡两枚按钮：视觉 28x28 不变。
+   * .assets-hero 有 overflow:hidden，按钮距顶/右各 10px，外扩 8px 后仍留 2px，
+   * 普通 absolute pseudo 不会被裁；两枚按钮视觉间距只有 10px，不足以让两枚
+   * 44 命中区对称外扩而互不相交，故右侧眼睛按钮右扩 8px，左侧明细按钮只右扩 2px
+   * （左扩 14px），两枚命中区在卡片右缘 -46px 处恰好相切，不覆盖任何视觉矩形。 */
+  #hero-eye-btn,
+  #asset-detail-btn {
+    position: absolute;
+  }
+  #hero-eye-btn::after,
+  #asset-detail-btn::after {
+    content: "";
+    position: absolute;
+    top: -8px;
+    width: 44px;
+    height: 44px;
+    pointer-events: auto;
+    background: transparent;
+  }
+  #hero-eye-btn::after {
+    right: -8px;
+  }
+  #asset-detail-btn::after {
+    right: -2px;
+  }
+
+  /* A3. 资产页底部「＋」：视觉 34x30 不变，命中 44x44 居中。
+   * .am-footer 无 overflow，且「＋」与相邻「设置」有 10px gap，5px 外扩不互盖。 */
+  #am-footer-add {
+    position: relative;
+  }
+  #am-footer-add::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+}
+
+/* ============ B. 横屏触控：命中 ≥36（桌面 1920 因 height>480 且细指针，零规则） ============ */
+@media (max-width: 1023.98px) and (max-height: 480px) and (pointer: coarse) {
+
+  /* B1. 图表全屏按钮 22x22 → 36x36，卡片头 gap 12px，7px 外扩不碰系列切换器 */
+  .chart-fullscreen-btn {
+    position: relative;
+  }
+  .chart-fullscreen-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B2. 图表翻页 30x30 → 36x36，chart-nav gap 8px，3px 外扩不互盖 */
+  #chart-prev,
+  #chart-next {
+    position: relative;
+  }
+  #chart-prev::after,
+  #chart-next::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B3. 图表系列切换 53x29 → 命中 53x36（只纵向扩，横向不变） */
+  .chart-series-btn {
+    position: relative;
+  }
+  .chart-series-btn::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 36px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B4. 月度结账单翻页 22x31 → 36x36，中间隔 input，gap 8px 不互盖 */
+  #biz-month-prev,
+  #biz-month-next {
+    position: relative;
+  }
+  #biz-month-prev::after,
+  #biz-month-next::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B5. 分页按钮 30x30 → 36x36；pager-gap 4px，2px 边界带重叠仅落在空白间隙，
+   *     与既有 J3「图表周期按钮 2px 重叠」备案一致，不含文字中心。 */
+  .pager-btn {
+    position: relative;
+  }
+  .pager-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B6. 余额修改 28x28 → 36x36 */
+  #account-balance-adjust {
+    position: relative;
+  }
+  #account-balance-adjust::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+
+  /* B7. 日历翻页 34x30 → 36x36，gap 10px，1px 外扩不互盖 */
+  #cal-prev-year,
+  #cal-prev,
+  #cal-next,
+  #cal-next-year {
+    position: relative;
+  }
+  #cal-prev-year::after,
+  #cal-prev::after,
+  #cal-next::after,
+  #cal-next-year::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 36px;
+    height: 36px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+    background: transparent;
+  }
+}

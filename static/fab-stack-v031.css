@@ -1,0 +1,74 @@
+/* ==========================================================================
+ * v0.16.31 · F1 · 手机端 FAB / 账小幽常驻顶层补丁
+ *
+ * 只含 ≤767.98px 规则，桌面端 >768px 不参与层叠，行为零变化。
+ * 被测现状（390×844）：
+ *   .fab.fab-menu                 → z-index 1050（style.css）
+ *   #page-assets.is-account-open
+ *     .assets-right               → z-index var(--zhz-stack-z)=1052
+ *   .zhz-subpage                  → z-index var(--zhz-subpage-z)=300000
+ *   Bootstrap .modal / 子页确认窗 → 1055 / 1065 / 300010
+ *   .mascot-chat                  → z-index 1090
+ * 所以账户全屏层与 B1 子页都会把 #fab 连同吉祥物、聊天入口一起盖住，
+ * 表现为「点账户后没法记账」「小助手莫名隐身」。
+ *
+ * 层级策略：
+ *   常规手机页 / 账户全屏层：#fab 1061，吉祥物聊天面板 1062
+ *   B1 子页打开：#fab 300001，聊天面板 300002（压过子页 300000）
+ *   真正弹窗 / 软键盘：直接隐藏并禁用命中，绝不穿透误触确认按钮或输入框
+ * ========================================================================== */
+
+@media (max-width: 767.98px) {
+  /* 1) 常规手机页与账户详情全屏层：压过 --zhz-stack-z(1052) */
+  #fab.fab-menu {
+    z-index: 1061 !important;
+  }
+
+  .mascot-chat.is-open {
+    z-index: 1062 !important;
+  }
+
+  /* 1.1) 账小幽在浅色首页卡片上几乎与白色背景融为一体（用户原话「莫名隐身」）。
+        只加强 52px 球体的描边与投影，不改尺寸/位置/热区，也不动 SVG filter。 */
+  #fab.fab-menu .fab-ball {
+    border-color: rgba(15, 23, 42, 0.22) !important;
+    box-shadow: 0 8px 22px rgba(15, 23, 42, 0.28), 0 0 0 2px rgba(255, 255, 255, 0.72) !important;
+  }
+
+  [data-theme="dark"] #fab.fab-menu .fab-ball,
+  [data-mode="dark"] #fab.fab-menu .fab-ball {
+    border-color: rgba(226, 232, 240, 0.32) !important;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44), 0 0 0 2px rgba(15, 23, 42, 0.6) !important;
+  }
+
+  /* 2) B1 通用全屏子页：压过 --zhz-subpage-z(300000)；
+        仍低于子页内 modal(300010) 与原生 confirm。 */
+  body.zhz-subpage-open #fab.fab-menu {
+    z-index: calc(var(--zhz-subpage-z, 300000) + 1) !important;
+  }
+
+  body.zhz-subpage-open .mascot-chat.is-open {
+    z-index: calc(var(--zhz-subpage-z, 300000) + 2) !important;
+  }
+
+  /* 3) Bootstrap modal / 确认框让位：
+        隐藏而不是只降 z-index，避免同值按 DOM 顺序仍压住确认按钮；
+        :has() 由 fab-stack-v031.js 的 class 兜底，兼容旧内核。 */
+  body.zhz-fab-modal-open #fab.fab-menu,
+  body:has(.modal.show) #fab.fab-menu,
+  body.zhz-fab-modal-open .mascot-chat.is-open,
+  body:has(.modal.show) .mascot-chat.is-open {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+
+  /* 4) 软键盘让位：键盘可见时悬浮球/聊天面板暂时退出，收起即恢复，
+        不覆盖输入区、也不残留可穿透的命中层。 */
+  body.zhz-fab-keyboard-open #fab.fab-menu,
+  body.zhz-fab-keyboard-open .mascot-chat.is-open {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+  }
+}

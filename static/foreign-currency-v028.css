@@ -442,3 +442,362 @@
 [data-theme="dark"] .fc-conv {
   color: #9aa7b8;
 }
+
+/* ==========================================================================
+ * 5. C1 增强：当前币种构成 / 二次确认 / 浮层内 Toast
+ * ========================================================================== */
+
+/* ---------- 5.1 币种构成卡（两端共用，尺寸随外层断点） ---------- */
+.fc-composition {
+  margin: 0 0 14px;
+  border: 1px solid rgba(63, 107, 107, 0.22);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+  overflow: hidden;
+}
+.fc-comp-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px 10px;
+  background: rgba(63, 107, 107, 0.08);
+  border-bottom: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+}
+.fc-comp-heading {
+  min-width: 0;
+}
+.fc-comp-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-main, #221f1a);
+}
+.fc-comp-sub {
+  margin: 3px 0 0;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+.fc-comp-live {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(52, 150, 120, 0.14);
+  color: #2c7a5e;
+  font-size: 11px;
+  font-weight: 600;
+}
+.fc-comp-list {
+  padding: 0 14px;
+}
+.fc-comp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px dashed var(--line, rgba(34, 31, 26, 0.08));
+}
+.fc-comp-row:last-child {
+  border-bottom: 0;
+}
+.fc-comp-row.is-primary {
+  background: linear-gradient(90deg, rgba(63, 107, 107, 0.08), transparent 70%);
+}
+.fc-comp-row.is-missing .fc-comp-val small {
+  color: #a2372c;
+}
+.fc-comp-id {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fc-comp-code {
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(63, 107, 107, 0.14);
+  color: #2f5555;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+.fc-comp-name {
+  min-width: 0;
+  color: var(--text-main, #221f1a);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fc-comp-val {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.fc-comp-val b {
+  display: block;
+  color: var(--text-main, #221f1a);
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.fc-comp-val small {
+  display: block;
+  margin-top: 1px;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.fc-comp-flag {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(63, 107, 107, 0.16);
+  color: #2f5555;
+  font-size: 11px;
+  font-weight: 600;
+}
+.fc-comp-set {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid rgba(168, 95, 0, 0.32);
+  border-radius: 9px;
+  background: rgba(168, 95, 0, 0.08);
+  color: #a85f00;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fc-comp-set:active {
+  background: rgba(168, 95, 0, 0.2);
+}
+.fc-comp-set[disabled] {
+  opacity: 0.5;
+  cursor: default;
+}
+.fc-comp-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line, rgba(34, 31, 26, 0.08));
+  background: var(--surface-2, #f8f6f2);
+  color: var(--text-muted, #6b5b3e);
+  font-size: 12px;
+}
+.fc-comp-foot b {
+  color: var(--text-main, #221f1a);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.fc-comp-hint {
+  margin: 0;
+  padding: 8px 14px 10px;
+  color: var(--text-muted, #6b5b3e);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+/* ---------- 5.2 二次确认弹层 ---------- */
+.fc-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(12, 16, 22, 0.5);
+}
+.fc-confirm[hidden] {
+  display: none !important;
+}
+.fc-confirm-box {
+  width: min(360px, 100%);
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid var(--line, rgba(34, 31, 26, 0.12));
+  border-radius: 16px;
+  background: var(--surface, #fff);
+  color: var(--text-main, #221f1a);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.3);
+}
+.fc-confirm-title {
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.fc-confirm-desc {
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text-main, #221f1a);
+}
+.fc-confirm-desc b {
+  color: #a85f00;
+}
+.fc-confirm-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--text-muted, #6b5b3e);
+}
+.fc-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+}
+.fc-confirm-actions button {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fc-confirm-cancel {
+  border: 1px solid var(--line, rgba(34, 31, 26, 0.14));
+  background: var(--surface-2, #f5f3ef);
+  color: var(--text-main, #221f1a);
+}
+.fc-confirm-ok {
+  border: 1px solid #a85f00;
+  background: #a85f00;
+  color: #fff;
+}
+
+/* ---------- 5.3 浮层内 Toast ---------- */
+.fc-toast {
+  position: absolute;
+  left: 50%;
+  top: calc(72px + env(safe-area-inset-top, 0px) + var(--fc-top-extra, 0px));
+  z-index: 8;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #242a24;
+  color: #f5f7f2;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
+  opacity: 0;
+  transform: translate(-50%, -8px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+.fc-toast.is-visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.fc-toast.is-error {
+  background: #8a3029;
+  color: #fff;
+}
+
+/* ---------- 5.4 深色主题 ---------- */
+[data-theme="dark"] .fc-composition {
+  border-color: rgba(96, 156, 156, 0.28);
+  background: #1b2230;
+}
+[data-theme="dark"] .fc-comp-head,
+[data-theme="dark"] .fc-comp-foot {
+  background: #212936;
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+[data-theme="dark"] .fc-comp-title,
+[data-theme="dark"] .fc-comp-name,
+[data-theme="dark"] .fc-comp-val b,
+[data-theme="dark"] .fc-comp-foot b,
+[data-theme="dark"] .fc-confirm-desc {
+  color: #e2e8f0;
+}
+[data-theme="dark"] .fc-comp-sub,
+[data-theme="dark"] .fc-comp-val small,
+[data-theme="dark"] .fc-comp-foot,
+[data-theme="dark"] .fc-comp-hint,
+[data-theme="dark"] .fc-confirm-note {
+  color: #9aa7b8;
+}
+[data-theme="dark"] .fc-comp-code {
+  background: rgba(96, 156, 156, 0.2);
+  color: #8fc4c4;
+}
+[data-theme="dark"] .fc-comp-flag {
+  background: rgba(96, 156, 156, 0.2);
+  color: #8fc4c4;
+}
+[data-theme="dark"] .fc-comp-live {
+  background: rgba(52, 150, 120, 0.2);
+  color: #7fd0ad;
+}
+[data-theme="dark"] .fc-comp-set {
+  border-color: rgba(224, 152, 64, 0.45);
+  background: rgba(224, 152, 64, 0.12);
+  color: #e0a85c;
+}
+[data-theme="dark"] .fc-confirm-box {
+  background: #1b2230;
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+}
+[data-theme="dark"] .fc-confirm-cancel {
+  background: #212936;
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #e2e8f0;
+}
+[data-theme="dark"] .fc-confirm-ok {
+  background: #c07c22;
+  border-color: #c07c22;
+  color: #fff;
+}
+[data-theme="dark"] .fc-confirm-desc b {
+  color: #e0a85c;
+}
+[data-theme="dark"] .fc-row {
+  border-bottom-color: rgba(148, 163, 184, 0.12);
+}
+
+/* ---------- 5.5 窄屏（≤420px）紧凑化，防止构成行溢出 ---------- */
+@media (max-width: 420px) {
+  .fc-comp-row {
+    gap: 6px;
+    padding: 9px 0;
+  }
+  .fc-comp-code {
+    min-width: 40px;
+    font-size: 11px;
+  }
+  .fc-comp-name {
+    font-size: 12px;
+  }
+  .fc-comp-val b {
+    font-size: 12.5px;
+  }
+  .fc-comp-val small {
+    font-size: 10px;
+  }
+  .fc-comp-set {
+    min-height: 28px;
+    padding: 0 7px;
+    font-size: 10.5px;
+  }
+  .fc-comp-flag {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+}
+@media (min-width: 769px) {
+  .fc-toast {
+    top: 20px;
+  }
+}
