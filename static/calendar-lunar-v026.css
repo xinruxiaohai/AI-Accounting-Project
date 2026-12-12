@@ -1,0 +1,109 @@
+/* 智汇账 · v0.16.31（L1）：日历格「农历 / 节日」小字样式
+ * ------------------------------------------------------------------
+ * 硬约束：全部 position:absolute，不参与 .cal-cell 的 flex 布局，
+ *         绝不把日历格撑高（格子高度由 style.css 的 min-height 决定）。
+ * 颜色：一律走语义变量，深浅色自动跟随，不硬编码。
+ */
+
+#calendar-grid .cal-cell {
+  position: relative;
+}
+
+.zhz-lunar {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  font-size: 10px;
+  line-height: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+/* 节日：主题强调色（浅 #b91c1c / 深 #fca5a5，两套都 ≥4.5:1） */
+.zhz-lunar.is-fest {
+  color: var(--color-expense-strong, var(--color-expense));
+  font-weight: 700;
+}
+
+/* 节气：比普通农历日重一档，仍用正文色 */
+.zhz-lunar.is-jieqi {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* 农历初一显示月份名：与节气同级 */
+.zhz-lunar.is-month {
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+/* 手机窄格：字号保持 ≥10px（辅助信息，竞品同为小字） */
+@media (max-width: 767.98px) {
+  .zhz-lunar {
+    font-size: 10px;
+    line-height: 11px;
+  }
+}
+
+/* ==================================================================
+ * v0.16.31（L1）：日历字体统一 + 手机农历强制下方兜底
+ * ------------------------------------------------------------------
+ * 字体：三处（星期 / 日期 / 农历）统一 CJK 无衬线优先栈，数字与中文同族；
+ *       显式 font-style:normal / font-synthesis:none，避免某些 WebView 因
+ *       字族缺字回落到衬线 CJK 或伪斜体。字号 / 字重 / 颜色 / 定位均不改。
+ * 布局：手机端（≤767.98px）无论 JS 给农历加 is-side 还是 is-below，
+ *       一律强制按「数字下方」渲染；即使旧 JS / 旧缓存残留 is-side 与
+ *       右侧同排的内联 left/top/line-height，也被 !important 覆盖，
+ *       绝不再压住日期数字。桌面 >768px 保留原 is-side/is-below 逻辑。
+ * ================================================================== */
+#calendar-month .calendar-week span,
+#calendar-month .cal-day,
+#calendar-month .zhz-lunar {
+  font-family: "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC",
+    "Microsoft YaHei", "Hiragino Sans GB", sans-serif !important;
+  font-style: normal !important;
+  font-synthesis: none !important;
+}
+
+/* 数字等宽（tnum）：翻月/切日期时日期数字宽度不抖，格子内居中更稳 */
+#calendar-month .cal-day {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------
+ * 手机强制兜底：覆盖旧 JS 残留的 is-side 右侧同排内联样式。
+ * --zhz-lunar-mobile-top 由 v026 JS 在 below() 里写成真实「数字下方」坐标；
+ * 旧 JS 没写该变量时回落到 33px（手机数字盒上移后的 offsetTop 1px + 高 30px + 2px）。
+ *
+ * 2026-12-12 裁切修复：touch-target-v031.css 把手机格 min-height 压到 44px
+ * （#calendar-grid button.cal-cell 优先级高于 style.css 的 56px），
+ * 原「数字 30px + 上padding 4px + 农历 11px」= 47px > 44px，第 2 行起必裁 3~4px。
+ * 这里只在手机端把日期盒上移 3px（贴边但仍留 2px 给边框/内边距），
+ * 并把农历行盒从 11px 收到 10px（字号仍 10px，完整显示、不压数字），
+ * 1+30+2+10 = 43px ≤ 44px。格子高度 / 热力底色 / 桌面布局一律不动。
+ * ------------------------------------------------------------------ */
+@media (max-width: 767.98px) {
+  #calendar-month .cal-day {
+    margin-top: -3px !important;
+  }
+
+  #calendar-month .zhz-lunar,
+  #calendar-month .zhz-lunar.is-side,
+  #calendar-month .zhz-lunar.is-below {
+    position: absolute !important;
+    left: 2px !important;
+    right: 2px !important;
+    bottom: auto !important;
+    top: var(--zhz-lunar-mobile-top, 33px) !important;
+    line-height: 10px !important;
+    text-align: left !important;
+    font-style: normal !important;
+    font-synthesis: none !important;
+  }
+}

@@ -1,0 +1,79 @@
+/* ==========================================================================
+ * v0.16.31 · B2 · 「我的」页功能卡全屏子页接入（配套 subpage-cards-v031.js）
+ * 只在 ≤768px 生效；桌面零规则，原有 modal / 自定义面板几何完全不变。
+ * 自定义面板的真实节点被搬进 .zhz-subpage 后，去掉原先的 fixed 遮罩外形，
+ * 让它在子页滚动区内铺满；关闭时节点原样搬回临时壳，业务 JS 仍能按 id 找到。
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .zhz-subpage .b2-subpage-shell__dialog {
+    width: 100% !important;
+    max-width: none !important;
+    min-height: 100%;
+    margin: 0 !important;
+    transform: none !important;
+  }
+
+  .zhz-subpage .b2-custom-panel {
+    position: static !important;
+    inset: auto !important;
+    z-index: auto !important;
+    display: block !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: none !important;
+  }
+
+  /* 遮罩已由子页本身承担，面板内部的暗色背板不再需要 */
+  .zhz-subpage .b2-custom-panel > .irr-backdrop,
+  .zhz-subpage .b2-custom-panel > .gold-backdrop,
+  .zhz-subpage .b2-custom-panel > .zhz-sched__backdrop {
+    display: none !important;
+  }
+
+  .zhz-subpage .b2-custom-panel .irr-dialog,
+  .zhz-subpage .b2-custom-panel .gold-dialog,
+  .zhz-subpage .b2-custom-panel .sub-sheet,
+  .zhz-subpage .b2-custom-panel .zhz-sched__dialog,
+  .zhz-subpage .b2-custom-panel .mr-sheet {
+    position: relative !important;
+    width: 100% !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    min-height: 100% !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    animation: none !important;
+  }
+
+  .zhz-subpage .b2-custom-panel .irr-body,
+  .zhz-subpage .b2-custom-panel .gold-body,
+  .zhz-subpage .b2-custom-panel .sub-sheet__body,
+  .zhz-subpage .b2-custom-panel .zhz-sched__body {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+
+  .zhz-subpage .b2-custom-panel .sub-sheet__foot,
+  .zhz-subpage .b2-custom-panel .irr-dialog-foot,
+  .zhz-subpage .b2-custom-panel .gold-foot,
+  .zhz-subpage .b2-custom-panel .zhz-sched__foot {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
