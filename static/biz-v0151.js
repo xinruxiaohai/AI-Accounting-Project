@@ -60,11 +60,7 @@
       "</div>" +
       (cats.length
         ? '<div class="biz-cats"><div class="biz-subtitle">支出分类占比</div>' + rows + "</div>"
-        : '<p class="feed-empty">本月还没有收支账目</p>') +
-      (data.available_months && data.available_months.length
-        ? '<div class="biz-months-hint">已有账目月份：' +
-          escapeHtml(data.available_months.slice(0, 12).join("、")) + "</div>"
-        : "");
+        : '<p class="feed-empty">本月还没有收支账目</p>');
   }
 
   /* ---------- ② 周期账单模板 ---------- */
