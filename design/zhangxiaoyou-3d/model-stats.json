@@ -1,0 +1,25 @@
+{
+  "name": "ZhangXiaoyou 3D",
+  "version": "3D-01",
+  "heightMm": 360,
+  "widthMm": 312,
+  "depthMm": 316,
+  "bboxMin": [
+    -0.156,
+    -0.148,
+    -0.156
+  ],
+  "bboxMax": [
+    0.156,
+    0.212,
+    0.1601
+  ],
+  "meshes": 12,
+  "vertices": 12526,
+  "triangles": 18926,
+  "front": "+Z",
+  "up": "+Y",
+  "unit": "meters",
+  "glbBytes": 505588,
+  "gltfBytes": 670431
+}

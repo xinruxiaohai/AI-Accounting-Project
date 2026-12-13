@@ -2,6 +2,9 @@
 venv/
 .venv/
 
+# 客户端构建产物（APK / Windows 安装包等，可重建，不进 Git）
+Release/
+
 # Python 运行产生的缓存
 __pycache__/
 *.py[cod]
