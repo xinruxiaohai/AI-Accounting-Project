@@ -871,3 +871,11 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **功能要点**：① K1B 边界复查 0 问题；② K2B 2 个 P2（Toast 盖住头部、记账校验第二个错误落在视口外）已修，错误改为列表呈现并可滚动看到；③ K3B 7 条已修：字体放大下图表工具栏 / 账单行溢出、mtc / hero / 底部＋ / 横屏控件热区、通知标题；④ L1 修日历农历旧缓存显示（v026 资源名绕缓存 + CSS 强制 below / 中文字体兜底）；⑤ N1 修 hero 金额换算，与净资产换算卡同口径。
 - **验收**：M1 71/71、M2 2 视口、M3 64/64、L1 21/21；主控集成与 Q1 由主控随后跑，先写「待主控复核」。
 - **版本 / 缓存**：三段式功能版本 `v0.16.31`，四处版本位与 SW 字面量同步。
+
+## v0.16.32（2026-12-13 · 清债补丁）
+
+- **功能要点**：① 余额卡币种口径显式化——多币种开启且主币≠账户原币时，label 由「余额(CNY)」改为「余额(CNY→USD)」，原币信息保留、折算数字有币种交代；关闭或多币相同则维持「余额(CNY)」。实现只改 `static/account-page-v031.js` 的 `data-cur` 赋值，读 `window.__curV028.prefs()`，不动金额换算、不碰 `currency-v027.js`。② 删孤儿 `motion-v0154.css/js`（模板零引用，已被 mutong-v0156 取代）并撤 selfcheck 白名单。③ 修更新公告「尚未部署」的过期事实；`Release/` 进 gitignore；`design/zhangxiaoyou-3d*` 源资产入库。
+- **根因**：CSS `::after { content:"(" attr(data-cur) ")" }` 输出币种，`currency-v027` 的 TreeWalker 扫不到伪元素；原设计只读账户原币，导致「余额(CNY) $1,802.21」两套口径挤一行。不是"label 写死"的 bug，是信息组织问题。
+- **验收**：主控真实 Edge CDP 实测——USD 态 `data-cur="CNY→USD"` / `::after="(CNY→USD)"`，关闭态 `CNY`，切回 USD 再次 `CNY→USD`；金额换算 `$2,135.78` 与 ¥14,248.00 同账户一致；360/390/1920 三档 scrollW==clientW 无溢出、`::after` 移动端可见、桌面档不显（既有行为）；node --check / py_compile / git diff --check 全 PASS；selfcheck 0 FAIL；主库零写入（验收走 ZHZ_SQLITE_PATH 副本）。B1 独立验收 agent 8 分钟零产出已停，由主控完成验收。
+- **版本 / 缓存**：三段式功能版本 `v0.16.32`，四处版本位（app.py / service-worker.js CACHE_NAME+ASSET_VERSION / index.html 81 处 + admin.html 7 处 ?v=）同步。
+- **已知取舍**：`ensureBalanceChrome` 由 pointerdown 延迟触发，切主币后需重开账户详情才刷新 label（已在验收脚本中按真实事件路径补发验证，非回归）；桌面档余额卡 label 不显示币种伪元素（既有设计，本轮不改）。

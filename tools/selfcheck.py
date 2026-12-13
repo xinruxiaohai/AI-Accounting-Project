@@ -50,7 +50,7 @@ def check_git():
     # 工作区是否有未提交交付物（排除已知非交付目录）
     rc, st, _ = run("git status --short")
     dirty = []
-    IGNORE_DIRS = ("Release/", "design/", "docs/desktop/", "temp/", "static/motion-v0154")
+    IGNORE_DIRS = ("Release/", "design/", "docs/desktop/", "temp/")
     for line in st.splitlines():
         path = line[3:].strip().strip('"')
         if any(path.startswith(x) for x in IGNORE_DIRS):

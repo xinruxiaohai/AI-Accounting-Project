@@ -1,0 +1,15 @@
+{
+  "name": "zhangxiaoyou-3d",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:model": "node build-model.mjs",
+    "build:viewer": "esbuild viewer-src.js --bundle --format=esm --platform=browser --target=es2020 --minify --outfile=viewer.js"
+  },
+  "dependencies": {
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

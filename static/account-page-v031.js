@@ -402,12 +402,26 @@
         label.textContent = "余额";
       }
       /* 币种只读账户原生 currency（state.accounts），不解析金额文本、不做换算。
-         (CNY) 由 CSS ::after + attr(data-cur) 输出，伪元素不进文本树，
-         currency-v027 的 TreeWalker 扫不到，不会二次改写。 */
+         括号内容由 CSS ::after + attr(data-cur) 输出，伪元素不进文本树，
+         currency-v027 的 TreeWalker 扫不到，不会二次改写。
+         多币种开启且主币≠账户原币时才补 →主币；关闭或相同则只显示原币。 */
       var account = detailAccountObject();
-      var code = account && account.currency
+      var rawCode = account && account.currency
         ? String(account.currency).toUpperCase()
         : label.getAttribute("data-cur") || "CNY";
+      var code = String(rawCode).split("→")[0].toUpperCase() || "CNY";
+      try {
+        var curApi = window_.__curV028 || window_.__curV027;
+        if (curApi && typeof curApi.prefs === "function") {
+          var pref = curApi.prefs();
+          var primary = pref && pref.primary ? String(pref.primary).toUpperCase() : "";
+          if (pref && pref.enabled && primary && primary !== code) {
+            code = code + "→" + primary;
+          }
+        }
+      } catch (error) {
+        /* 偏好读取失败时维持原币口径，不影响余额卡渲染 */
+      }
       label.setAttribute("data-cur", code);
       label.setAttribute("data-cur-skip", "1");
     }

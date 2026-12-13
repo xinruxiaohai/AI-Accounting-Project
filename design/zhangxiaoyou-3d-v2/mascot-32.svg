@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 24 360 354" width="32" height="32" role="img" aria-label="账小幽 32px 图标">
+  <defs>
+    <linearGradient id="b32" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#F7FAFC"/>
+    </linearGradient>
+    <linearGradient id="w32" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0D6E8C" stop-opacity="0"/>
+      <stop offset="0.42" stop-color="#0D6E8C" stop-opacity="0.06"/>
+      <stop offset="0.68" stop-color="#0A9E93" stop-opacity="0.16"/>
+      <stop offset="0.86" stop-color="#00D98A" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#00E08A" stop-opacity="0.62"/>
+    </linearGradient>
+    <clipPath id="c32"><path d="M 112 94 L 140 30 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 220 30 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z"/></clipPath>
+  </defs>
+  <path d="M 112 94 L 140 30 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 220 30 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="url(#b32)"/>
+  <g clip-path="url(#c32)"><rect x="0" y="280" width="360" height="110" fill="url(#w32)"/></g>
+  <g fill="#00E08A" opacity="0.15"><path d="M126 88 L140 48 L153 88 Z"/><path d="M234 88 L220 48 L207 88 Z"/></g>
+  <path d="M 112 94 L 140 30 L 156 92 C 164 84 172 81 180 81 C 188 81 196 84 204 92 L 220 30 L 248 94 C 280 104 304 132 314 170 C 322 200 328 238 332 270 C 335 292 336 312 324 348 C 310 368 296 376 274 374 C 244 371 212 338 180 338 C 148 338 116 371 86 374 C 64 376 50 368 36 348 C 24 312 25 292 28 270 C 32 238 38 200 46 170 C 56 132 80 104 112 94 Z" fill="none" stroke="#0A1420" stroke-width="9" stroke-linejoin="round"/>
+  <circle cx="155" cy="176" r="12.5" fill="#0A1420"/>
+  <circle cx="205" cy="176" r="12.5" fill="#0A1420"/>
+</svg>
