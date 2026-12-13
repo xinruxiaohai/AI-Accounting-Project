@@ -2727,18 +2727,12 @@ function renderAccountBalanceCard() {
   if (!selected) {
     nameEl.textContent = "请选择账户";
     valueEl.textContent = "¥0.00";
-    if ($("account-balance-adjust")) {
-      $("account-balance-adjust").hidden = true;
-    }
     return;
   }
   nameEl.textContent = selected.name;
   // 大卡片显示的是「账户余额」（可用资金），投资账户的市值在投资看板里，
   // 这里保持 balance 口径，和左侧列表的 total 口径区分开。
   valueEl.textContent = state.amountHidden ? "¥••••" : money(selected.balance);
-  if ($("account-balance-adjust")) {
-    $("account-balance-adjust").hidden = false;
-  }
 }
 
 /* ---------- v0.14.0-TST：快捷修改账户余额 ---------- */
@@ -10639,16 +10633,6 @@ function bindEvents() {
   });
 
   // v0.14.0-TST：大卡片右上角快捷改余额 + 弹窗确认 / 回车提交
-  if ($("account-balance-adjust")) {
-    $("account-balance-adjust").addEventListener("click", function (event) {
-      event.stopPropagation();
-      if (state.detailAccount) {
-        openBalanceAdjustModal(state.detailAccount);
-      } else {
-        toastValidation("先点一个账户");
-      }
-    });
-  }
   if ($("balance-adjust-confirm")) {
     $("balance-adjust-confirm").addEventListener("click", submitBalanceAdjust);
   }

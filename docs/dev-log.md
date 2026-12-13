@@ -938,3 +938,10 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **功能要点**：修 v0.16.32.7 的一个边界遗漏——复位逻辑原本放在 `if (!list.length) return;` 之后，导致「先点加载更早展开到 600+ → 筛选出 0 条 → 清空筛选」时沿用展开后的上限而不复位。把 `billsFilterSignature()` 复位块移到空列表早退**之前**，保证筛选变化（含筛出 0 条）都复位到 300。
 - **实测**：初始 310 行 → 点两次加载更早 665 行 → 筛选不存在的关键字 1 行 → 清空筛选 **309 行**（正确复位，非 665）。功能 7/7 PASS、边界 1/1 PASS、回归 8/8 PASS、selfcheck 0 FAIL。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.8`，四处版本位同步。
+
+## v0.16.32.9（2026-12-13 · 删除余额卡改余额图标按钮）
+
+- **功能要点**：用户要求删除余额金额旁的「改余额」图标按钮——因为现在直接点卡片就能改余额。删 `templates/index.html` 的 `<button id="account-balance-adjust">` 整块；清 `script.js` 的显隐控制（2 处）+ 点击监听（1 处）；清 `account-page-v031.js` 的 `adjust` 引用与 `row.appendChild(adjust)`；`account-manager-v024.js` 排除列表里冗余的 `#account-balance-adjust` 一并简化。
+- **未误删**：`style.css` 的 `.balance-card-adjust` 规则**保留**——投资看板 `invest-v0133.js:526` 的改余额按钮共用该 class（`balance-card-adjust invest-cash-adjust`），删了会坏投资账户按钮。
+- **验收**：按钮已不存在、余额卡正常显示（现金 $1,802.21）、点卡片空白仍弹编辑框（JS dispatch 实测 `open:true`）、无 JS 错误。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.9`，四处版本位同步。

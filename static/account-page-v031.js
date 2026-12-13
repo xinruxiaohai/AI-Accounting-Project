@@ -382,7 +382,6 @@
       return;
     }
     var value = $("account-balance-value");
-    var adjust = $("account-balance-adjust");
 
     /* 金额 + 铅笔同一行：不改 renderAccountBalanceCard 的写入目标（仍是 #account-balance-value） */
     var row = card.querySelector(".acc-bal-amount-row");
@@ -391,9 +390,6 @@
       row.className = "acc-bal-amount-row";
       value.parentNode.insertBefore(row, value);
       row.appendChild(value);
-    }
-    if (row && adjust && adjust.parentNode !== row) {
-      row.appendChild(adjust);
     }
 
     var label = card.querySelector(".account-balance-label");
