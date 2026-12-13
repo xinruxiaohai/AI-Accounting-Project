@@ -1334,13 +1334,13 @@ def create_record():
     cache_ext.invalidate_record_caches()
 
     # v0.16.31：没显式传币种时，把自动继承到的账户原币回传给前端，响应自描述
+    # S1-2：单行 SELECT 取该账户币种（原为扫全量 list_accounts），继承语义不变：
+    # 没传 currency → 账户原币（NULL/非法回落 CNY）；传了 → add_record 已按显式值落库，
+    # 下面的回传分支根本不会执行。
     if "currency" not in payload:
         payload["currency"] = exchange_service.DEFAULT_CURRENCY
         try:
-            for acc in database.list_accounts():
-                if acc.get("name") == payload["account"]:
-                    payload["currency"] = acc.get("currency") or exchange_service.DEFAULT_CURRENCY
-                    break
+            payload["currency"] = database.get_account_currency(payload["account"]) or exchange_service.DEFAULT_CURRENCY
         except Exception:  # noqa: BLE001 - 回传字段失败不影响已落库的账目
             pass
 
@@ -3603,9 +3603,11 @@ def _mascot_facts(uid, monthly_budget=None):
 
         # 最近 N 笔：list_records 已是本用户 + 未删除 + id DESC，多取几条再按日期排，
         # 保证「最近」= 时间上最近 5 笔（v0.16.21：3 笔 → 5 笔，让「最近记了什么」
-        # 「这段时间都花哪了」有据可依）；这里只切片，不新增 SQL。
+        # 「这段时间都花哪了」有据可依）。
+        # S1-3：limit 直接下推到 SQL（ORDER BY id DESC LIMIT 60），与原来「全表取再 [:60]」
+        # 拿到的是同一批最近记录；后续按日期兜底排序 + 取前 5 笔的逻辑一字不改。
         try:
-            recent = list(database.list_records() or [])[: _MASCOT_RECENT_LIMIT * 12]
+            recent = list(database.list_records(limit=_MASCOT_RECENT_LIMIT * 12) or [])
             # 列表本来就按 id DESC，这里再按日期兜一层，保证「最近」= 时间上最近
             recent.sort(key=lambda item: str((item or {}).get("date") or ""), reverse=True)
 
@@ -5173,11 +5175,12 @@ def merge_categories(category_id):
 @app.route("/api/accounts", methods=["GET"])
 def list_accounts():
     """所有账户及当前余额、大类；groups 是按大类分好组的版本，前端下接用。"""
-    rows = database.list_accounts()
+    # S1-1：请求内只查一次账户；分组复用同一份结果，不再内部重复 list_accounts
+    rows = database.list_accounts_cached()
     return jsonify(
         count=len(rows),
         accounts=rows,
-        groups=database.list_accounts_grouped(),
+        groups=database.list_accounts_grouped(rows),
         group_names=list(database.ACCOUNT_GROUPS),
     )
 

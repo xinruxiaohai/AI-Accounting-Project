@@ -340,7 +340,7 @@
 
     if (els.box) {
       els.box.classList.remove("is-active", "is-open");
-      els.box.setAttribute("aria-hidden", "true");
+      els.box.setAttribute("aria-hidden", "true"); parkContainer();
     }
 
     var host = state.customHost;
@@ -408,6 +408,23 @@
     } else {
       finishClose();
     }
+  }
+
+  /* S3-3（Q1 P1-6）停泊/唤醒：关闭动画结束后撤掉 will-change 合成层提示并置
+     visibility:hidden（此前只靠 translateX(390px) 移出视口、visibility 仍 visible，
+     节点常驻合成层且干扰命中测试）。节点保留在 DOM，避免破坏 B1 的返回栈/焦点陷阱/
+     浏览器前进重开（mountRegistry）。ANIM_MS=280 与 z-index 阶梯都不动。
+     函数声明提升，故可在上方 teardown 里先调用、在此处定义，不影响定时器登记行号。 */
+  function parkContainer() {
+    if (!els.box) return;
+    els.box.style.willChange = "auto";
+    els.box.style.visibility = "hidden";
+  }
+
+  function wakeContainer() {
+    if (!els.box) return;
+    els.box.style.willChange = "";
+    els.box.style.visibility = "";
   }
 
   /* ---------------------- 打开 ---------------------- */
@@ -480,6 +497,9 @@
       detachModal(modal);
     }
     lockScroll();
+
+    /* S3-3：入场前唤醒（清掉停泊内联样式，让 CSS 类规则重新接管） */
+    wakeContainer();
 
     /* 入场：先瞬时推到 100%，下一帧交回 CSS 过渡滑到 0（沿用 mobile-stack 做法） */
     els.box.style.transition = "none";

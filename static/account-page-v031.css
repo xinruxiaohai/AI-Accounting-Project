@@ -1,10 +1,19 @@
 /* ==========================================================================
  * v0.16.31 · H1 · 手机端「账户详情页」竞品版式（纯视觉层，配套 account-page-v031.js）
  *
- * 全部规则关在 @media (max-width:1023.98px) 内，且绝大多数再以
- * #page-assets.is-account-open 门控 —— 桌面 / 平板（>1023.98px）零命中、零影响。
+ * 说明：底栏基础隐藏规则（S3-1）为全局，防止 JS 无条件插入的节点在桌面端裸露；
+ *       其余规则仍全部关在 @media (max-width:1023.98px) 内，且绝大多数再以
+ *       #page-assets.is-account-open 门控 —— 桌面 / 平板（>1023.98px）零命中、零影响。
  * 不覆盖三态显隐（mobile-stack-v0152.css:236-240），不改任何既有文件的选择器语义。
  * ========================================================================== */
+
+/* S3-1（Q1 P0-4）：#acc-bottom-bar 由 account-page-v031.js 无条件 append 到 body。
+   桌面（>1023.98px）原本无任何规则命中，<nav> 会裸成一条无样式通栏（实测 55px/1440px）。
+   这里给全局默认 display:none!important；仅手机媒体查询内、JS 打上 .is-visible
+   （= isMobile() && #page-assets.is-account-open）时才恢复 flex。 */
+.acc-bottom-bar {
+  display: none !important;
+}
 
 @media (max-width: 1023.98px) {
   /* ---------- 0) 主题令牌：一处定义，深色只换值 ---------- */
@@ -552,7 +561,7 @@
     right: 96px;
     bottom: calc(14px + env(safe-area-inset-bottom));
     z-index: 1053;
-    display: flex;
+    display: flex !important;
     align-items: stretch;
     height: 52px;
     padding: 0 4px;

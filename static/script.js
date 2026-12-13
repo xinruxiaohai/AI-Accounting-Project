@@ -14247,10 +14247,43 @@ function renderBillsTable() {
     }
     return;
   }
+  // S2/P0-2：折叠表整页只读一次，循环内查内存；不再每行 getItem + JSON.parse
+  const collapseMap = readCollapseMap(LS_BILLS_MONTH);
   const snapshots = balanceSnapshots(state.allRecords || []);
-  let html = "";
-  // v0.16：移动端卡片流与表格同源同遍历，一次循环出两份 DOM，避免二次请求与口径漂移
-  let cards = "";
+  // S2/P0-1：按 HTML 复用已生成的行节点；内容没变就整个 DOM 不动（容器级事件委托保持不变）
+  const cache = renderBillsTable.__cache || (renderBillsTable.__cache = {
+    rows: new Map(), cards: new Map(), mRows: new Map(), mCards: new Map(), ready: false
+  });
+  function nodeFor(store, key, html) {
+    let e = store.get(key);
+    if (!e || e.html !== html) {
+      const box = document.createElement("template");
+      box.innerHTML = html;
+      e = { html: html, node: box.content.firstElementChild };
+      store.set(key, e);
+    }
+    return e.node;
+  }
+  function mount(container, nodes) {
+    let same = container.childNodes.length === nodes.length;
+    if (same) {
+      for (let i = 0; i < nodes.length; i++) {
+        if (container.childNodes[i] !== nodes[i]) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (!same) {
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < nodes.length; i++) {
+        frag.appendChild(nodes[i]);
+      }
+      container.replaceChildren(frag);
+    }
+  }
+  const rowDefs = [];
+  const cardDefs = [];
   let currentMonth = "";
   list.forEach(function (record) {
     const key = dateKeyOf(record);
@@ -14261,54 +14294,28 @@ function renderBillsTable() {
         return dateKeyOf(item).slice(0, 7) === monthKey;
       });
       const summary = summarizeStats(monthRecords);
-      const collapsed = isCollapsed(LS_BILLS_MONTH, monthKey);
-      html +=
-        '<tr class="bills-row-month' +
-        (collapsed ? " is-collapsed" : "") +
-        '" data-bills-month-toggle="' +
-        monthKey +
-        '"><td colspan="9">' +
-        '<span class="bills-month-caret">' +
-        (collapsed ? "+" : "−") +
-        "</span>" +
-        "<span>" +
-        monthKey.slice(0, 4) +
-        "年" +
-        Number(monthKey.slice(5, 7)) +
-        "月</span>" +
-        '<span class="bills-month-sub">' +
-        monthRecords.length +
-        " 笔 · 收 " +
-        money(summary.income) +
-        " · 支 " +
-        money(summary.expense) +
-        "</span></td></tr>";
-      // 卡片流：同一份月折叠状态（同一个 localStorage key），展开/收起两端口径一致
-      cards +=
-        '<div class="bills-card-month' +
-        (collapsed ? " is-collapsed" : "") +
-        '" data-bills-month-toggle="' +
-        monthKey +
-        '" role="button" tabindex="0" aria-expanded="' +
-        (collapsed ? "false" : "true") +
-        '">' +
-        '<span class="bills-card-month-label">' +
-        monthKey.slice(0, 4) +
-        "年" +
-        Number(monthKey.slice(5, 7)) +
-        "月</span>" +
-        '<span class="bills-month-sub">' +
-        monthRecords.length +
-        " 笔 · 收 " +
-        money(summary.income) +
-        " · 支 " +
-        money(summary.expense) +
-        "</span></div>";
+      const collapsed = Boolean(collapseMap[monthKey]);
+      rowDefs.push([cache.mRows, monthKey,
+        '<tr class="bills-row-month' + (collapsed ? " is-collapsed" : "") +
+        '" data-bills-month-toggle="' + monthKey + '"><td colspan="9">' +
+        '<span class="bills-month-caret">' + (collapsed ? "+" : "−") + "</span>" +
+        "<span>" + monthKey.slice(0, 4) + "年" + Number(monthKey.slice(5, 7)) + "月</span>" +
+        '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
+        money(summary.income) + " · 支 " + money(summary.expense) + "</span></td></tr>"]);
+      // 卡片流：同一份月折叠状态（同一个 collapseMap），展开/收起两端口径一致
+      cardDefs.push([cache.mCards, monthKey,
+        '<div class="bills-card-month' + (collapsed ? " is-collapsed" : "") +
+        '" data-bills-month-toggle="' + monthKey + '" role="button" tabindex="0" aria-expanded="' +
+        (collapsed ? "false" : "true") + '">' +
+        '<span class="bills-card-month-label">' + monthKey.slice(0, 4) + "年" +
+        Number(monthKey.slice(5, 7)) + "月</span>" +
+        '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
+        money(summary.income) + " · 支 " + money(summary.expense) + "</span></div>"]);
       if (collapsed) {
         return;
       }
     }
-    if (isCollapsed(LS_BILLS_MONTH, monthKey)) {
+    if (collapseMap[monthKey]) {
       return;
     }
     const balance = snapshots[record.id];
@@ -14322,84 +14329,77 @@ function renderBillsTable() {
     if (record.note) {
       cardMetaParts.push(escapeHtml(record.note));
     }
-    cards +=
-      '<div class="feed-row bills-card' +
-      (batchOn ? " is-batch" : "") +
+    cardDefs.push([cache.cards, record.id,
+      '<div class="feed-row bills-card' + (batchOn ? " is-batch" : "") +
       (batchSelected ? " is-batch-selected" : "") +
-      '" role="listitem" tabindex="0" data-record-id="' +
-      record.id +
-      '">' +
+      '" role="listitem" tabindex="0" data-record-id="' + record.id + '">' +
       (batchOn
         ? '<span class="bills-card-check"><input type="checkbox" class="batch-check" data-batch-record="' +
-          record.id +
-          '"' +
-          (batchSelected ? " checked" : "") +
+          record.id + '"' + (batchSelected ? " checked" : "") +
           ' tabindex="-1" aria-label="选择账单"></span>'
         : "") +
       '<span class="feed-badge">' +
       entityIconHtml("category", record.type === "transfer" ? "转账" : record.category, 34) +
       "</span>" +
-      '<span class="feed-main">' +
-      '<span class="feed-cat">' +
-      categoryLabel(record) +
-      "</span>" +
-      '<span class="feed-note">' +
-      cardMetaParts.join(" · ") +
-      "</span></span>" +
-      '<span class="feed-right">' +
-      '<span class="feed-amount">' +
-      billsAmountHtml(record) +
-      "</span>" +
+      '<span class="feed-main">' + '<span class="feed-cat">' + categoryLabel(record) + "</span>" +
+      '<span class="feed-note">' + cardMetaParts.join(" · ") + "</span></span>" +
+      '<span class="feed-right">' + '<span class="feed-amount">' + billsAmountHtml(record) + "</span>" +
       (balance === undefined ? "" : '<span class="feed-balance">余额 ' + money(balance) + "</span>") +
-      "</span></div>";
-    html +=
-      '<tr data-record-id="' +
-      record.id +
-      '"' +
-      (batchOn ? ' class="is-batch' + (batchSelected ? " is-batch-selected" : "") + '"' : "") +
-      ">" +
+      "</span></div>"]);
+    rowDefs.push([cache.rows, record.id,
+      '<tr data-record-id="' + record.id + '"' +
+      (batchOn ? ' class="is-batch' + (batchSelected ? " is-batch-selected" : "") + '"' : "") + ">" +
       (batchOn
         ? '<td class="bills-batch-cell"><input type="checkbox" class="batch-check" data-batch-record="' +
-          record.id +
-          '"' +
-          (batchSelected ? " checked" : "") +
+          record.id + '"' + (batchSelected ? " checked" : "") +
           ' tabindex="-1" aria-label="选择账单"></td>'
         : '<td class="bills-batch-cell is-batch-hidden"></td>') +
-      "<td>" +
-      escapeHtml(key) +
-      "</td>" +
-      "<td>" +
-      escapeHtml(timeOf(record)) +
-      "</td>" +
-      "<td><span class=\"bills-type bills-type-" +
-      escapeHtml(record.type || "expense") +
-      '">' +
-      billsTypeLabel(record.type) +
-      "</span></td>" +
+      "<td>" + escapeHtml(key) + "</td>" + "<td>" + escapeHtml(timeOf(record)) + "</td>" +
+      "<td><span class=\"bills-type bills-type-" + escapeHtml(record.type || "expense") + '">' +
+      billsTypeLabel(record.type) + "</span></td>" +
       '<td><span class="bills-entity">' +
       entityIconHtml("category", record.type === "transfer" ? "转账" : record.category, 26) +
-      "<span>" +
-      categoryLabel(record) +
-      "</span></span></td>" +
-      '<td><span class="bills-entity">' +
-      entityIconHtml("account", record.account, 26) +
-      "<span>" +
-      escapeHtml(record.account || "") +
-      "</span></span></td>" +
-      '<td class="bills-amount">' +
-      billsAmountHtml(record) +
-      "</td>" +
-      '<td class="bills-balance">' +
-      (balance === undefined ? "—" : money(balance)) +
-      "</td>" +
-      "<td>" +
-      escapeHtml(record.note || "") +
-      "</td></tr>";
+      "<span>" + categoryLabel(record) + "</span></span></td>" +
+      '<td><span class="bills-entity">' + entityIconHtml("account", record.account, 26) +
+      "<span>" + escapeHtml(record.account || "") + "</span></span></td>" +
+      '<td class="bills-amount">' + billsAmountHtml(record) + "</td>" +
+      '<td class="bills-balance">' + (balance === undefined ? "—" : money(balance)) + "</td>" +
+      "<td>" + escapeHtml(record.note || "") + "</td></tr>"]);
   });
-  tbody.innerHTML = html;
-  if (cardFeed) {
-    cardFeed.innerHTML = cards;
+  if (!cache.ready) {
+    // 冷启动：一次 innerHTML 建全部节点再登记进缓存，避免逐节点 template 解析（首屏不退化）
+    tbody.innerHTML = rowDefs.map(function (d) { return d[2]; }).join("");
+    if (cardFeed) {
+      cardFeed.innerHTML = cardDefs.map(function (d) { return d[2]; }).join("");
+    }
+    for (let i = 0; i < rowDefs.length; i++) {
+      const d = rowDefs[i];
+      if (tbody.childNodes[i]) d[0].set(d[1], { html: d[2], node: tbody.childNodes[i] });
+    }
+    if (cardFeed) {
+      for (let i = 0; i < cardDefs.length; i++) {
+        const d = cardDefs[i];
+        if (cardFeed.childNodes[i]) d[0].set(d[1], { html: d[2], node: cardFeed.childNodes[i] });
+      }
+    }
+    cache.ready = true;
+  } else {
+    mount(tbody, rowDefs.map(function (d) { return nodeFor(d[0], d[1], d[2]); }));
+    if (cardFeed) {
+      mount(cardFeed, cardDefs.map(function (d) { return nodeFor(d[0], d[1], d[2]); }));
+    }
   }
+
+
+
+
+
+
+
+
+
+
+
 }
 
 function renderBillsPage() {
