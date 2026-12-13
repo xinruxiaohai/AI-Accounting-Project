@@ -100,13 +100,6 @@
   background: var(--brand-blue);
 }
 
-.biz-months-hint {
-  margin-top: 14px;
-  font-size: 12px;
-  color: var(--text-dim);
-  line-height: 1.6;
-}
-
 /* ---------- ② 周期账单模板 ---------- */
 .biz-tpl-form {
   margin: 12px 0;
