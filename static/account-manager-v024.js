@@ -915,9 +915,9 @@
     if (!isDesktopViewport()) return;
     var card = $("account-balance-card");
     if (!card || card.hidden || !card.contains(event.target)) return;
-    // 不抢「改余额」按钮及卡片内任何交互子元素
+    // 不抢卡片内任何交互子元素（点卡片空白处才是改余额入口）
     if (event.target.closest &&
-        event.target.closest("#account-balance-adjust,button,a,input,select,textarea,label")) return;
+        event.target.closest("button,a,input,select,textarea,label")) return;
     var name = currentDetailAccount();
     if (!name) return;
     openAccountEdit(name);
