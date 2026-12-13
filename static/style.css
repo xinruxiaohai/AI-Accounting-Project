@@ -5470,26 +5470,8 @@ body {
   overflow-y: auto;
 }
 
-/* 自定义滚动条：细一点，深浅色都能看清 */
-.dash-center::-webkit-scrollbar,
-.dash-rail::-webkit-scrollbar,
-.bills-tree::-webkit-scrollbar,
-.bills-table-wrap::-webkit-scrollbar,
-.bill-feed-scroll::-webkit-scrollbar,
-.accounts-panel .account-groups::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.dash-center::-webkit-scrollbar-thumb,
-.dash-rail::-webkit-scrollbar-thumb,
-.bills-tree::-webkit-scrollbar-thumb,
-.bills-table-wrap::-webkit-scrollbar-thumb,
-.bill-feed-scroll::-webkit-scrollbar-thumb,
-.accounts-panel .account-groups::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgba(100, 116, 139, 0.35);
-}
+/* 自定义滚动条：v0.16.21 起统一到文件末尾的「全局滚动条」章节（含 hover/active/深色），
+   此处不再单独写，避免旧的低对比 8px 规则和全局规则打架。 */
 
 /* ---------- 2. PWA window-controls-overlay 适配 ---------- */
 @media (display-mode: window-controls-overlay) {
@@ -20905,4 +20887,144 @@ html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
   .fab-action::before {
     inset: -3px;
   }
+}
+
+/* ==================================================================
+ * v0.16.21 UI 体验优化：全局滚动条手感 / 防穿透 / 滚动性能
+ * 只改表现层，不动渲染上限、不动数据逻辑、不动图表。
+ * ================================================================== */
+
+/* ---------- 1) 滚动条：全局统一（WebKit / Blink，Edge/Chrome/微信内置均生效） ---------- */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* 2px 透明边框 + background-clip:content-box，做出「细胶囊悬在轨道上」的效果 */
+*::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.45);
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.65);
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:active {
+  background: rgba(71, 85, 105, 0.8);
+  background-clip: content-box;
+}
+
+/* 横竖轨交点不画方块（否则右下角会出现一块浅灰） */
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* 深色主题（两套开关都覆盖：data-theme 由主题按钮切，data-mode 由系统跟随写） */
+[data-theme="dark"] *::-webkit-scrollbar-thumb,
+[data-mode="dark"] *::-webkit-scrollbar-thumb {
+  background: rgba(226, 232, 240, 0.35);
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-clip: content-box;
+}
+
+[data-theme="dark"] *::-webkit-scrollbar-thumb:hover,
+[data-mode="dark"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(226, 232, 240, 0.55);
+  background-clip: content-box;
+}
+
+[data-theme="dark"] *::-webkit-scrollbar-thumb:active,
+[data-mode="dark"] *::-webkit-scrollbar-thumb:active {
+  background: rgba(226, 232, 240, 0.7);
+  background-clip: content-box;
+}
+
+/* Firefox 兜底：只在「不支持 ::-webkit-scrollbar」的内核里用标准属性。
+   Chrome 121+ 一旦读到 scrollbar-width / scrollbar-color 就会忽略 ::-webkit-scrollbar，
+   所以这两条必须锁在 @supports not selector() 内，否则 Chrome 退回原生粗滚动条。 */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.5) transparent;
+  }
+
+  [data-theme="dark"] *,
+  [data-mode="dark"] * {
+    scrollbar-color: rgba(226, 232, 240, 0.4) transparent;
+  }
+}
+
+/* 手机档：滚动条更细，别在 390px 宽度里吃掉 10px */
+@media (max-width: 768px) {
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
+}
+
+/* ---------- 2) 手感：只给 html 开平滑滚动 ----------
+   只加 html：它只影响文档/视口滚动（本项目 html 与 body 都常驻 overflow:hidden，实际不发生），
+   不会把脚本里的 `.main / .page.active / .dash-center.scrollTop = 0` 变成动画
+   （scroll-behavior 不继承、也不作用于后代滚动容器），所以切页不会变「拖沓」。
+   内层滚动容器一律保持 auto 即时跟手：滚轮手感靠原生惯性，不应再平滑化。 */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+/* ---------- 3) 防滚动穿透 ----------
+   本项目 body/html 常驻 overflow:hidden，真正的滚动发生在 .main 和各内层容器上，
+   所以「锁 body」本身无效；弹窗打开时要把这些真实滚动容器一起锁住，
+   否则滚轮/触屏会带动弹窗后面的页面。Bootstrap 的 .modal-dialog / .modal-body
+   不在列表内，弹窗内部照常滚动。 */
+body:is(
+    .modal-open,
+    .gold-modal-open,
+    .irr-modal-open,
+    .pp-open,
+    .zhz-stack-open,
+    .amm-modal-open,
+    .amf-modal-open
+  )
+  :is(
+    .main,
+    .content,
+    .page.active,
+    .dash-center,
+    .dash-rail,
+    #notification-list,
+    .bills-tree,
+    .bills-table-wrap,
+    #record-list,
+    .account-groups,
+    #account-groups,
+    #account-records,
+    .chart-main,
+    .sidebar-nav
+  ) {
+  overflow: hidden !important;
+}
+
+/* ---------- 4) 长列表滚动性能 ----------
+   屏幕外的流水行跳过布局/绘制；contain-intrinsic-size 用 auto + 估算高度兜底，
+   保证滚动条总长度稳定、不随可视区变化而抖。网格型 .feed-row 不受表格列宽耦合影响，
+   所以只加在流水行上；账单表格行不加（content-visibility 会让表头/表体列宽在滚动中跳动）。 */
+#account-records > .feed-row,
+#record-list > .feed-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 54px;
 }
