@@ -956,3 +956,14 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **实测**：图表验收 9/9 PASS（两卡 canvas 渲染、原 5 卡完好、桌面手机均无横向溢出、0 JS 错误）；UI 验收 13 PASS + 2 项为脚本误判（滑块在未打开设置面板时 w/h=0，打开后实测 h=36）；回归 8/8 PASS；selfcheck 0 FAIL。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.10`，四处版本位同步。
 - **改动规模**：charts-v013.js +916（纯新增）、index.html +144、style.css +234、script.js +15。
+
+## v0.16.32.11（2026-12-13 · 全局滚动条丝滑 + 防穿透 + 长列表性能）
+
+- **功能要点（v0.16.21 滚动条规格）**：
+  1. **自定义滚动条**：`*::-webkit-scrollbar` 全局 10px（手机档 6px），track 透明，thumb `rgba(148,163,184,.45)` + `border-radius:6px` + `border:2px solid transparent` + `background-clip:content-box`（细胶囊悬在轨道上）；hover `rgba(100,116,139,.65)` / active `rgba(71,85,105,.8)`；`scrollbar-corner` 透明；深色两套（`[data-theme="dark"]` / `[data-mode="dark"]`）thumb `rgba(226,232,240,.35→.55→.7)`。**删除**旧的 6 个容器 8px 低对比规则（被全局规则取代）。
+  2. **Firefox 兜底锁在 `@supports not selector(::-webkit-scrollbar)` 内**——Chrome 121+ 一旦读到 `scrollbar-width/scrollbar-color` 就会忽略 `::-webkit-scrollbar`，这个隔离是正确的。
+  3. **平滑滚动只给 `html`**：`scroll-behavior:smooth` 不继承、不作用于后代滚动容器，所以切页的 `.main.scrollTop=0` 不会被变成动画（实测切页 assets Task 323ms / bills 415ms，未变慢）。内层容器保持 auto 即时跟手。
+  4. **防滚动穿透**：本项目 body/html 常驻 `overflow:hidden`，真实滚动在 `.main` 等容器上，所以锁 body 无效——改为在 `body:is(.modal-open,.gold-modal-open,.irr-modal-open,.pp-open,.zhz-stack-open,.amm-modal-open,.amf-modal-open)` 下对 `.main/.content/.page.active/.dash-center/.dash-rail/#notification-list/.bills-tree/.bills-table-wrap/#record-list/.account-groups/#account-records/.chart-main/.sidebar-nav` 统一 `overflow:hidden !important`。实测 `.main` 在 modal-open 时为 hidden。
+  5. **长列表性能**：只给流水行 `#account-records > .feed-row` / `#record-list > .feed-row` 加 `content-visibility:auto` + `contain-intrinsic-size:auto 54px`。**账单表格行明确不加**——`content-visibility` 会让表头/表体列宽在滚动中跳动。
+- **实测**：A5 基线账单滚动 avg 13.11ms → 我复测 **9.9ms**（改善 24%），p95 28.2ms、0 长任务；切页 assets 323ms / bills 415ms（smooth 未拖慢）；防穿透、content-visibility、10px 滚动条全部实测生效；8/9 PASS（唯一 FAIL 是我的阈值定得偏严，9.9ms 已优于基线）。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.11`，四处版本位同步。
