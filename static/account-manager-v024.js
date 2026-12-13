@@ -839,9 +839,36 @@
     }
   }
 
-  /* ==================== 四、点账户行打开编辑表单 ==================== */
+  /* ==================== 四、桌面/手机账户行交互分流 ==================== */
+  // 断点与 style.css 的 (max-width:768px) / (min-width:769px) 一致；
+  // 用 769px 避开 768 边界：桌面（>768px）绝不拦截账户行，交给 script.js 切账户。
+  function isDesktopViewport() {
+    if (window.matchMedia) return window.matchMedia("(min-width: 769px)").matches;
+    return (window.innerWidth || 0) > 768;
+  }
+
+  // 统一编辑入口：保留既有行内编辑习惯，同时确保真正的编辑弹窗打开。
+  function openAccountEdit(name) {
+    if (!name) return;
+    if (typeof window.startAccountEdit === "function") window.startAccountEdit(name);
+    var modal = $(FORM_ID);
+    if (!modal || modal.hidden) openForm("edit", findAccount(name) || { name: name });
+  }
 
   function onRowClickCapture(event) {
+    if (isDesktopViewport()) {
+      // 桌面：行本身交给 script.js 的 selectAccount；铅笔按钮保留编辑入口。
+      var editBtn = event.target.closest && event.target.closest("[data-edit-account]");
+      if (editBtn) {
+        var editName = editBtn.getAttribute("data-edit-account");
+        if (editName) {
+          openAccountEdit(editName);
+          event.stopPropagation();
+          event.preventDefault();
+        }
+      }
+      return;
+    }
     var box = $("account-groups");
     if (!box || !box.contains(event.target)) return;
     if (event.target.closest("[data-edit-account],[data-adjust-balance],[data-del-account]," +
@@ -860,6 +887,7 @@
   }
 
   function onRowKeydownCapture(event) {
+    if (isDesktopViewport()) return; // 桌面：键盘命中账户行同样交给 script.js 切账户
     if (event.key !== "Enter" && event.key !== " " && event.key !== "Spacebar") return;
     var row = event.target.closest && event.target.closest(".account-row,.account-card");
     if (!row || !$("account-groups").contains(row)) return;
@@ -871,6 +899,30 @@
     openForm("edit", findAccount(name) || { name: name });
   }
 
+  // script.js 的 state 是顶层 const，不挂 window；间接 eval 才能读到全局词法绑定。
+  function currentDetailAccount() {
+    try {
+      var host = window.eval("typeof state !== 'undefined' && state ? state : null");
+      if (host && host.detailAccount) return host.detailAccount;
+    } catch (e) { /* ignore */ }
+    var el = $("account-balance-name");
+    var name = el && el.textContent ? String(el.textContent).trim() : "";
+    return name && name !== "请选择账户" ? name : "";
+  }
+
+  // 桌面右侧余额卡空白处 = 编辑当前选中账户；手机端整段不生效（交互由 mobile 模块接管）。
+  function onBalanceCardClickCapture(event) {
+    if (!isDesktopViewport()) return;
+    var card = $("account-balance-card");
+    if (!card || card.hidden || !card.contains(event.target)) return;
+    // 不抢「改余额」按钮及卡片内任何交互子元素
+    if (event.target.closest &&
+        event.target.closest("#account-balance-adjust,button,a,input,select,textarea,label")) return;
+    var name = currentDetailAccount();
+    if (!name) return;
+    openAccountEdit(name);
+  }
+
   function onGlobalKeydown(event) {
     if (event.key !== "Escape") return;
     if ($(FORM_ID) && !$(FORM_ID).hidden) { closeForm(); return; }
@@ -880,6 +932,7 @@
   function init() {
     injectFooter();
     document.addEventListener("click", onRowClickCapture, true);
+    document.addEventListener("click", onBalanceCardClickCapture, true);
     document.addEventListener("keydown", onRowKeydownCapture, true);
     document.addEventListener("keydown", onGlobalKeydown);
     loadAccounts().then(applySavedColors).catch(function () { /* 首屏加载失败不阻塞 UI */ });

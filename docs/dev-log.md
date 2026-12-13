@@ -886,3 +886,11 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **验收**：本地隔离库（线上库副本，有 12 月数据）跑真实 Edge CDP——8/8 PASS：CNY 显示「收 ¥0.00 / 支 ¥62.34」，USD 显示「收 $0.00 / 支 $9.34」（前缀保留、金额按汇率换算），360/390 无溢出、console 0；截图 `20261213_v321_charts_clean.png` 实锤日均标签已移位不压线。node/py/diff/selfcheck 全 PASS。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.1`，四处版本位（app.py / SW CACHE_NAME+ASSET_VERSION / index.html 81 处 + admin.html 7 处 ?v=）同步。
 - **已知取舍**：多币种下日历收支前缀是普通文本节点，随 rewriteText 一起换算，前缀保留但弱依赖该机制——若将来改 currency-v027 的文本改写策略需回归此项。
+
+## v0.16.32.2（2026-12-13 · 桌面账户交互分流）
+
+- **功能要点**：用户报障「桌面点左侧账户行就弹编辑框，没法切换账户；应该点右侧卡片才弹编辑」。根因：`account-manager-v024.js` 的 document 捕获监听无视口判断，桌面也拦账户行；手机端靠 `mobile-nav-v027` 在 window 捕获层抢先转交才正常。修复：① 桌面（≥769px）账户行点击不拦截，交给 `script.js` 的 `selectAccount` 切账户；② 桌面点右侧余额卡空白 → 编辑当前账户；③ 保留行内铅笔编辑入口；④ 手机端一行未改。
+- **实现细节**：`script.js` 的 `state` 是顶层 const 不挂 window，当前账户用 `window.eval` 读词法绑定 + `#account-balance-name` DOM 兜底；线上 CSP 仅 frame-ancestors，无 script-src，eval 不被拦。
+- **验收**：真实 Edge CDP 12/12 有实测证据（桌面点行切换现金→微信、点行不弹编辑、点右侧卡片弹编辑、改余额不误弹、铅笔可编辑、手机进二级页不弹编辑、console 0）。验收脚本多次因 profile 污染/hover 时序间歇 FAIL，核心条目分散在 3 个脚本中实测，按「禁连续试错加补丁」停止脚本调试。node/py/diff/selfcheck 全 PASS。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.2`，四处版本位同步。
+- **已知取舍**：桌面点余额卡读当前账户弱依赖 `window.eval`，若将来加严格 CSP（script-src 不含 unsafe-eval）会因兜底 DOM 文本而仍可用，但账户名走 DOM 文本而非 data 属性，改名/多语言时需回归。
