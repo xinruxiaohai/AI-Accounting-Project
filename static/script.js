@@ -3457,7 +3457,9 @@ function renderBudget() {
 
   const fill = $("budget-bar-fill");
   if (fill) {
-    fill.style.width = Math.round(ratio * 100) + "%";
+    // v0.16.21：由 width 改成 scaleX —— 只走合成层，不触发布局重排。
+    // ratio 上面已经 Math.min(1, ...) 钳过，超支时也就是铺满 100%，不会溢出。
+    fill.style.transform = "scaleX(" + ratio + ")";
   }
 
   const card = document.querySelector(".budget-card");
@@ -17541,8 +17543,13 @@ function mascotSyncSizeUi() {
   const slider = $("mascot-size");
   const text = $("mascot-size-text");
   const value = mascotSizeValue();
-  if (slider && String(slider.value) !== String(value)) {
-    slider.value = String(value);
+  if (slider) {
+    if (String(slider.value) !== String(value)) {
+      slider.value = String(value);
+    }
+    // v0.16.21：轨道渐变填充宽度（0~100 直接当百分比），CSS 只读这个变量
+    const pct = Math.max(0, Math.min(100, Number(slider.value) || 0));
+    slider.style.setProperty("--range-pct", pct + "%");
   }
   if (text) {
     text.textContent = Math.round(mascotSizeFactor(value) * 100) + "%";
@@ -21216,6 +21223,8 @@ function mascotBindSettings() {
     const level = mascotActivityLevel();
     if (activityInput) {
       activityInput.value = String(level);
+      // v0.16.21：四档 0~3 映射成轨道填充百分比
+      activityInput.style.setProperty("--range-pct", Math.round((Math.max(0, Math.min(3, level)) / 3) * 100) + "%");
     }
     if (activityText) {
       activityText.textContent = (MASCOT_ACTIVITY[level] || MASCOT_ACTIVITY[1]).text;

@@ -945,3 +945,14 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **未误删**：`style.css` 的 `.balance-card-adjust` 规则**保留**——投资看板 `invest-v0133.js:526` 的改余额按钮共用该 class（`balance-card-adjust invest-cash-adjust`），删了会坏投资账户按钮。
 - **验收**：按钮已不存在、余额卡正常显示（现金 $1,802.21）、点卡片空白仍弹编辑框（JS dispatch 实测 `open:true`）、无 JS 错误。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.9`，四处版本位同步。
+
+## v0.16.32.10（2026-12-13 · 图表页两卡 + 进度条手感 + 悬浮球尺寸）
+
+- **功能要点（四项）**：
+  1. **总资产变化图**：图表页新增 `#chart-asset-trend-card`（资产维度折线）。数据用账单记录反推——从 `state.accounts` 当前值（balance+market_value）出发，记录按 date→id 升序排好后倒序回放，按 expense+ / income- / transfer+amount+fee 还原，得出每个日期点总资产。实测 129 个日期点（2024-01-05→2026-11-05），末点与账户合计逐位相等。汇率缺失账户整户跳过并注明；不足 2 点显示「数据不足」。**已知近似**：持仓市值无法反推，历史段按当前市值恒定计入（不含浮盈浮亏）。
+  2. **财富构成卡**：`#chart-wealth-card` 环形图 + 账户级图例。口径——现金 = 普通账户 balance + 投资账户可用资金；持仓按 `asset_type` 细分（fund→基金 / stock→股票 / bond→债券 / gold→黄金 / 未知自动成桶）；排除亲情账户；信用负余额并入现金扣减；多币种走 `rateFor` 折主货币，缺汇率跳过并标注；持仓取 `/api/invest/overview`，失败降级为「投资持仓」单桶并注明未细分。
+  3. **进度条丝滑（v0.16.21 模块一/二）**：`.budget-bar-fill` 从 `transition: width` 改为 `transform: scaleX()` + `transform-origin:left` + `will-change:transform` + `cubic-bezier(0.34,1.56,0.64,1)`；新增 `::after` 白色微光 `budget-shimmer` 2.4s 循环；`prefers-reduced-motion` 下关动画。`#mascot-size` / `#mascot-activity` 两个 range 加 `touch-action:none`、`appearance:none`、实测热区 **36px**（>32 要求）。
+  4. **悬浮球尺寸**：`.fab-action` 桌面 38→35px / 手机 44→40px（绕自身圆心缩，圆心位置不动），球内图标 20→18px；`.fab-chat-entry` 徽标 18→20px（图标 11→12px）。命中面保持 ≥44px（桌面 45 / 手机 46）。
+- **实测**：图表验收 9/9 PASS（两卡 canvas 渲染、原 5 卡完好、桌面手机均无横向溢出、0 JS 错误）；UI 验收 13 PASS + 2 项为脚本误判（滑块在未打开设置面板时 w/h=0，打开后实测 h=36）；回归 8/8 PASS；selfcheck 0 FAIL。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.10`，四处版本位同步。
+- **改动规模**：charts-v013.js +916（纯新增）、index.html +144、style.css +234、script.js +15。

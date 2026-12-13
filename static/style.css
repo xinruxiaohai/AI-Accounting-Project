@@ -2312,12 +2312,56 @@ body {
   overflow: hidden;
 }
 
+/* v0.16.21：宽度动画改成 transform: scaleX()。
+   原来动 width 每帧都要重排+重绘，预算卡里还有环形图和三个数字，
+   一动就掉帧；scaleX 只走合成层，不触发布局，长页面里同样是 60fps。
+   缓动带一点回弹（0.34,1.56,0.64,1），铺满时轻微过冲由 .budget-bar 的
+   overflow: hidden 裁掉，视觉上就是「弹一下」而不是硬撞。 */
 .budget-bar-fill {
-  width: 0;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, #3b82f6, #6366f1);
-  transition: width 0.45s ease, background 0.2s ease;
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
+  transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1), background 0.2s ease;
+}
+
+/* 渐变上的白色微光 Shimmer：一条 100deg 的高光从左扫到右，
+   55% 之后停在右侧不动，剩下的时间当作「呼吸间隔」，不要一直闪。 */
+.budget-bar-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: budget-shimmer 2.4s ease-in-out infinite;
+}
+
+@keyframes budget-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  55%,
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* 减弱动效：微光直接不画，进度条也改瞬时到位（数据照样更新，只是不滑） */
+@media (prefers-reduced-motion: reduce) {
+  .budget-bar-fill {
+    transition: background 0.2s ease;
+  }
+
+  .budget-bar-fill::after {
+    animation: none;
+    opacity: 0;
+  }
 }
 
 /* 超支：环、进度条、百分比一起转红 */
@@ -18355,13 +18399,89 @@ body.mascot-off #fab .fab-chat-entry {
    同一份 flex 宽度 / max-width / accent-color，不新造轨道和滑块 ——
    原生 range 的轨道与圆点由浏览器按 accent-color + color-scheme 画，
    亮暗两套自动跟着走，和活动指数滑块长得一模一样。
-   .mascot-size-pill 的旧样式保留（HTML 不再用，留给回退）。 */
+   .mascot-size-pill 的旧样式保留（HTML 不再用，留给回退）。
+
+   v0.16.21：原生那套在移动端太细了 —— 拇指只有 ~14px、轨道 4px，
+   手指按不准、看不清，拖动时手感发虚。这里 appearance: none 自己画：
+     视觉轨道 6px（圆角渐变），拇指 22px 白点 + 品牌色描边 + 投影，
+     控件本体高度 36px —— 热区就是这 36px（≥ 32px 要求），
+     视觉轨道居中画在热区里，所以又细又好点。
+   轨道填充百分比由 JS 写 --range-pct（mascotSyncSizeUi / syncActivityUi），
+   不额外监听任何事件。 */
 #mascot-activity,
 #mascot-size {
   flex: 1 1 140px;
   max-width: 220px;
-  accent-color: var(--brand-blue);
+  height: 36px; /* 触摸热区：上下各留 15px 空白，实际可点高度 36px */
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  accent-color: var(--brand-blue); /* 旧内核兜底：自定义样式不生效时仍是品牌色 */
   cursor: pointer;
+  touch-action: none; /* 拖动拇指时不与页面滚动 / 横滑返回手势抢事件 */
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* Webkit / Blink（Edge、Chrome）：轨道 6px，双层背景 = 已填充段 + 未填充底槽。
+   底槽用 --line-strong 而不是 --surface-3 —— 后者在白色设置面板上几乎看不见。 */
+#mascot-activity::-webkit-slider-runnable-track,
+#mascot-size::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background-image:
+    linear-gradient(90deg, var(--brand-blue), #6366f1),
+    linear-gradient(var(--line-strong), var(--line-strong));
+  background-repeat: no-repeat;
+  background-position: left center;
+  background-size: var(--range-pct, 0%) 100%, 100% 100%;
+}
+
+/* 拇指：22px 圆点，竖直居中到 6px 轨道上 */
+#mascot-activity::-webkit-slider-thumb,
+#mascot-size::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px; /* (6 - 22) / 2 */
+  border: 2px solid var(--brand-blue);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 按住时拇指轻微放大、投影加深：给一根「抓住了」的即时反馈 */
+#mascot-activity:active::-webkit-slider-thumb,
+#mascot-size:active::-webkit-slider-thumb {
+  transform: scale(1.14);
+  box-shadow: 0 3px 12px rgba(37, 99, 235, 0.42);
+}
+
+/* Firefox 平行实现（轨道/进度做两段，拇指自动居中，不需要负 margin） */
+#mascot-activity::-moz-range-track,
+#mascot-size::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+
+#mascot-activity::-moz-range-progress,
+#mascot-size::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--brand-blue), #6366f1);
+}
+
+#mascot-activity::-moz-range-thumb,
+#mascot-size::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--brand-blue);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.22);
 }
 
 /* 两处都要可见的键盘焦点环（与 .mascot-size-pill:focus-visible 同款） */
@@ -18370,6 +18490,42 @@ body.mascot-off #fab .fab-chat-entry {
   outline: 2px solid var(--brand-blue);
   outline-offset: 3px;
   border-radius: 999px;
+}
+
+/* v0.16.21：拖动时数值实时「亮一下」——纯 CSS，靠 range 的 :active，
+   不加气泡、不改 DOM 结构，所以不会挤压设置面板布局（气泡方案会让
+   .mascot-row 高度跳变、在窄屏上折行）。松手后 0.2s 内回落到常态。 */
+#mascot-activity ~ .mascot-activity-text,
+#mascot-size ~ .mascot-size-text {
+  transition: transform 0.18s ease, color 0.18s ease, text-shadow 0.18s ease;
+  transform-origin: center;
+}
+
+#mascot-activity:active ~ .mascot-activity-text,
+#mascot-size:active ~ .mascot-size-text {
+  color: var(--brand-blue-ink);
+  transform: scale(1.16);
+  text-shadow: 0 1px 6px rgba(37, 99, 235, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* 只留颜色变化，缩放/发光一律不动 */
+  #mascot-activity ~ .mascot-activity-text,
+  #mascot-size ~ .mascot-size-text,
+  #mascot-activity:active ~ .mascot-activity-text,
+  #mascot-size:active ~ .mascot-size-text {
+    transition: none;
+    transform: none;
+    text-shadow: none;
+  }
+
+  #mascot-activity::-webkit-slider-thumb,
+  #mascot-size::-webkit-slider-thumb,
+  #mascot-activity:active::-webkit-slider-thumb,
+  #mascot-size:active::-webkit-slider-thumb {
+    transition: none;
+    transform: none;
+  }
 }
 
 /* 右侧读数：活动指数是「正常/活泼」，大小是「100%」。
@@ -20678,5 +20834,75 @@ html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
   }
   #page-assets .accounts-panel > .panel-head .panel-tools {
     gap: 16px !important;
+  }
+}
+
+/* ==================================================================
+ * v0.16.32.10（A1）· 右下角四枚悬浮球「稍微缩小」+ 聊天徽标「稍微放大」
+ *
+ * 用户反馈（截图）：
+ *   · ✨AI / 🖼截图 / ?帮助 / +记账 四枚圆形球「稍微大了一点」；
+ *   · 旁边那枚聊天小圆标（账小幽入口 .fab-chat-entry）「又是稍微小了一点」。
+ *
+ * ⚠️ 四个球的真实边长不是 CSS 里的 46px：mascotLayoutFabMenu() 展开时按
+ *    mascotFanButtonSize(ballSide) 算完写进内联 style（桌面 38px / 手机 44px，
+ *    script.js:19016 下限 44 只对 ≤768px 生效），内联值只有 !important 压得住。
+ *    所以下面只覆盖「视觉盒」的 width/height，位移仍由 JS 的内联 transform 决定。
+ *
+ * 只改视觉尺寸，热区中心与扇面位置一律不动：
+ *   原「left/top:6px + 44px」圆心 = 28px → 新「left/top:8px + 40px」圆心仍是 28px；
+ *   桌面原「6 + 38/2 = 25」→ 新「7.5 + 35/2 = 25」。球是绕自己的圆心缩小的。
+ *   热区靠透明 ::before 撑开（同本文件 44px 命中面的既有做法），并不小于 44px。
+ *
+ * 不动：.fab 的 right/bottom、.fab-ball（幽灵本体）、z-index、扇面半径、聊天面板。
+ * ------------------------------------------------------------------ */
+.fab-action {
+  /* 38px → 35px（-7.9%） */
+  width: 35px !important;
+  height: 35px !important;
+  left: 7.5px;
+  top: 7.5px;
+}
+
+/* 20px → 18px，跟着 35/38 的比例收一点，避免图标顶满球面 */
+.fab-action svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+/* 透明命中面：35 + 2×5 = 45px ≥ 44px（按钮关闭时 pointer-events:none 会继承给伪元素，不会误触） */
+.fab-action::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+}
+
+/* 聊天徽标 18px → 20px（+11.1%），图标 11px → 12px；位置仍走原来那条 --mascot-w 的 calc，
+   只沿「贴着球右上肩」的方向长大 1px，不另外挪位置。 */
+.fab-chat-entry {
+  width: 20px !important;
+  height: 20px !important;
+}
+
+.fab-chat-entry svg {
+  width: 12px !important;
+  height: 12px !important;
+}
+
+/* 手机端（阈值与 script.js 的 innerWidth<=768 一致，不用 767.98 以免 768 整宽落到桌面档）：
+   四球 44px → 40px（-9.1%），圆心仍 28px；命中面 40 + 2×3 = 46px。
+   聊天徽标的 ::before 手机档原为 -15px（14+30=44），20px 后 padding box 变 16，
+   16+30 = 46px，仍 ≥44px，故不需要再改。 */
+@media (max-width: 768px) {
+  .fab-action {
+    width: 40px !important;
+    height: 40px !important;
+    left: 8px;
+    top: 8px;
+  }
+
+  .fab-action::before {
+    inset: -3px;
   }
 }

@@ -148,6 +148,8 @@
     // v0.15.5：收支对比柱状图 / 累计结余折线，各自一个 ECharts 实例
     compareChart: null,
     cumulativeChart: null,
+    // A2（2026-12-13）：总资产变化折线（资产维度：账户余额 + 持仓市值随时间）
+    assetTrendChart: null,
     // v0.15.4：分类占比图实例（v0.16.20+U3：饼图 / 环形图共用，形态见 categoryMode）
     categoryChart: null,
     // U3（2026-12-08）：分类占比图形态。"pie"=标准实心饼图（默认，带分类标签+占比）；
@@ -167,6 +169,16 @@
     insightGeneration: 0,
     // v0.16.20（F9）：当前渲染用的断点档位（窄屏 / 宽屏），用于识别「跨档需要重算 option」
     narrow: null,
+    // A3（2026-12-13）：财富构成卡——实例 / 持仓明细 / 拉取状态 / 汇率补拉记录
+    wealthChart: null,
+    // null=还没拉到（卡面走「账户市值合计」降级口径）；[]=拉到了但没有持仓
+    wealthHoldings: null,
+    wealthFetching: false,
+    wealthHoldTries: 0,
+    wealthRateTried: {},
+    wealthRetries: 0,
+    wealthRetryTimer: null,
+    wealthResizeBound: false,
   };
   var chartsDirty = false;
 
@@ -1839,6 +1851,901 @@
     pageState.cumulativeChart.setOption(cumulativeOption(buckets), true);
   }
 
+  /* ============ A2（2026-12-13）：总资产变化（资产维度，不是「累计结余」的收支累计） ============
+   * 口径差别（别和上一张卡混用）：
+   *   累计结余 = 周期内 (收入 - 支出) 的累计，末值 = 本期结余，只回答「这段时间赚了多少」；
+   *   总资产   = 全部账户「可用资金 + 持仓市值」的合计，回答「账上现在有多少」。
+   * 数据来源：**账单记录反推**（holdings_daily_snapshot 线上只存了最近 4 天，画不出曲线）：
+   *   1) 从 state.accounts 的当前价值（accountTotalValue = 可用资金 + 持仓市值）出发；
+   *   2) 记录按日期升序排好（同日按 id 升序 = 记账先后），再**倒序回放**；
+   *   3) 每笔按与 script.js reverseBalanceEffects() 完全相同的规则把影响还原掉；
+   *   4) 每条记录时刻的全部账户合计 = 该时点总资产。
+   * 已知近似（与账单列表的「余额」同源同病，不算回归）：
+   *   · 持仓市值无法反推，按「当前市值」恒定计入 → 历史段里不含浮盈浮亏；
+   *   · 借贷 / 还款没有账单行，跨过借贷日期时会有小额误差。
+   * 只读 state.accounts 与 pageState.records，**不改** script.js 的
+   * balanceSnapshots / reverseBalanceEffects / accountTotalValue。
+   */
+
+  /** 主货币金额文案：多币种开着就用它的符号（formatWith），否则退回全站 money()（¥） */
+  function assetMoney(value) {
+    var cur = window.__curV028;
+    if (cur && cur.P && cur.P.enabled && typeof cur.formatWith === "function") {
+      return cur.formatWith(value, cur.P.primary);
+    }
+    return moneySafe(value);
+  }
+
+  /** 账户原币代码：空值 / 脏值一律按 CNY（与后端 _v027_clean_currency 的兜底一致） */
+  function accountCurrencyCode(account) {
+    var code = String((account && account.currency) || "CNY").toUpperCase();
+    return /^[A-Z]{3}$/.test(code) ? code : "CNY";
+  }
+
+  /** 账户对外可见总额 = 可用资金 + 持仓市值；优先复用 script.js 的 accountTotalValue */
+  function accountCurrentValue(account) {
+    if (typeof window.accountTotalValue === "function") {
+      return Number(window.accountTotalValue(account) || 0);
+    }
+    if (!account) {
+      return 0;
+    }
+    return round2(Number(account.balance || 0) + Number(account.market_value || 0));
+  }
+
+  /** 原币 → 主货币折算率。rateFor 返回 null = 汇率拿不到：**跳过该账户、绝不按 1 硬算** */
+  function accountRateTo(code) {
+    var cur = window.__curV028;
+    if (cur && typeof cur.rateFor === "function") {
+      var rate = cur.rateFor(code);
+      if (rate == null) {
+        return null;
+      }
+      var value = Number(rate);
+      return isFinite(value) && value > 0 ? value : null;
+    }
+    // 多币种模块没加载：只有 CNY 能确定是 1:1，其它币种一律不猜
+    return code === "CNY" ? 1 : null;
+  }
+
+  /** 与 script.js reverseBalanceEffects() 同规则（本文件自带一份，不依赖 script.js 的实现） */
+  function reverseAssetEffects(values, record) {
+    if (!record) {
+      return;
+    }
+    var own = Object.prototype.hasOwnProperty;
+    var amount = Number(record.amount || 0);
+    var account = record.account;
+    if (record.type === "expense") {
+      if (own.call(values, account)) {
+        values[account] += amount;
+      }
+    } else if (record.type === "income") {
+      if (own.call(values, account)) {
+        values[account] -= amount;
+      }
+    } else if (record.type === "transfer") {
+      if (own.call(values, account)) {
+        values[account] += amount + Number(record.fee || 0);
+      }
+      if (record.to_account && own.call(values, record.to_account)) {
+        values[record.to_account] -= amount;
+      }
+    }
+  }
+
+  /** 图表页的记录全集：与既有卡片同源（pageState.records），兜底 state.allRecords */
+  function assetRecords() {
+    if (Array.isArray(pageState.records) && pageState.records.length) {
+      return pageState.records;
+    }
+    try {
+      if (typeof state !== "undefined" && state && Array.isArray(state.allRecords)) {
+        return state.allRecords;
+      }
+    } catch (error) {
+      return [];
+    }
+    return [];
+  }
+
+  /**
+   * 总资产时间序列。
+   * 日期聚合口径：**同日多笔取「该日最后一笔之后」的总资产**（不是日均、也不是首笔）——
+   * 用户看「今天资产多少」问的是当天过完账之后的余额。
+   * 返回 { labels:["YYYY-MM-DD"], values:[number], missingCodes:["USD"], accountCount:n }
+   */
+  function assetTrendSeries() {
+    var accounts = [];
+    try {
+      if (typeof state !== "undefined" && state && Array.isArray(state.accounts)) {
+        accounts = state.accounts;
+      }
+    } catch (error) {
+      accounts = [];
+    }
+
+    var values = {}; // 账户名 -> 当前「可用资金 + 持仓市值」（原币，随反推逐笔还原）
+    var rates = {}; // 账户名 -> 折算率（原币 -> 主货币）
+    var counted = 0;
+    var missingCodes = [];
+    var seenMissing = {};
+
+    accounts.forEach(function (account) {
+      if (!account || !account.name) {
+        return;
+      }
+      var code = accountCurrencyCode(account);
+      var rate = accountRateTo(code);
+      if (rate == null) {
+        if (!seenMissing[code]) {
+          seenMissing[code] = true;
+          missingCodes.push(code);
+        }
+        return;
+      }
+      values[account.name] = accountCurrentValue(account);
+      rates[account.name] = rate;
+      counted += 1;
+    });
+
+    var labels = [];
+    var series = [];
+    if (!counted) {
+      return { labels: labels, values: series, missingCodes: missingCodes, accountCount: 0 };
+    }
+
+    var totalNow = function () {
+      var sum = 0;
+      Object.keys(values).forEach(function (name) {
+        sum += values[name] * rates[name];
+      });
+      // 每次都收敛到分：账户多 + 汇率乘除，浮点误差会漂到末位
+      return round2(sum);
+    };
+
+    var records = assetRecords().slice().sort(function (a, b) {
+      var left = recordDateText(a);
+      var right = recordDateText(b);
+      if (left !== right) {
+        return left < right ? -1 : 1;
+      }
+      return Number((a && a.id) || 0) - Number((b && b.id) || 0);
+    });
+
+    var lastDate = "";
+    for (var index = records.length - 1; index >= 0; index -= 1) {
+      var record = records[index];
+      var day = recordDateText(record);
+      if (day && day !== lastDate) {
+        // 此刻 values 恰好是「该日最后一笔之后」的状态：先取值，再还原这一笔
+        lastDate = day;
+        labels.push(day);
+        series.push(totalNow());
+      }
+      reverseAssetEffects(values, record);
+    }
+
+    // 回放是「从最新往最早」走的，这里翻成正序（x 轴时间从左到右递增）
+    labels.reverse();
+    series.reverse();
+
+    return {
+      labels: labels,
+      values: series,
+      missingCodes: missingCodes,
+      accountCount: counted,
+    };
+  }
+
+  /** 总资产折线：风格对齐 cumulativeOption（同 grid / 轴 / 渐变面积 / 末点金额） */
+  function assetTrendOption(series) {
+    var palette = chartTokens();
+    var textColor = palette.text || "#475569";
+    var strongColor = palette.strong || "#1e293b";
+    var gridLine = palette.line || "#e6ebf2";
+    var assetColor = palette.brand || "#2563eb";
+    var chartDark = palette.dark === true;
+
+    var labels = (series && series.labels) || [];
+    var values = (series && series.values) || [];
+    var hasData = values.length >= 2;
+    var lastValue = values.length ? values[values.length - 1] : 0;
+    // 跨年时轴标签补上年份，否则两年都是「12-13」分不清
+    var crossYear =
+      labels.length > 1 &&
+      String(labels[0]).slice(0, 4) !== String(labels[labels.length - 1]).slice(0, 4);
+
+    return {
+      animationDuration: 520,
+      // 右侧留白给末点 endLabel，避免金额贴着画布边缘被裁掉
+      grid: { left: 12, right: 74, top: 26, bottom: 6, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        backgroundColor: palette.surface || "#ffffff",
+        borderColor: gridLine,
+        borderWidth: 1,
+        textStyle: { color: strongColor, fontSize: 12 },
+        axisPointer: { type: "line", lineStyle: { color: gridLine, type: "dashed" } },
+        formatter: function (params) {
+          if (!params || !params.length) {
+            return "";
+          }
+          var point = params[0];
+          var dataIndex = point.dataIndex;
+          var html =
+            "<div style='font-weight:600;margin-bottom:4px'>" +
+            String(point.axisValue || "") +
+            "</div>总资产：" +
+            assetMoney(point.value);
+          if (dataIndex > 0) {
+            var diff = round2(Number(point.value) - Number(values[dataIndex - 1]));
+            html +=
+              "<div style='margin-top:2px;color:" +
+              (diff >= 0 ? seriesColor("income") : seriesColor("expense")) +
+              "'>较上一记录 " +
+              (diff >= 0 ? "+" : "") +
+              assetMoney(diff) +
+              "</div>";
+          }
+          return html;
+        },
+      },
+      xAxis: {
+        type: "category",
+        data: labels,
+        boundaryGap: false,
+        axisLine: { lineStyle: { color: gridLine } },
+        axisTick: { show: false },
+        axisLabel: {
+          color: textColor,
+          fontSize: 11,
+          hideOverlap: true,
+          interval: "auto",
+          formatter: function (value) {
+            var text = String(value || "");
+            if (text.length < 10) {
+              return text;
+            }
+            // 默认只留「月-日」；跨年时补两位年份，避免同一天出现两次
+            return crossYear ? text.slice(2) : text.slice(5);
+          },
+        },
+      },
+      yAxis: {
+        type: "value",
+        // 总资产曲线要能看出「涨跌的形状」，不必从 0 起（本卡没有 0 轴参照线）
+        scale: true,
+        splitLine: { lineStyle: { color: gridLine, type: "dashed" } },
+        axisLabel: {
+          color: textColor,
+          fontSize: 11,
+          formatter: amountAxisLabel,
+        },
+      },
+      series: [
+        {
+          name: "总资产",
+          type: "line",
+          smooth: 0.28,
+          // 点太多时符号会糊成一条线，只在点数可控时显示
+          showSymbol: values.length <= 60,
+          symbol: "circle",
+          symbolSize: 5,
+          data: values,
+          lineStyle: { width: 2.4, color: assetColor },
+          itemStyle: {
+            color: assetColor,
+            borderColor: palette.surface || "#ffffff",
+            borderWidth: 1.5,
+          },
+          areaStyle: {
+            color: {
+              type: "linear",
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: hexToRgba(assetColor, chartDark ? 0.26 : 0.24) },
+                { offset: 1, color: hexToRgba(assetColor, chartDark ? 0.01 : 0.02) },
+              ],
+            },
+          },
+          // 末点直接标金额；负数总资产（资不抵债）走支出红
+          endLabel: {
+            show: true,
+            distance: 6,
+            fontSize: 10.5,
+            fontWeight: 600,
+            color: lastValue < 0 ? seriesColor("expense") : assetColor,
+            formatter: function (params) {
+              return assetMoney(params.value);
+            },
+          },
+          emphasis: { focus: "series" },
+        },
+      ],
+      graphic: hasData
+        ? []
+        : emptyGraphic("至少 2 天的记账记录才能画出总资产曲线", textColor),
+    };
+  }
+
+  function renderAssetTrend() {
+    var element = $("chart-asset-trend");
+    var badge = $("chart-asset-trend-end");
+    var note = $("chart-asset-trend-note");
+    var series = assetTrendSeries();
+    var values = series.values || [];
+    var enough = values.length >= 2;
+    var lastValue = values.length ? values[values.length - 1] : 0;
+
+    if (badge) {
+      badge.textContent = enough ? "当前 " + assetMoney(lastValue) : "数据不足";
+      badge.classList.toggle("is-negative", enough && lastValue < 0);
+      badge.classList.toggle("is-positive", enough && lastValue > 0);
+    }
+    if (note) {
+      var notes = [];
+      var missing = series.missingCodes || [];
+      if (missing.length) {
+        notes.push(missing.join(" / ") + " 汇率取不到，这部分账户未计入总资产");
+      }
+      if (!enough) {
+        notes.push("至少 2 天的记账记录才能画出总资产曲线");
+      }
+      var text = notes.join("；");
+      note.textContent = text;
+      note.classList.toggle("is-visible", !!text);
+    }
+
+    if (!element || typeof window.echarts === "undefined") {
+      return;
+    }
+    if (!pageState.assetTrendChart) {
+      pageState.assetTrendChart = window.echarts.init(element, null, { renderer: "canvas" });
+    }
+    pageState.assetTrendChart.resize();
+    pageState.assetTrendChart.setOption(assetTrendOption(series), true);
+  }
+
+  /* ============ A3（2026-12-13）：财富构成 · 资产结构（以账户归类） ============
+   * 口径（以真实数据为准，不写死基金/股票两种）：
+   *   1) 现金 = 普通账户余额 + 投资账户可用资金（balance）——投资账户的 market_value 属于持仓，不重复计入；
+   *   2) 持仓按 asset_type 细分：fund→基金 / stock→股票 / bond→债券 / gold→黄金 / 其他取值原样成桶；
+   *   3) 亲情账户（account_kind/account_type = 'family'）排除：钱不是自己的；
+   *   4) 信用账户（kind = 'credit'，余额是负的欠款）余额并进现金做扣减（与资产页净资产同口径，
+   *      后端 net_asset_included 也只排除亲情账户），口径行写明扣了多少，避免饼图出现负值扇区；
+   *   5) 多币种按 window.__curV028.rateFor(code) 折主货币，取不到汇率的账户跳过并注明。
+   * 数据来源：
+   *   - 账户：script.js 的全局 state.accounts（/api/accounts 已含 balance / currency / type / market_value）；
+   *   - 持仓明细：GET /api/invest/overview（返回扁平的 holdings[{account, asset_type, market_value}]）。
+   *     接口不可用 / 未登录时降级：投资账户按账户 market_value 合计成一个「投资持仓」桶（不假装细分）。
+   */
+
+  var WEALTH_URL = "/api/invest/overview";
+  // 展示顺序即图例顺序；键是后端 asset_type 小写值
+  var WEALTH_ASSET_ORDER = ["cash", "stock", "fund", "bond", "gold", "other"];
+  var WEALTH_ASSET_LABELS = {
+    cash: "现金",
+    fund: "基金",
+    stock: "股票",
+    bond: "债券",
+    gold: "黄金",
+    other: "其他资产",
+    // 仅降级路径会出现的合成桶
+    invest: "投资持仓",
+  };
+  // 语义色（深浅色底上都能读）；未登记的类型回落到主题色板
+  var WEALTH_ASSET_COLORS = {
+    cash: "#3b82f6",
+    stock: "#ef4444",
+    fund: "#f59e0b",
+    bond: "#10b981",
+    gold: "#d4af37",
+    other: "#94a3b8",
+    invest: "#8b5cf6",
+  };
+
+  function escSafe(text) {
+    if (typeof window.escapeHtml === "function") {
+      return window.escapeHtml(text);
+    }
+    return String(text == null ? "" : text).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  /** state.accounts 是 script.js 的全局词法变量（const），只能按名字取 */
+  function wealthAccounts() {
+    try {
+      if (typeof state !== "undefined" && state && Array.isArray(state.accounts)) {
+        return state.accounts;
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  }
+
+  function wealthPrimaryCode() {
+    if (window.__curV028 && window.__curV028.P && window.__curV028.P.primary) {
+      return String(window.__curV028.P.primary).toUpperCase();
+    }
+    return "CNY";
+  }
+
+  /** 某币种 → 主货币的汇率；主货币恒为 1，无汇率返回 null（调用方跳过该账户） */
+  function wealthRateOf(code) {
+    var key = String(code || "").trim().toUpperCase() || wealthPrimaryCode();
+    if (key === wealthPrimaryCode()) {
+      return 1;
+    }
+    var api = window.__curV028;
+    if (api && typeof api.rateFor === "function") {
+      var rate = api.rateFor(key);
+      return rate == null || !isFinite(Number(rate)) ? null : Number(rate);
+    }
+    return null;
+  }
+
+  function wealthEmptyResult(extra) {
+    var base = {
+      list: [],
+      total: 0,
+      family: 0,
+      credit: 0,
+      creditDebt: 0,
+      rateMissing: [],
+      hasAccounts: false,
+      detail: false,
+    };
+    if (extra) {
+      Object.keys(extra).forEach(function (key) {
+        base[key] = extra[key];
+      });
+    }
+    return base;
+  }
+
+  /**
+   * 资产结构聚合。返回 {list:[{key,name,value,pct,accounts:[{name,value}]}], total, family,
+   * credit, creditDebt, rateMissing:[{name,code}], hasAccounts, detail}
+   * detail=true 表示持仓已按 asset_type 细分；false 表示走的是「账户市值合计」降级口径。
+   */
+  function wealthComposition() {
+    var accounts = wealthAccounts();
+    if (!accounts || !accounts.length) {
+      return wealthEmptyResult();
+    }
+    var buckets = {};
+    var family = 0;
+    var credit = 0;
+    var creditDebt = 0;
+    var rateMissing = [];
+
+    function push(key, amount, accountName) {
+      var value = Number(amount || 0);
+      if (!isFinite(value) || value === 0) {
+        return;
+      }
+      var bucketKey = String(key || "other");
+      if (!buckets[bucketKey]) {
+        // 未登记的 asset_type（后端将来扩展的 commodity 等）保留原名作桶键、中文标注成「其他（xxx）」，
+        // 既不丢金额，也不凭空编一个中文类名
+        var label =
+          WEALTH_ASSET_LABELS[bucketKey] ||
+          (bucketKey === "other" ? "其他资产" : "其他（" + bucketKey + "）");
+        buckets[bucketKey] = {
+          key: bucketKey,
+          name: label,
+          value: 0,
+          accounts: [],
+        };
+      }
+      buckets[bucketKey].value += value;
+      if (accountName) {
+        buckets[bucketKey].accounts.push({ name: String(accountName), value: value });
+      }
+    }
+
+    // 能计入净资产、且汇率可用的账户（亲情账户单独排除）
+    var counted = [];
+    accounts.forEach(function (account) {
+      if (!account) {
+        return;
+      }
+      var kind = String(account.account_kind || account.account_type || "normal").toLowerCase();
+      if (kind === "family") {
+        family += 1;
+        return;
+      }
+      var code = String(account.currency || wealthPrimaryCode()).toUpperCase();
+      var rate = wealthRateOf(code);
+      if (rate == null) {
+        rateMissing.push({ name: String(account.name || ""), code: code });
+        return;
+      }
+      if (kind === "credit") {
+        // 信用账户余额是负的欠款：计入分母（与资产页「净资产」同口径，后端 net_asset_included 也只排除亲情账户），
+        // 表现为从「现金」里扣减，并在口径行写明扣了多少，避免饼图出现负值扇区
+        credit += 1;
+        creditDebt += Math.abs(Number(account.balance || 0) * rate);
+      }
+      counted.push({ account: account, rate: rate });
+      // 可用资金一律算现金（普通账户全额、投资账户只是「可用」那部分）；信用卡欠款为负值，天然抵扣
+      push("cash", Number(account.balance || 0) * rate, account.name);
+    });
+
+    var holdings = Array.isArray(pageState.wealthHoldings) ? pageState.wealthHoldings : null;
+    var detail = false;
+    if (holdings) {
+      detail = true;
+      var perAccount = {};
+      holdings.forEach(function (holding) {
+        if (!holding) {
+          return;
+        }
+        var mv = Number(holding.market_value);
+        if (!isFinite(mv) || mv === 0) {
+          var price = Number(holding.current_price) > 0 ? Number(holding.current_price) : Number(holding.cost_price);
+          mv = Number(holding.shares || 0) * (isFinite(price) ? price : 0);
+        }
+        var type = String(holding.asset_type || "other").toLowerCase() || "other";
+        var accountName = String(holding.account || holding.platform || "");
+        push(type, mv, accountName);
+        if (accountName) {
+          perAccount[accountName] = (perAccount[accountName] || 0) + Number(mv || 0);
+        }
+      });
+      // 兜底：账户 market_value 与持仓合计的差额（行情未同步 / 平台漏算）并进「其他资产」，
+      // 保证 合计 = 资产页「总资产」，不会因为分桶把一部分钱算丢
+      counted.forEach(function (entry) {
+        var mv = Number(entry.account.market_value || 0) * entry.rate;
+        if (!(mv > 0)) {
+          return;
+        }
+        var residual = mv - Number(perAccount[entry.account.name] || 0);
+        if (residual > 0.01) {
+          push("other", residual, entry.account.name);
+        }
+      });
+    } else {
+      // 降级：拿不到持仓明细时，投资账户只按账户市值合计粗略成桶，不假装知道股/基/金
+      counted.forEach(function (entry) {
+        var mv = Number(entry.account.market_value || 0) * entry.rate;
+        if (mv > 0) {
+          push("invest", mv, entry.account.name);
+        }
+      });
+    }
+
+    var ordered = [];
+    var seen = {};
+    WEALTH_ASSET_ORDER.forEach(function (key) {
+      if (buckets[key]) {
+        ordered.push(buckets[key]);
+        seen[key] = true;
+      }
+    });
+    // 后端将来新增的 asset_type（如 commodity）按发现顺序补在后面，不丢弃
+    Object.keys(buckets).forEach(function (key) {
+      if (!seen[key]) {
+        ordered.push(buckets[key]);
+      }
+    });
+
+    var list = [];
+    var total = 0;
+    ordered.forEach(function (bucket) {
+      var value = Math.round(bucket.value * 100) / 100;
+      if (!(value > 0)) {
+        return;
+      }
+      total += value;
+      list.push({
+        key: bucket.key,
+        name: bucket.name,
+        value: value,
+        pct: 0,
+        accounts: bucket.accounts,
+      });
+    });
+    total = Math.round(total * 100) / 100;
+    list.forEach(function (item) {
+      item.pct = total > 0 ? round2((item.value / total) * 100) : 0;
+    });
+
+    return {
+      list: list,
+      total: total,
+      family: family,
+      credit: credit,
+      creditDebt: Math.round(creditDebt * 100) / 100,
+      rateMissing: rateMissing,
+      hasAccounts: true,
+      detail: detail,
+    };
+  }
+
+  /** 图例小字：贡献最大的 3 个账户 + 其余账户数（「以账户归类」的可读入口） */
+  function wealthAccountsText(item) {
+    var accounts = (item.accounts || []).slice().sort(function (a, b) {
+      return b.value - a.value;
+    });
+    // 同名账户合并（多币种拆分、持仓同账户多笔）
+    var merged = [];
+    accounts.forEach(function (entry) {
+      for (var i = 0; i < merged.length; i += 1) {
+        if (merged[i].name === entry.name) {
+          merged[i].value += entry.value;
+          return;
+        }
+      }
+      merged.push({ name: entry.name, value: entry.value });
+    });
+    merged.sort(function (a, b) { return b.value - a.value; });
+    var head = merged.slice(0, 3).map(function (entry) {
+      return escSafe(entry.name) + " " + moneySafe(entry.value);
+    });
+    var text = head.join(" · ");
+    if (merged.length > 3) {
+      text += " 等 " + merged.length + " 个账户";
+    }
+    return text;
+  }
+
+  function wealthLegendRow(item, index) {
+    var color =
+      WEALTH_ASSET_COLORS[item.key] || categoryColors(index + 1)[index] || "#64748b";
+    return (
+      '<li class="chart-wealth-row" data-wealth-key="' + escSafe(item.key) + '">' +
+        '<span class="chart-wealth-dot" style="background:' + color + '"></span>' +
+        '<span class="chart-wealth-name">' + escSafe(item.name) + "</span>" +
+        '<span class="chart-wealth-amount">' + moneySafe(item.value) + "</span>" +
+        '<span class="chart-wealth-sub">' + wealthAccountsText(item) + "</span>" +
+        '<span class="chart-wealth-pct">' + item.pct.toFixed(1) + "%</span>" +
+      "</li>"
+    );
+  }
+
+  function wealthColors(list) {
+    var fallbackPalette = categoryColors(list.length || 1);
+    return list.map(function (item, index) {
+      return WEALTH_ASSET_COLORS[item.key] || fallbackPalette[index] || "#64748b";
+    });
+  }
+
+  function wealthOption(result) {
+    var palette = chartTokens();
+    var textColor = palette.text || "#475569";
+    var strongColor = palette.strong || "#1e293b";
+    var surfaceColor = palette.surface || "#ffffff";
+    var hasData = result.list.length > 0 && result.total > 0;
+    var colors = wealthColors(result.list);
+    var total = result.total;
+
+    var data = result.list.map(function (item, index) {
+      return { name: item.name, value: item.value, itemStyle: { color: colors[index] } };
+    });
+
+    return {
+      backgroundColor: "transparent",
+      color: colors,
+      tooltip: hasData
+        ? {
+            trigger: "item",
+            formatter: function (params) {
+              var pct = total > 0 ? ((Number(params.value || 0) / total) * 100).toFixed(1) : "0.0";
+              return params.name + " · " + moneySafe(params.value) + " · " + pct + "%";
+            },
+          }
+        : { show: false },
+      legend: { show: false },
+      graphic: hasData
+        ? [
+            {
+              type: "text", left: "center", top: "43%",
+              style: { text: "财富合计", fill: textColor, fontSize: 11, textAlign: "center" },
+            },
+            {
+              type: "text", left: "center", top: "52%",
+              style: { text: moneySafe(total), fill: strongColor, fontSize: 15, fontWeight: 700, textAlign: "center" },
+            },
+          ]
+        : emptyGraphic(
+            result.hasAccounts ? "还没有可统计的资产" : "账户数据加载中…",
+            textColor
+          ),
+      series: [
+        {
+          type: "pie",
+          name: "财富构成",
+          radius: ["48%", "72%"],
+          center: ["50%", "50%"],
+          avoidLabelOverlap: true,
+          // 右侧图例列表已带金额与占比，扇区上不再重复堆文字
+          label: { show: false },
+          labelLine: { show: false },
+          itemStyle: { borderColor: surfaceColor, borderWidth: 2 },
+          emphasis: { scale: true, scaleSize: 5, label: { show: false } },
+          data: data,
+        },
+      ],
+    };
+  }
+
+  /** 口径说明：只写本次真的有影响的那几条，不糊一堆固定文案 */
+  function wealthNoteText(result) {
+    if (!result.hasAccounts) {
+      return "";
+    }
+    var notes = ["现金＝普通账户余额＋投资账户可用资金"];
+    notes.push(
+      result.detail
+        ? "股票 / 基金 / 黄金等按持仓资产类型细分"
+        : "持仓明细暂时取不到，投资部分按账户市值合计（未细分）"
+    );
+    if (result.family > 0) {
+      notes.push("已排除 " + result.family + " 个亲情账户");
+    }
+    if (result.credit > 0) {
+      notes.push("已扣减 " + result.credit + " 个信用账户欠款 " + moneySafe(result.creditDebt));
+    }
+    if (result.rateMissing.length) {
+      var names = result.rateMissing.slice(0, 2).map(function (item) {
+        return item.name + "（" + item.code + "）";
+      });
+      notes.push(
+        result.rateMissing.length +
+          " 个账户缺汇率已跳过：" +
+          names.join("、") +
+          (result.rateMissing.length > 2 ? " 等" : "")
+      );
+    }
+    return notes.join("；");
+  }
+
+  /** 拉一次持仓明细（每页会话最多 2 次）；成功/失败都会结束，避免反复请求打爆接口 */
+  function loadWealthHoldings() {
+    if (pageState.wealthFetching || pageState.wealthHoldTries >= 2) {
+      return;
+    }
+    pageState.wealthFetching = true;
+    pageState.wealthHoldTries += 1;
+    var request;
+    try {
+      if (typeof window.api === "function") {
+        request = window.api(WEALTH_URL);
+      } else if (typeof window.fetch === "function") {
+        request = window
+          .fetch(WEALTH_URL, { headers: { Accept: "application/json" }, credentials: "same-origin" })
+          .then(function (response) {
+            if (!response.ok) {
+              throw new Error("HTTP " + response.status);
+            }
+            return response.json();
+          });
+      } else {
+        request = Promise.reject(new Error("no request api"));
+      }
+    } catch (error) {
+      request = Promise.reject(error);
+    }
+    Promise.resolve(request)
+      .then(function (data) {
+        var list = data && Array.isArray(data.holdings) ? data.holdings : [];
+        pageState.wealthHoldings = list;
+        pageState.wealthFetching = false;
+        if ($("page-charts") && $("page-charts").classList.contains("active")) {
+          renderWealth();
+        }
+      })
+      .catch(function () {
+        // 保留 null → 卡面走「账户市值合计」降级口径，并在口径行说明
+        pageState.wealthHoldings = null;
+        pageState.wealthFetching = false;
+      });
+  }
+
+  /** 缺汇率的账户只补拉一次汇率，拉回来再重绘一次（__curV028 内部会缓存失败，不会打爆） */
+  function wealthEnsureRates(result) {
+    var api = window.__curV028;
+    if (!api || typeof api.ensureRate !== "function" || !result.rateMissing.length) {
+      return;
+    }
+    var codes = {};
+    result.rateMissing.forEach(function (item) {
+      codes[item.code] = true;
+    });
+    var pending = false;
+    Object.keys(codes).forEach(function (code) {
+      if (pageState.wealthRateTried[code]) {
+        return;
+      }
+      pageState.wealthRateTried[code] = true;
+      pending = true;
+      try {
+        api.ensureRate(code);
+      } catch (error) {
+        /* 汇率服务不可用时静默：口径行已经写明跳过 */
+      }
+    });
+    if (pending) {
+      window.setTimeout(function () {
+        if ($("page-charts") && $("page-charts").classList.contains("active")) {
+          renderWealth();
+        }
+      }, 1200);
+    }
+  }
+
+  function wealthBindResize() {
+    if (pageState.wealthResizeBound) {
+      return;
+    }
+    pageState.wealthResizeBound = true;
+    window.addEventListener("resize", function () {
+      if (pageState.wealthChart) {
+        pageState.wealthChart.resize();
+      }
+    });
+  }
+
+  function renderWealth() {
+    var element = $("chart-wealth-main");
+    var legend = $("chart-wealth-legend");
+    var note = $("chart-wealth-note");
+    var badge = $("chart-wealth-end");
+    var result = wealthComposition();
+
+    if (badge) {
+      badge.textContent = "合计 " + moneySafe(result.total);
+    }
+    if (legend) {
+      legend.innerHTML = result.list.length
+        ? result.list.map(wealthLegendRow).join("")
+        : '<li class="chart-wealth-sub">' +
+          (result.hasAccounts ? "还没有可统计的资产" : "账户数据加载中…") +
+          "</li>";
+    }
+    if (note) {
+      note.textContent = wealthNoteText(result);
+    }
+
+    if (element && typeof window.echarts === "undefined") {
+      return;
+    }
+    if (element) {
+      if (!pageState.wealthChart) {
+        pageState.wealthChart = window.echarts.init(element, null, { renderer: "canvas" });
+      }
+      pageState.wealthChart.resize();
+      pageState.wealthChart.setOption(wealthOption(result), true);
+      wealthBindResize();
+    }
+
+    // 账户还没到（首屏早于 /api/accounts 返回）：稍后重试，最多 6 次
+    if (!result.hasAccounts && pageState.wealthRetries < 6) {
+      pageState.wealthRetries += 1;
+      window.clearTimeout(pageState.wealthRetryTimer);
+      pageState.wealthRetryTimer = window.setTimeout(function () {
+        if ($("page-charts") && $("page-charts").classList.contains("active")) {
+          renderWealth();
+        }
+      }, 800);
+      return;
+    }
+    if (result.hasAccounts) {
+      pageState.wealthRetries = 0;
+    }
+    if (pageState.wealthHoldings === null) {
+      loadWealthHoldings();
+    }
+    wealthEnsureRates(result);
+  }
+
   /* ============ v0.16.20（F9）：资金流向桑基图 · 消费均衡雷达（降级） ============ */
 
   // 桑基「看得出流向」的最低要求：少于这个量就是在画几个孤立方块，不如换雷达
@@ -2954,6 +3861,9 @@
     // v0.16.20（F9）：对比卡改为「近 6 个月 收入 vs 支出」，自带锚点月，不再吃当前周期桶
     renderCompare();
     renderCumulative(buckets);
+    // A2（2026-12-13）：总资产变化（全部账户「可用资金 + 持仓市值」的历史合计）
+    // 与上面「累计结余」不同源不同口径，且要读 state.accounts，单卡失败不许拖垮整页
+    safeCardRender("总资产变化", renderAssetTrend);
     // v0.15.4：分类占比同样吃 range（start/end 过滤）+ palette（换肤重算）
     renderCategory(range);
     // v0.16.20（F9）：资金流向（桑基 / 降级雷达）
@@ -2961,6 +3871,8 @@
     // 结果连末尾的 ensureInsights() 都没跑到 → 异步数据永远不补 → 卡面永久停在旧数据。
     // 现在单卡失败只影响这一卡。
     safeCardRender("资金流向", renderSankey);
+    // A3（2026-12-13）：财富构成（现金 / 股票 / 基金 / 黄金…，按账户归类）
+    safeCardRender("财富构成", renderWealth);
     renderSummary(buckets, range);
     // v0.16.20（F9）：人格徽章卡跟着数据 / 主题一起刷新
     watchPersona();
@@ -3066,6 +3978,8 @@
     "chart-category-card": "categoryChart",
     "chart-sankey-card": "sankeyChart",
     "chart-cumulative-card": "cumulativeChart",
+    // A2（2026-12-13）：总资产变化卡的全屏按钮（本卡自带 ⤢，退出后必须 resize）
+    "chart-asset-trend-card": "assetTrendChart",
   };
   var fsState = {
     cardId: null,
@@ -3285,10 +4199,12 @@
       // v0.15.5：三个实例一起 resize，否则新加的两张图会留在旧尺寸上被拉伸
       // v0.15.4：分类占比实例一并 resize
       // v0.16.20（F9）：桑基 / 雷达共用实例，一并 resize
+      // A2（2026-12-13）：总资产变化折线一并 resize
       [
         pageState.chart,
         pageState.compareChart,
         pageState.cumulativeChart,
+        pageState.assetTrendChart,
         pageState.categoryChart,
         pageState.sankeyChart,
       ].forEach(function (instance) {
