@@ -343,6 +343,16 @@ function animateAccountRowBalances() {
     if (!Number.isFinite(raw)) {
       return;
     }
+    // 多币种开启时账户行不做滚动动画：animateNumber 每帧经 amountTextFor()->money() 写 ¥ 原值，
+    // 500ms 动画期间整页账户余额会先闪成 ¥ 再被 scanNow 换算回主货币。这里直接写终值并立即
+    // 触发局部换算；金额被隐藏时保持原路径（写遮罩，不动画），CNY 单币种也保持原滚动动画。
+    if (mascotRecordEnabled() && !(state && state.amountHidden)) {
+      balanceEl.textContent = amountTextFor(balanceEl, raw);
+      if (window.__curV028 && typeof window.__curV028.scanNow === "function") {
+        window.__curV028.scanNow(balanceEl.parentElement || balanceEl);
+      }
+      return;
+    }
     setAmountAnimated("account:" + (row.getAttribute("data-account") || ""), balanceEl, raw);
   });
 }
