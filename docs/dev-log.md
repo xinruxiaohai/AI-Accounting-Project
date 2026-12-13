@@ -879,3 +879,10 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **验收**：主控真实 Edge CDP 实测——USD 态 `data-cur="CNY→USD"` / `::after="(CNY→USD)"`，关闭态 `CNY`，切回 USD 再次 `CNY→USD`；金额换算 `$2,135.78` 与 ¥14,248.00 同账户一致；360/390/1920 三档 scrollW==clientW 无溢出、`::after` 移动端可见、桌面档不显（既有行为）；node --check / py_compile / git diff --check 全 PASS；selfcheck 0 FAIL；主库零写入（验收走 ZHZ_SQLITE_PATH 副本）。B1 独立验收 agent 8 分钟零产出已停，由主控完成验收。
 - **版本 / 缓存**：三段式功能版本 `v0.16.32`，四处版本位（app.py / service-worker.js CACHE_NAME+ASSET_VERSION / index.html 81 处 + admin.html 7 处 ?v=）同步。
 - **已知取舍**：`ensureBalanceChrome` 由 pointerdown 延迟触发，切主币后需重开账户详情才刷新 label（已在验收脚本中按真实事件路径补发验证，非回归）；桌面档余额卡 label 不显示币种伪元素（既有设计，本轮不改）。
+
+## v0.16.32.1（2026-12-13 · 视觉补丁）
+
+- **功能要点**：① 图表趋势图「日均 ¥X」标签由 `insideStartTop` 改 `insideEndTop`（`static/charts-v013.js:655`），原位置画在虚线左端，压住本月左侧折线尖峰；右端 x≈31 为空白区，且「最低」标签在其下方，两者垂直分开不重叠。② 日历底部汇总栏收入/支出加「收」「支」前缀（`templates/index.html:526-527` + `static/script.js:5052-5053`），解决两个绿/红数字无标签读不出含义的问题。③ `tools/selfcheck.py` 版本正则支持四段式（原写死三段，v0.16.32.1 会误报 FAIL）。
+- **验收**：本地隔离库（线上库副本，有 12 月数据）跑真实 Edge CDP——8/8 PASS：CNY 显示「收 ¥0.00 / 支 ¥62.34」，USD 显示「收 $0.00 / 支 $9.34」（前缀保留、金额按汇率换算），360/390 无溢出、console 0；截图 `20261213_v321_charts_clean.png` 实锤日均标签已移位不压线。node/py/diff/selfcheck 全 PASS。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.1`，四处版本位（app.py / SW CACHE_NAME+ASSET_VERSION / index.html 81 处 + admin.html 7 处 ?v=）同步。
+- **已知取舍**：多币种下日历收支前缀是普通文本节点，随 rewriteText 一起换算，前缀保留但弱依赖该机制——若将来改 currency-v027 的文本改写策略需回归此项。
