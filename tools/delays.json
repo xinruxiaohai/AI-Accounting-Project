@@ -1,0 +1,1150 @@
+{
+  "generated_at": "2026-12-13",
+  "project": "智汇账 v0.16.31 (HEAD af70fc8)",
+  "scope": [
+    "static/account-page-v031.js",
+    "static/currency-v027.js",
+    "static/fab-stack-v031.js",
+    "static/mobile-stack-v0152.js",
+    "static/record-keypad-v031.js",
+    "static/script.js",
+    "static/service-worker.js",
+    "static/subpage-cards-v031.js",
+    "static/zhz-subpage-v031.js",
+    "templates/index.html",
+    "主要 CSS 动画/过渡"
+  ],
+  "method": "静态穷举 grep(setTimeout|setInterval|requestAnimationFrame|transition|animation) + 人工判定；每条回读源文件校验 match 仍在原位",
+  "rules": {
+    "kind": "fade|debounce|poll|toast|anim|throttle|guard|unknown",
+    "verdict": "keep=设计延迟(不得删) | pending=待确认 | suspect=疑似性能债",
+    "doctrine": "间隔是设计，间隔里的动作才是债；不得一刀切压到最小"
+  },
+  "counts": {
+    "total": 119,
+    "by_verdict": {
+      "keep": 111,
+      "pending": 7,
+      "suspect": 1
+    },
+    "by_kind": {
+      "anim": 50,
+      "toast": 9,
+      "guard": 39,
+      "debounce": 12,
+      "throttle": 2,
+      "fade": 4,
+      "poll": 3
+    }
+  },
+  "items": [
+    {
+      "file": "static/script.js",
+      "line": 235,
+      "match": "requestAnimationFrame\\(frame\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "金额滚动补间（COUNT_UP_DURATION），减少动态效果时整段跳过",
+      "src": "window.requestAnimationFrame(frame);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 240,
+      "match": "requestAnimationFrame\\(frame\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "金额滚动首帧",
+      "src": "window.requestAnimationFrame(frame);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 393,
+      "match": "success: 2400",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "Toast 停留时长表：success2400/info3000/warn3600/error4800",
+      "src": "const TOAST_DURATION = { success: 2400, info: 3000, warn: 3600, error: 4800 };"
+    },
+    {
+      "file": "static/script.js",
+      "line": 588,
+      "match": "requestAnimationFrame",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "Toast 入场：先插 DOM 再加 show，才有下滑动画",
+      "src": "requestAnimationFrame(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 592,
+      "match": "setTimeout\\(function",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "Toast 到时隐藏，时长取 TOAST_DURATION",
+      "src": "const hideTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 596,
+      "match": "setTimeout\\(function",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "Toast 260ms 后移除节点（配合 0.22s 过渡 + 余量）",
+      "src": "const removeTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 862,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "120ms 后才显示表格骨架屏，防一闪而过的灰块",
+      "src": "const timer = setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 913,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "120ms 后才显示分组骨架屏，同上",
+      "src": "const timer = setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 991,
+      "match": "REQUEST_TIMEOUT_MS = 10000",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "请求超时阀值（AbortController），安全阀不得删",
+      "src": "const REQUEST_TIMEOUT_MS = 10000;"
+    },
+    {
+      "file": "static/script.js",
+      "line": 998,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "api() 超时中止定时器",
+      "src": "const timer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 1685,
+      "match": "setTimeout\\(hideCategoryFlyout, 220\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "选完二级分类 220ms 后收起浮层，让位给金额/账户",
+      "src": "window.setTimeout(hideCategoryFlyout, 220);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 2595,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "账户改名表单渲染后聚焦输入框",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 3960,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "图表 resize 去抖（chartResizeTimer 先 clear 再设）",
+      "src": "chartResizeTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 3995,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "首次渲染后 100ms 再量一次容器高度（等 CSS 高度落定）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 4015,
+      "match": "requestAnimationFrame",
+      "kind": "throttle",
+      "verdict": "keep",
+      "note": "ResizeObserver → 单帧内合并 resize",
+      "src": "chartResizeFrame = window.requestAnimationFrame(resizeCharts);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 5604,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "危险操作 3 秒二次确认窗口（pendingConfirmKey）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 5795,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "通讯录弹窗 200ms 后聚焦姓名输入",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 6515,
+      "match": "setTimeout\\(step, 150\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "引导浮层等目标元素出现的重试步进（tries 上限保护）",
+      "src": "window.setTimeout(step, 150);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 6519,
+      "match": "setTimeout\\(step, 60\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "引导浮层首步 60ms 起跑",
+      "src": "window.setTimeout(step, 60);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 6747,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "确认弹窗 180ms 后聚焦主按钮",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 6971,
+      "match": "setInterval",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "等弹窗 show 类消失的轮询（≤15 次，命中即 clearInterval）",
+      "src": "const timer = window.setInterval(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7425,
+      "match": "setTimeout",
+      "kind": "fade",
+      "verdict": "keep",
+      "note": "切页入场 300ms 后摘 is-entering（CSS fadeSlideUp 250ms）；用定时器而非 animationend，减少动态效果时不会漏摘",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7432,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "入场动画跑完（320ms）再判一次账小幽避让",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7493,
+      "match": "setTimeout\\(resizeCharts, 40\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "回到首页 40ms 后重量图表宽（等页面 visible）",
+      "src": "window.setTimeout(resizeCharts, 40);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7823,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "全局搜索 300ms 防抖（SEARCH_DEBOUNCE_MS）",
+      "src": "searchPop.timer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7879,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "预算弹窗渲染后聚焦并全选金额",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7934,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "触摸展开悬浮球 5s 自动收起（FAB_TOUCH_AUTO_CLOSE_MS）",
+      "src": "fabAutoTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7985,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "鼠标离开悬浮球 3s 自动收起（FAB_AUTO_CLOSE_MS）",
+      "src": "fabAutoTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 8122,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "滚动淡出悬浮球后 500ms 复原（FAB_SCROLL_FADE_RESTORE_MS）",
+      "src": "fabScrollFadeState.timer = window.setTimeout(fabScrollFadeRestore, FAB_SCROLL_FADE_RESTORE_MS);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 8552,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "pending",
+      "note": "脚本里硬等 300ms 再开详情（等折叠/重建落地），可改事件回调驱动",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 8641,
+      "match": "requestAnimationFrame",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "预览层入场动画期间补一拍 raisePreviewLayer",
+      "src": "window.requestAnimationFrame(raisePreviewLayer);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 9059,
+      "match": "requestAnimationFrame",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "通知抽屉 backdrop：先摘 d-none 再加 is-open 才有过渡",
+      "src": "window.requestAnimationFrame(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 9076,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "关闭通知抽屉 220ms 后加回 d-none（与过渡时长对齐）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 10787,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "顶栏齿轮 620ms 旋转动画收尾",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 10860,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "点击后 0ms 再收一次 Tooltip（focus 可能同帧拉起）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 10975,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "AI 弹窗 200ms 后聚焦输入框",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 13288,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "CSV 下载后 4s 才 revokeObjectURL，防止提前撤销导致下载失败",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 13319,
+      "match": "setTimeout",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "网络状态横幅 2500ms 自动收起",
+      "src": "netBannerTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 14548,
+      "match": "requestAnimationFrame",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "账小幽气泡下一帧重排（无 rAF 时退化为 setTimeout(16)）",
+      "src": "if (typeof requestAnimationFrame === \"function\") {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 14655,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "气泡 340ms 退场后移除节点（对应 is-out 过渡）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 14684,
+      "match": "setInterval",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "气泡打字机逐字输出（typewriter），写完即 clear",
+      "src": "bubble.typingTimer = window.setInterval(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 14891,
+      "match": "setTimeout",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "气泡倒计时自动消失（BUBBLE_FADE_MS 3000）",
+      "src": "bubble.countdownTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 15286,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "AI 失败后 300ms 重开弹窗回填原文",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 15468,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "单据请求超时中止（apiRecordRequest）",
+      "src": "const timer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 16034,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "账单搜索 180ms 防抖",
+      "src": "searchTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 16561,
+      "match": "setInterval",
+      "kind": "poll",
+      "verdict": "keep",
+      "note": "反馈提交冷却倒计时刷新按钮（FEEDBACK_LOCK_MS 10s，到期自清）",
+      "src": "feedbackTimer = window.setInterval(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 16678,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "反馈弹窗聚焦问题输入框",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 17081,
+      "match": "requestAnimationFrame",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "顶栏高度同步双帧（等布局落定）",
+      "src": "requestAnimationFrame(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 17702,
+      "match": "setTimeout",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "手机端问候气泡停留（MASCOT_MOBILE_GREET_MS 3000）",
+      "src": "bubble.greetFadeTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 17860,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "账小幽台词可配延迟（options.delay）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 17978,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "爱心粒子动画结束后移除节点（1300ms+delay）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18006,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "先清空再写，保证同文案也能重播 50ms",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18044,
+      "match": "setTimeout",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "手势提示 8s 软隐藏",
+      "src": "mascotState.gestureHintTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18104,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "聊天入口提示 2400ms 收起",
+      "src": "mascotState.chatHintHideTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18129,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "聊天提示 3s 后触发（pointerdown 可取消）",
+      "src": "mascotState.chatHintTimer = window.setTimeout(mascotChatHintFire, 3000);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18470,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "摸头 640ms 动画（is-petting）",
+      "src": "mascotState.petTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18483,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "摸头后 170ms 才说话（等动画起势）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18793,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "长按判定 500ms（MASCOT_LONG_PRESS_MS）",
+      "src": "mascotGesture.longTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 18921,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "单击延迟 300ms 执行，留给双击窗口（MASCOT_DBLCLICK_MS）",
+      "src": "mascotGesture.clickTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 19269,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "视口 resize 去抖重算幽灵尺寸",
+      "src": "mascotState.resizeTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 19298,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "滚动 120ms 去抖更新避让态",
+      "src": "yieldTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 19325,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "悬浮球 2500ms 变暗态自动恢复",
+      "src": "mascotState.fabDimTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 19360,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "聊天面板暗态计时",
+      "src": "mascotState.chatDimTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 19997,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "打开聊天面板后聚焦输入框",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 20080,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "聊天滚动吸附去抖",
+      "src": "mascotScrollTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 20276,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "幽默提示自动收起",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 20608,
+      "match": "setTimeout",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "切到账单页 280ms 后开详情（等切页动画）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 21135,
+      "match": "requestAnimationFrame",
+      "kind": "throttle",
+      "verdict": "keep",
+      "note": "尺寸滑杆单帧合并写入",
+      "src": "sizeRaf = window.requestAnimationFrame(flushSize);"
+    },
+    {
+      "file": "static/script.js",
+      "line": 21284,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "设置弹窗子页切换收尾 0ms",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/script.js",
+      "line": 21330,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "pending",
+      "note": "1.6s 后才做节点关怀检查（v0.16.6 有意延后），固定时长属经验值",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 53,
+      "match": "ANIM_MS = 280",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "子页侧滑 280ms，必须与 zhz-subpage-v031.css --zhz-subpage-ms 一致",
+      "src": "var ANIM_MS = 280;"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 56,
+      "match": "FALLBACK_MS = 700",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "history.back() 未触发 popstate 时的兜底关闭",
+      "src": "var FALLBACK_MS = 700;"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 108,
+      "match": "requestAnimationFrame\\(fn\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "rAF 封装（无 rAF 时 setTimeout 16）",
+      "src": "window.requestAnimationFrame(fn);"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 110,
+      "match": "setTimeout\\(fn, 16\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "无 requestAnimationFrame 时退化为 16ms 近似一帧",
+      "src": "window.setTimeout(fn, 16);"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 219,
+      "match": "setTimeout\\(reAlign, 40\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "解滚动锁后三次补对齐之一，保证 ±2px",
+      "src": "window.setTimeout(reAlign, 40);"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 220,
+      "match": "setTimeout\\(reAlign, 120\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "补对齐之二",
+      "src": "window.setTimeout(reAlign, 120);"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 221,
+      "match": "setTimeout\\(reAlign, 260\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "补对齐之三（覆盖 popstate 延迟回滚）",
+      "src": "window.setTimeout(reAlign, 260);"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 386,
+      "match": "setTimeout\\(function",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "关闭：动画时长 +24ms 后才 teardown",
+      "src": "state.closeTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 399,
+      "match": "setTimeout\\(function",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "关闭兜底计时器",
+      "src": "state.fallbackTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/record-keypad-v031.js",
+      "line": 233,
+      "match": "setTimeout\\(syncCardAmounts, 420\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "连续记账后双卡金额回零（纯展示同步）",
+      "src": "window.setTimeout(syncCardAmounts, 420);"
+    },
+    {
+      "file": "static/record-keypad-v031.js",
+      "line": 234,
+      "match": "setTimeout\\(syncCardAmounts, 1200\\)",
+      "kind": "anim",
+      "verdict": "pending",
+      "note": "第二次兜底同步，1200ms 是经验值，可合并为一次",
+      "src": "window.setTimeout(syncCardAmounts, 1200);"
+    },
+    {
+      "file": "static/record-keypad-v031.js",
+      "line": 302,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "分类浮层被网格滚动顶偏时 0ms 补偿一次",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/record-keypad-v031.js",
+      "line": 499,
+      "match": "setTimeout\\(syncCardAmounts, 60\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "弹窗 shown 后 60ms 同步双卡",
+      "src": "window.setTimeout(syncCardAmounts, 60);"
+    },
+    {
+      "file": "static/record-keypad-v031.js",
+      "line": 500,
+      "match": "setTimeout\\(fitAmountWidth, 80\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "弹窗 shown 后 80ms 量金额宽度",
+      "src": "window.setTimeout(fitAmountWidth, 80);"
+    },
+    {
+      "file": "static/account-page-v031.js",
+      "line": 445,
+      "match": "setTimeout\\(run, 340\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "先退全屏层（280ms）再切页，340=280+60",
+      "src": "window.setTimeout(run, 340);"
+    },
+    {
+      "file": "static/account-page-v031.js",
+      "line": 639,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "boot 合并调度（clearTimeout 去重）",
+      "src": "bootTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/account-page-v031.js",
+      "line": 656,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "load 后 900ms 再兜一次渲染器安装（登录后界面会重建）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/account-page-v031.js",
+      "line": 672,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "pending",
+      "note": "点账户行后 420ms 补刷余额卡（selectAccount 是异步的，属盲等）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/account-page-v031.js",
+      "line": 676,
+      "match": "setTimeout\\(syncBarVisibility, 900\\)",
+      "kind": "guard",
+      "verdict": "pending",
+      "note": "同上，900ms 兜底显隐底栏",
+      "src": "window.setTimeout(syncBarVisibility, 900);"
+    },
+    {
+      "file": "static/currency-v027.js",
+      "line": 559,
+      "match": "setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "140ms 尾去抖扫描（交接文档 D.3 性能红线，不得压到更小）",
+      "src": "scanTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/currency-v027.js",
+      "line": 969,
+      "match": "setTimeout\\(loadNetWorth, 500\\)",
+      "kind": "poll",
+      "verdict": "pending",
+      "note": "写请求成功后 500ms 重取净资产；仅在多币种开启时生效，可改事件驱动",
+      "src": "window.setTimeout(loadNetWorth, 500);"
+    },
+    {
+      "file": "static/currency-v027.js",
+      "line": 1731,
+      "match": "setInterval",
+      "kind": "poll",
+      "verdict": "keep",
+      "note": "4s 状态同步（只同步状态，不做全 DOM 扫描——红线）",
+      "src": "intervalId = window.setInterval(function () {"
+    },
+    {
+      "file": "static/currency-v027.js",
+      "line": 1902,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "suspect",
+      "note": "任意点击后 50ms 都排一次 syncHeroCurrency；全站 click 捕获，高频低价值",
+      "src": "window.setTimeout(function () { syncHeroCurrency(); }, 50);"
+    },
+    {
+      "file": "static/mobile-stack-v0152.js",
+      "line": 138,
+      "match": "requestAnimationFrame",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "解锁滚动后下一帧补对齐 ±2px",
+      "src": "window.requestAnimationFrame(function () {"
+    },
+    {
+      "file": "static/mobile-stack-v0152.js",
+      "line": 279,
+      "match": "setTimeout\\(finish, duration \\+ 20\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "全屏层关闭：动画时长 +20ms 收尾",
+      "src": "stack.closeTimer = window.setTimeout(finish, duration + 20);"
+    },
+    {
+      "file": "static/mobile-stack-v0152.js",
+      "line": 284,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "关闭后把焦点还给刚点的账户行（键盘用户）",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "static/mobile-stack-v0152.js",
+      "line": 304,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "history.back() 兜底关闭全屏层",
+      "src": "stack.fallbackTimer = window.setTimeout(function () {"
+    },
+    {
+      "file": "static/mobile-stack-v0152.js",
+      "line": 369,
+      "match": "setTimeout",
+      "kind": "guard",
+      "verdict": "pending",
+      "note": "改完账户名后延时把焦点放回行，固定时长属经验值",
+      "src": "window.setTimeout(function () {"
+    },
+    {
+      "file": "templates/index.html",
+      "line": 2354,
+      "match": "PUSH_DELAY = 300",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "主题跨设备同步 300ms 防抖回写服务端",
+      "src": "var PUSH_DELAY = 300;"
+    },
+    {
+      "file": "templates/index.html",
+      "line": 2402,
+      "match": "sync.timer = window.setTimeout",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "同上，连点 5 次只发最后一条",
+      "src": "sync.timer = window.setTimeout(function () {"
+    },
+    {
+      "file": "templates/index.html",
+      "line": 2608,
+      "match": "setTimeout\\(lock, 0\\)",
+      "kind": "guard",
+      "verdict": "keep",
+      "note": "页面已 complete 时把首拉推迟到下一轮事件循环",
+      "src": "window.setTimeout(lock, 0);"
+    },
+    {
+      "file": "static/style.css",
+      "line": 5356,
+      "match": "@keyframes fadeSlideUp",
+      "kind": "fade",
+      "verdict": "keep",
+      "note": "切页入场关键帧（250ms ease-out）",
+      "src": "@keyframes fadeSlideUp {"
+    },
+    {
+      "file": "static/style.css",
+      "line": 5370,
+      "match": "animation: fadeSlideUp 250ms",
+      "kind": "fade",
+      "verdict": "keep",
+      "note": "切页入场动画本体，由 script.js:7425 的 300ms 定时器收尾",
+      "src": "animation: fadeSlideUp 250ms ease-out both;"
+    },
+    {
+      "file": "static/style.css",
+      "line": 1356,
+      "match": "transition: opacity 0\\.22s ease",
+      "kind": "toast",
+      "verdict": "keep",
+      "note": "Toast 过渡 0.22s（对应 script.js:596 的 260ms 移除）",
+      "src": "transition: opacity 0.22s ease, transform 0.22s ease;"
+    },
+    {
+      "file": "static/style.css",
+      "line": 10314,
+      "match": "\\.page\\.is-entering",
+      "kind": "fade",
+      "verdict": "keep",
+      "note": "减少动态效果时关闭切页动画（will-change 也复位）",
+      "src": ".page.is-entering {"
+    },
+    {
+      "file": "static/mobile-stack-v0152.css",
+      "line": 26,
+      "match": "--zhz-stack-ms: 280ms",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "手机全屏层侧滑 280ms、cubic-bezier(0.32,0.72,0,1)",
+      "src": "--zhz-stack-ms: 280ms;"
+    },
+    {
+      "file": "static/mobile-stack-v0152.css",
+      "line": 67,
+      "match": "transition: transform var\\(--zhz-stack-ms\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "全屏层位移动画",
+      "src": "transition: transform var(--zhz-stack-ms) var(--zhz-stack-ease);"
+    },
+    {
+      "file": "static/mobile-stack-v0152.css",
+      "line": 383,
+      "match": "transition: none",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "减少动态效果时关过渡",
+      "src": "transition: none !important;"
+    },
+    {
+      "file": "static/zhz-subpage-v031.css",
+      "line": 19,
+      "match": "--zhz-subpage-ms: 280ms",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "子页侧滑 280ms，与 JS ANIM_MS 必须一致",
+      "src": "--zhz-subpage-ms: 280ms;"
+    },
+    {
+      "file": "static/zhz-subpage-v031.css",
+      "line": 42,
+      "match": "transform var\\(--zhz-subpage-ms\\)",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "子页入场过渡",
+      "src": "transform var(--zhz-subpage-ms) var(--zhz-subpage-ease),"
+    },
+    {
+      "file": "static/zhz-subpage-v031.css",
+      "line": 209,
+      "match": "transition-duration: 0\\.01ms",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "减少动态效果时把过渡压到 0.01ms（不是 0，保留事件）",
+      "src": "transition-duration: 0.01ms !important;"
+    },
+    {
+      "file": "static/currency-v027.css",
+      "line": 278,
+      "match": "animation: asset-detail-in 0\\.16s",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "资产明细浮层入场 0.16s",
+      "src": "animation: asset-detail-in 0.16s ease-out;"
+    },
+    {
+      "file": "static/record-keypad-v031.css",
+      "line": 173,
+      "match": "transition: background 0\\.16s",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "键盘按键态过渡 0.16s",
+      "src": "transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;"
+    },
+    {
+      "file": "static/record-keypad-v031.css",
+      "line": 558,
+      "match": "transition: background 0\\.12s",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "键盘按下反馈 0.12s",
+      "src": "transition: background 0.12s ease, transform 0.1s ease;"
+    },
+    {
+      "file": "static/account-page-v031.css",
+      "line": 61,
+      "match": "transition: background 0\\.16s",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "账户页按钮态过渡 0.16s",
+      "src": "transition: background 0.16s ease, transform 0.16s ease;"
+    },
+    {
+      "file": "static/account-page-v031.css",
+      "line": 410,
+      "match": "transition: transform 0\\.2s",
+      "kind": "anim",
+      "verdict": "keep",
+      "note": "账户页折叠箭头 0.2s",
+      "src": "transition: transform 0.2s ease;"
+    },
+    {
+      "file": "static/fab-stack-v031.js",
+      "line": 85,
+      "match": "requestAnimationFrame\\(run\\)",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "S3-2: observer 回调 rAF 去抖，同帧多次 class 变动合并一次扫描；干扰删除会让 fab 层级失去去抖",
+      "src": "window.requestAnimationFrame(run);"
+    },
+    {
+      "file": "static/fab-stack-v031.js",
+      "line": 87,
+      "match": "setTimeout\\(run, 16\\)",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "S3-2: 无 rAF 环境的 16ms 回退去抖，与上一行同一设计意图",
+      "src": "window.setTimeout(run, 16);"
+    },
+    {
+      "file": "static/fab-stack-v031.js",
+      "line": 92,
+      "match": "new MutationObserver\\(requestSyncModal\\)",
+      "kind": "debounce",
+      "verdict": "keep",
+      "note": "S3-2: 观察器入口改为去抖包装（非直接 syncModal），设计延迟链路的关键节点",
+      "src": "observer = new MutationObserver(requestSyncModal);"
+    }
+  ],
+  "excluded": [
+    {
+      "file": "static/script.js",
+      "line": 7405,
+      "reason": "注释里提到 setTimeout，非运行代码"
+    },
+    {
+      "file": "static/script.js",
+      "line": 15465,
+      "reason": "函数入口，非定时器本身"
+    },
+    {
+      "file": "static/currency-v027.js",
+      "line": 19,
+      "reason": "注释：说明 setInterval 只做状态同步"
+    },
+    {
+      "file": "static/zhz-subpage-v031.js",
+      "line": 107,
+      "reason": "rAF 存在性判断行，真正调用在 108"
+    },
+    {
+      "file": "static/script.js",
+      "line": 14549,
+      "reason": "与 14548 同一处调用的回调行，已合并登记"
+    },
+    {
+      "file": "static/script.js",
+      "line": 7650,
+      "reason": "SEARCH_DEBOUNCE_MS 常量定义，使用点另有登记"
+    },
+    {
+      "file": "static/fab-stack-v031.js",
+      "line": 84,
+      "reason": "if (window.requestAnimationFrame) 是特性检测分支判断，非定时器调用；实际调用在85行已登记"
+    }
+  ]
+}

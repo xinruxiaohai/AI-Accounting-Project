@@ -67,8 +67,29 @@
     syncKeyboard();
   }
 
+  /* S3-2（Q1 P1-5）：全文档 class MutationObserver 原本每次变动都同步跑一遍
+     syncModal()（内含全文档 querySelector('.modal.show, .modal.in')，实测 ~0.9ms/次）。
+     这里加 rAF 去抖：同一帧内多次 class 变动合并成一次扫描。仅约束观察器回调，
+     syncModal / syncKeyboard / F1 的 z-index 层级与 modal/keyboard 让位策略一律不变。 */
+  var syncPending = false;
+  function requestSyncModal() {
+    if (syncPending) {
+      return;
+    }
+    syncPending = true;
+    var run = function () {
+      syncPending = false;
+      syncModal();
+    };
+    if (window.requestAnimationFrame) {
+      window.requestAnimationFrame(run);
+    } else {
+      window.setTimeout(run, 16);
+    }
+  }
+
   try {
-    observer = new MutationObserver(syncModal);
+    observer = new MutationObserver(requestSyncModal);
     observer.observe(doc.documentElement, { subtree: true, attributes: true, attributeFilter: ["class"] });
   } catch (error) {
     /* MutationObserver 不可用时退化为事件兜底 */

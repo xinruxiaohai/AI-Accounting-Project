@@ -3713,8 +3713,23 @@ def _v024_decorate_account(account):
 
 
 def _v024_reset_family_usage(conn, uid):
-    """跨月自动把亲情账户「本月已用」归零（幂等，只在月份真的变了时写）。"""
+    """跨月自动把亲情账户「本月已用」归零（幂等，只在月份真的变了时写）。
+
+    S1-1（2026-12-13）：用 app_settings 记「上次重置月」（key 带 uid，按用户隔离）。
+    本月已重置则直接 return，跳过两条 UPDATE 与写事务——读接口 list_accounts 不再
+    每次都开写事务取写锁；跨月时月份对不上照常归零。app_settings 不可读时退回原逻辑
+    （宁可多写一次，也不漏跨月重置）。
+    """
     month = datetime.date.today().strftime("%Y-%m")
+    key = "v024_family_usage_reset_month:%s" % int(uid)
+    try:
+        row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = ?", (key,)
+        ).fetchone()
+        if row is not None and str(row["value"]) == month:
+            return
+    except Exception:  # noqa: BLE001 - 标记表不可用时退回原重置逻辑
+        pass
     try:
         with conn:
             conn.execute(
@@ -3729,6 +3744,14 @@ def _v024_reset_family_usage(conn, uid):
                 (month, int(uid)),
             )
     except Exception:  # noqa: BLE001 - 重置失败不能挡住账户列表
+        return
+    try:
+        with conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)",
+                (key, month),
+            )
+    except Exception:  # noqa: BLE001 - 标记写失败不影响已完成的重置（幂等，下次会重写）
         pass
 
 
@@ -3784,14 +3807,61 @@ def list_accounts():
         conn.close()
 
 
-def list_accounts_grouped():
-    """按大类分组返回账户：[{name: 大类, accounts: [...]}]，前端直接用 <optgroup>。"""
-    accounts = list_accounts()
+def list_accounts_cached():
+    """请求内复用一份 list_accounts 结果，避免同请求重复查库+重复重置。
+
+    交接铁律：**缓存 key 必须带 uid** —— Flask g 是请求级的，但同一请求里
+    before_request 可能重设 current_user，故 key 里显式带上 uid，杜绝跨用户串数据。
+    不在 Flask 请求上下文时（脚本 / 迁移 / 基准）退化为直接 list_accounts()，行为不变。
+    """
+    try:
+        from flask import g, has_request_context
+
+        if not has_request_context():
+            return list_accounts()
+        cache = getattr(g, "_zhz_accounts_cache", None)
+        if cache is None:
+            cache = {}
+            g._zhz_accounts_cache = cache
+        key = "uid:%s" % int(_uid())
+        if key not in cache:
+            cache[key] = list_accounts()
+        return cache[key]
+    except Exception:  # noqa: BLE001 - 缓存不可用一律退回直查，绝不挡住账户列表
+        return list_accounts()
+
+
+def list_accounts_grouped(accounts=None):
+    """按大类分组返回账户：[{name: 大类, accounts: [...]}]，前端直接用 <optgroup>。
+
+    S1-1：可接收调用方已取好的 accounts（请求内复用），为 None 时才自查，
+    兼容 P1 基准脚本等老调用方。
+    """
+    if accounts is None:
+        accounts = list_accounts()
     groups = [{"name": group, "accounts": []} for group in ACCOUNT_GROUPS]
     index = {group["name"]: group for group in groups}
     for account in accounts:
         index.get(account["group_name"], groups[0])["accounts"].append(account)
     return groups
+
+
+def get_account_currency(name, uid=None):
+    """单行取某账户的币种（按 uid 隔离），供记账回传自动继承的原币。
+
+    S1-2（2026-12-13）：替代 app.py 里为拿一个币种而扫全量 list_accounts 的写法。
+    归一规则与 list_accounts 完全一致（NULL / 空 / 非法 → CNY），账户不存在回落 CNY。
+    """
+    who = _uid() if uid is None else int(uid)
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT currency FROM accounts WHERE name = ? AND user_id = ?",
+            (name, who),
+        ).fetchone()
+    finally:
+        conn.close()
+    return _v027_clean_currency(row["currency"] if row else None)
 
 
 def create_account(name, group_name=DEFAULT_GROUP, balance=0, account_type=DEFAULT_ACCOUNT_TYPE,
@@ -5763,11 +5833,13 @@ _RECORD_SELECT = (
 )
 
 
-def list_records(account=None, category_id=None, parent_id=None):
+def list_records(account=None, category_id=None, parent_id=None, limit=None):
     """取出账目，最新记的排最前。
 
     三个筛选条件可以叠加：账户名、具体分类、一级分类（含它的所有二级）。
     顺带 LEFT JOIN 出二级分类的父级名和报销人姓名，前端一次拿全。
+    limit：S1-3 新增，SQL 层 LIMIT（取最近 N 条时用，避免全表取出再 Python 切片）。
+           必须是正整数；None / 非法值一律忽略（保持老调用方行为）。
     """
     sql = _RECORD_SELECT
     conditions = ["r.deleted_at IS NULL", "r.user_id = ?"]
@@ -5790,6 +5862,14 @@ def list_records(account=None, category_id=None, parent_id=None):
     if conditions:
         sql += " WHERE " + " AND ".join(conditions)
     sql += " ORDER BY r.id DESC"
+    if limit is not None:
+        try:
+            limit_int = int(limit)
+        except (TypeError, ValueError):
+            limit_int = 0
+        if limit_int > 0:
+            sql += " LIMIT ?"
+            params.append(limit_int)
 
     conn = get_conn()
     try:
