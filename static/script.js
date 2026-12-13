@@ -5049,8 +5049,8 @@ function dailySummaries(records) {
 function renderCalendarStats(label, records) {
   const summary = summarize(records);
   $("cal-range-label").textContent = label;
-  $("cal-stat-income").textContent = money(summary.income);
-  $("cal-stat-expense").textContent = money(summary.expense);
+  $("cal-stat-income").textContent = "收 " + money(summary.income);
+  $("cal-stat-expense").textContent = "支 " + money(summary.expense);
 
   const net = $("cal-stat-net");
   net.textContent = money(summary.net);

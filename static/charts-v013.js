@@ -652,7 +652,7 @@
               yAxis: Number(guideValue.toFixed(2)),
               name: guideName,
               lineStyle: { color: avgColor, width: 1.4 },
-              label: { color: avgColor, position: "insideStartTop" },
+              label: { color: avgColor, position: "insideEndTop" },
             },
           ],
         },
