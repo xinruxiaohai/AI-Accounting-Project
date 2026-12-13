@@ -14283,18 +14283,19 @@ function renderBillsTable() {
   }
   const list = billsFilterRecords();
   renderBillsSummary(list);
+  // 筛选 / 数据量变了就回到默认渲染条数；折叠、批量勾选等重渲染保持当前上限。
+  // 放在空列表分支之前：筛选出 0 条时也要把上限复位，否则清空筛选会接着用旧的展开量。
+  const sig = billsFilterSignature();
+  if (sig !== billsRenderSig) {
+    billsRenderSig = sig;
+    billsRenderLimit = BILLS_RENDER_DEFAULT;
+  }
   if (!list.length) {
     tbody.innerHTML = '<tr class="bills-empty-row"><td colspan="9">没有符合条件的账单</td></tr>';
     if (cardFeed) {
       cardFeed.innerHTML = '<p class="feed-empty">没有符合条件的账单</p>';
     }
     return;
-  }
-  // 筛选 / 数据量变了就回到默认渲染条数；折叠、批量勾选等重渲染保持当前上限
-  const sig = billsFilterSignature();
-  if (sig !== billsRenderSig) {
-    billsRenderSig = sig;
-    billsRenderLimit = BILLS_RENDER_DEFAULT;
   }
   const shown = list.slice(0, billsRenderLimit);
   const moreCount = list.length - shown.length;
