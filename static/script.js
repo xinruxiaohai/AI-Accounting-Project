@@ -235,6 +235,10 @@ function animateNumber(element, from, to, duration) {
       window.requestAnimationFrame(frame);
     } else {
       element.textContent = amountTextFor(element, end);
+      // 动画最后一帧写入带 ¥ 终值后立刻触发一次局部重扫，避免等 140ms 去抖时闪出原值。
+      if (window.__curV028 && typeof window.__curV028.scanNow === "function") {
+        window.__curV028.scanNow(element.parentElement || element);
+      }
     }
   }
   window.requestAnimationFrame(frame);
@@ -7470,6 +7474,12 @@ function switchPage(page) {
 
   // v0.13.3：核心数字在页面隐藏时就渲染完了，所以每次切入都补一次 0 → 当前值的滚动
   rollAmountsOnEnter(target);
+  // 切页收尾补扫：略大于 COUNT_UP_DURATION(500)，覆盖不在动画列表里、但刚可见的金额节点。
+  window.setTimeout(function () {
+    if (window.__curV028 && typeof window.__curV028.scanNow === "function") {
+      window.__curV028.scanNow(document.getElementById("page-" + target));
+    }
+  }, 520);
 
   if (target === "bills") {
     renderBillsPage();

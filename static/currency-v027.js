@@ -550,6 +550,22 @@
   var pendingRoots = [];
   var scanTimer = 0;
 
+  /* 一次扫描的实际工作：重建映射 + 补汇率 + 遍历 + 定点同步。
+     scheduleScan（140ms 尾去抖）与立即通道 scanNow 共用这一段，行为保持一致。
+     walk/scanOne/sync* 内所有 DOM 写入都由 suppress 包裹，MutationObserver
+     在这些写入期间被 suppress 挡住，不会形成递归回环。 */
+  function flushScan(roots) {
+    db.scans++;
+    syncFromAppState(true); // 一批扫描只重建一次币种映射
+    db.missingCodes = {};
+    ensureControls();
+    ensureRatesForKnown();
+    roots.forEach(walk);
+    syncGroupTotals();
+    syncHeroCurrency();
+    syncHeroNetAmount(); // 动画/重渲染收尾后再对一次，避免 ¥ 文本残留
+  }
+
   function scheduleScan(root) {
     if (!P.enabled || suppress) return;
     pendingRoots.push(root || document.body);
@@ -560,15 +576,7 @@
       scanTimer = 0;
       var roots = pendingRoots.slice();
       pendingRoots = [];
-      db.scans++;
-      syncFromAppState(true); // 一批扫描只重建一次币种映射
-      db.missingCodes = {};
-      ensureControls();
-      ensureRatesForKnown();
-      roots.forEach(walk);
-      syncGroupTotals();
-      syncHeroCurrency();
-      syncHeroNetAmount(); // 动画/重渲染收尾后再对一次，避免 ¥ 文本残留
+      flushScan(roots);
     }, 140);
   }
 
@@ -1916,6 +1924,12 @@
       savePref: savePref,
       renderNetWorth: function () { removeNetWorthCard(); renderNetWorth(); },
       rescan: function () { scheduleScan(document.body); },
+      /* 立即扫描单节点/子树：不走 140ms 去抖，供切页数字动画最后一帧主动触发。
+         局部扫描只覆盖传入节点，避免每帧全量遍历；suppress 守卫防止重入。 */
+      scanNow: function (root) {
+        if (!P.enabled || suppress) return;
+        flushScan([root || document.body]);
+      },
       reload: function () { loadCurrencies(); loadNetWorth(); },
       netWorthView: netWorthView,
       currencyShareRows: currencyShareRows,
