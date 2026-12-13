@@ -20927,6 +20927,13 @@ html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
   background: transparent;
 }
 
+/* 去掉 Edge/Chromium 自定义滚动条默认带的上下小箭头按钮（否则轨道两端各挂一个灰三角） */
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* 深色主题（两套开关都覆盖：data-theme 由主题按钮切，data-mode 由系统跟随写） */
 [data-theme="dark"] *::-webkit-scrollbar-thumb,
 [data-mode="dark"] *::-webkit-scrollbar-thumb {
