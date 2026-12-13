@@ -13659,6 +13659,29 @@ let billsFilter = {
   amountMax: "",
 };
 
+// 账单页渲染上限（性能）：账单表格 / 卡片流一次最多生成 N 行。
+// 629 条全量渲染时账单页 DOM 会到 2 万节点（每行含图标），桌面滚动明显掉帧；
+// 这里独立于首页 state.pageSize 与 localStorage 契约，纯内存态，筛选变化自动回到默认。
+const BILLS_RENDER_DEFAULT = 300;
+const BILLS_RENDER_STEP = 300;
+let billsRenderLimit = BILLS_RENDER_DEFAULT;
+let billsRenderSig = "";
+
+function billsFilterSignature() {
+  return [
+    billsFilter.year,
+    billsFilter.month,
+    billsFilter.search,
+    billsFilter.type,
+    billsFilter.account,
+    billsFilter.dateFrom,
+    billsFilter.dateTo,
+    billsFilter.amountMin,
+    billsFilter.amountMax,
+    (state.allRecords || []).length,
+  ].join("\u0001");
+}
+
 /* ---------- 折叠状态（localStorage） ---------- */
 
 function readCollapseMap(key) {
@@ -14267,6 +14290,14 @@ function renderBillsTable() {
     }
     return;
   }
+  // 筛选 / 数据量变了就回到默认渲染条数；折叠、批量勾选等重渲染保持当前上限
+  const sig = billsFilterSignature();
+  if (sig !== billsRenderSig) {
+    billsRenderSig = sig;
+    billsRenderLimit = BILLS_RENDER_DEFAULT;
+  }
+  const shown = list.slice(0, billsRenderLimit);
+  const moreCount = list.length - shown.length;
   // S2/P0-2：折叠表整页只读一次，循环内查内存；不再每行 getItem + JSON.parse
   const collapseMap = readCollapseMap(LS_BILLS_MONTH);
   const snapshots = balanceSnapshots(state.allRecords || []);
@@ -14305,7 +14336,7 @@ function renderBillsTable() {
   const rowDefs = [];
   const cardDefs = [];
   let currentMonth = "";
-  list.forEach(function (record) {
+  shown.forEach(function (record) {
     const key = dateKeyOf(record);
     const monthKey = key.slice(0, 7);
     if (monthKey !== currentMonth) {
@@ -14386,6 +14417,18 @@ function renderBillsTable() {
       '<td class="bills-balance">' + (balance === undefined ? "—" : money(balance)) + "</td>" +
       "<td>" + escapeHtml(record.note || "") + "</td></tr>"]);
   });
+  // 增量加载：只渲染前 billsRenderLimit 条，其余靠「加载更早账单」逐段展开（每次 +300）
+  if (moreCount > 0) {
+    const moreLabel = "加载更早账单（还有 " + moreCount + " 笔）";
+    rowDefs.push([cache.mRows, "__more__",
+      '<tr class="bills-more-row"><td colspan="9"><div class="feed-empty">' +
+      '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
+      moreLabel + "</button></div></td></tr>"]);
+    cardDefs.push([cache.mCards, "__more__",
+      '<div class="feed-empty">' +
+      '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
+      moreLabel + "</button></div>"]);
+  }
   if (!cache.ready) {
     // 冷启动：一次 innerHTML 建全部节点再登记进缓存，避免逐节点 template 解析（首屏不退化）
     tbody.innerHTML = rowDefs.map(function (d) { return d[2]; }).join("");
@@ -16181,6 +16224,12 @@ function bindV010Events() {
       if (!target.closest) {
         return;
       }
+      const moreButton = target.closest("[data-bills-load-more]");
+      if (moreButton) {
+        billsRenderLimit += BILLS_RENDER_STEP;
+        renderBillsTable();
+        return;
+      }
       const monthRow = target.closest("[data-bills-month-toggle]");
       if (monthRow) {
         toggleCollapseState(LS_BILLS_MONTH, monthRow.getAttribute("data-bills-month-toggle"));
@@ -16201,6 +16250,12 @@ function bindV010Events() {
     cardFeed.addEventListener("click", function (event) {
       const target = event.target;
       if (!target.closest) {
+        return;
+      }
+      const moreButton = target.closest("[data-bills-load-more]");
+      if (moreButton) {
+        billsRenderLimit += BILLS_RENDER_STEP;
+        renderBillsTable();
         return;
       }
       const monthHead = target.closest("[data-bills-month-toggle]");
