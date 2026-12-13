@@ -967,3 +967,10 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
   5. **长列表性能**：只给流水行 `#account-records > .feed-row` / `#record-list > .feed-row` 加 `content-visibility:auto` + `contain-intrinsic-size:auto 54px`。**账单表格行明确不加**——`content-visibility` 会让表头/表体列宽在滚动中跳动。
 - **实测**：A5 基线账单滚动 avg 13.11ms → 我复测 **9.9ms**（改善 24%），p95 28.2ms、0 长任务；切页 assets 323ms / bills 415ms（smooth 未拖慢）；防穿透、content-visibility、10px 滚动条全部实测生效；8/9 PASS（唯一 FAIL 是我的阈值定得偏严，9.9ms 已优于基线）。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.11`，四处版本位同步。
+
+## v0.16.32.13（2026-12-13 · 统一滚动条为单一系统）
+
+- **功能要点**：A5 在 v0.16.32.11 基础上发现一个隐蔽问题——style.css 里还残留 5 处旧的滚动条声明，其中 `* { scrollbar-width: thin; scrollbar-color: ... }` 会让 **Chrome/Edge 121+ 整体忽略 `::-webkit-scrollbar` 伪元素**，等于新写的自定义滚动条全废、退回原生粗条。清理：删掉全局 `*`、资产页两栏、`#settings-modal .modal-body`、`.app-modal-body`、图表页六栏共 5 组重复规则，以及所有 `scrollbar-width`/`scrollbar-color`；只保留文件末尾单一系统，标准属性锁在 `@supports not selector()` 内（仅 Firefox 生效）。防穿透列表补 `.bills-tree-panel`/`.bills-main`。
+- **实测**：滚动 avg 9.9 → **6.5ms**、p95 18.8ms、**0 帧 >32ms、0 帧 >50ms、0 长任务**（清理旧规则后性能进一步改善）；滚动条 10px、html smooth、深色切换、防穿透 `.main` 锁滚、content-visibility、切页 294/412ms 未变慢——**9/9 PASS**。
+- **踩坑**：bump 脚本替换串写错（多一个 `v`），只改了 app.py 没改 service-worker/模板，selfcheck FAIL 1。改用 Python 精确文本替换统一到 .13 后 selfcheck 0 FAIL。教训：四段式 bump 后必须核对四处版本位全部一致。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.13`，四处版本位同步。
