@@ -731,6 +731,11 @@ body {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   gap: 6px;
+  /* 桌面端显示优化（D2）：行高按格子内容走，不再被容器高度拉伸；
+     align-content:start 保证多余高度留在网格下方，而不是摊到每一行里。
+     行高下限在各断点（84 / 88 / 56）自己的 .cal-cell min-height 上定义。 */
+  grid-auto-rows: auto;
+  align-content: start;
 }
 
 .cal-cell {
@@ -1598,9 +1603,23 @@ body {
 
 /* ===================== v0.06.1 日历热力图：响应式 ===================== */
 /* 大屏：收 / 支 / 结 三行全显示，格子加高容纳三行数字 */
+/* 桌面端显示优化（D2）：1920×1080 实测原 min-height 104px，而一格真正需要的内容高度
+   （日期 19.5 + 4 gap + 三行收支 53.8 + 上下 padding 12 + 边框 2）只有 91px，
+   多出来的高度全是空白。这里把 min-height 收到 88px，同时把三行金额的行高
+   1.5 → 1.4、行间 gap 1 → 0（字号 11.5px 不变，三行仍不重叠），
+   内容高度降到 ~86px，格子高度 = 内容高度，不再留空。 */
 @media (min-width: 1200px) {
   .cal-cell {
-    min-height: 104px;
+    min-height: 88px;
+  }
+
+  .calendar-grid {
+    grid-auto-rows: minmax(88px, auto);
+  }
+
+  .cal-cell .cal-figures {
+    line-height: 1.4;
+    gap: 0;
   }
 }
 
@@ -5674,13 +5693,57 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  width: 100%;
   padding: 7px 8px;
+  /* v0.16.32.14：原缺 border/background 重置，<button> 落到浏览器默认的
+     2px outset + ButtonFace 灰底，手机/桌面都露出「灰底粗边框」的丑按钮。
+     与 .bills-tree-month 对齐：清零边框、透明底、左对齐。 */
+  border: 0;
+  background: transparent;
+  text-align: left;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 700;
   color: var(--text-muted);
   cursor: pointer;
   user-select: none;
+}
+
+/* v0.16.32.14：「全部账单」此前完全没有 CSS 定义（只有 mobile-layout 里的
+   min-height 覆盖），一直是浏览器默认按钮。这里补齐，与 .bills-tree-month 同族：
+   透明底 + 无边框 + 圆角，is-active 时用品牌蓝强调，深浅色两套。 */
+.bills-tree-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+}
+
+.bills-tree-all:hover {
+  background: var(--surface-3, var(--surface-2));
+}
+
+.bills-tree-all.is-active {
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-weight: 700;
+  box-shadow: inset 3px 0 0 var(--brand-blue);
+}
+
+[data-theme="dark"] .bills-tree-all.is-active {
+  background: rgba(37, 99, 235, 0.22);
+  color: #93c5fd;
 }
 
 .bills-tree-year-head:hover {

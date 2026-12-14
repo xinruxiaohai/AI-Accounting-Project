@@ -974,3 +974,19 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **实测**：滚动 avg 9.9 → **6.5ms**、p95 18.8ms、**0 帧 >32ms、0 帧 >50ms、0 长任务**（清理旧规则后性能进一步改善）；滚动条 10px、html smooth、深色切换、防穿透 `.main` 锁滚、content-visibility、切页 294/412ms 未变慢——**9/9 PASS**。
 - **踩坑**：bump 脚本替换串写错（多一个 `v`），只改了 app.py 没改 service-worker/模板，selfcheck FAIL 1。改用 Python 精确文本替换统一到 .13 后 selfcheck 0 FAIL。教训：四段式 bump 后必须核对四处版本位全部一致。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.13`，四处版本位同步。
+
+## v0.16.32.14（2026-12-14 · 手机端 / 桌面端分别优化）
+
+- **起因**：用户要求「手机端和电脑端显示界面分别优化」。先做 CDP 双端巡检（390x844 + 1920x1080）定位**有实测数据的真实问题**，不凭感觉改。
+- **手机端（5 项，全部实测改前→改后）**：
+  1. **账单页月树过矮**：`#bills-tree` 139.5px / 内容 1624px、36 个月份只 2 个可见 → 343.5px / 可见 7 个月（6 个完整）。panel 220→424px，筛选与明细首卡仍在首屏。
+  2. **子导航高度规则打架**：`.chart-subnav-item` 在 `mobile-layout-v025.css:1084` 是 40px，但后加载的 `chart-compact-v029.css:42` 用 `min-height:0 !important; height:28px` 压回 28px。删掉前者，权威只留 chart-compact 一处，统一 **36px**；第 6 项 right 423→404（露 20px 提示可横滑）。
+  3. **触控热区漏网**：`#topbar-avatar`/`#topbar-search-btn`/`#notification-btn`/`#theme-toggle`/`#ai-open-btn` 34px、`#add-record-btn` 38px、`#notification-close` 38px → 全部 40x40；`.bubble-close` 18→28px（气泡仅百余 px，40 会压字）。elementFromPoint 四角+四边中点 8/8 命中。
+  4. **字号漏网**：`.fab-action-label` 10→11px（球本身小，12px 会撑得比球宽）。
+  5. **首页图表横滑滚动条可见**：`#page-home .charts-grid` 加 `scrollbar-width:none` + `::-webkit-scrollbar{display:none}`，横滑能力与底部圆点提示保留。
+- **桌面端（2 项）**：
+  1. **首页趋势图 Y 轴被单点拉爆**：实测 11/16 一笔收入 13962.82、结余 12451.82，ECharts 自适应把上限顶到 15k，30 天里 29 天折线压在 0 线（像素高度 <2px）。新增 `trendNiceCeil` / `trendAxisCap` / `trendAxisBounds`：Tukey 上须（Q3+1.5xIQR）判异常 → 非异常样本最大值 x1.12 向上取整到 1/2/2.5/5x10^n；**无异常点时返回 undefined 交回 ECharts**，常规月份零变化。超限点用 markPoint 标「11/16 峰值 1.4万」，tooltip 真实金额不变。实测 Y 轴 [-5000,15000]→[-1000,2000]，支出折线像素跨度 14.8→**98.8px**（6.7 倍），4 条序列全保留。
+  2. **日历格过高**：`.cal-cell` min-height 104→88px + `.calendar-grid` `grid-auto-rows:auto; align-content:start`（不被容器拉伸）+ `.cal-figures` line-height 1.5→1.4、gap 1→0。实测 35 格全 88px、日历卡 825→745px（-80px）；农历溢出 0/35；热力底色、今天高亮圈、7大雪/12初四/22冬至/25圣诞节全正常。
+- **附带修复（验收时发现）**：`.bills-tree-all` **完全没有 CSS 定义**、`.bills-tree-year-head` 漏了 `border:0`/`background`，两个都落到浏览器默认「2px outset + ButtonFace 灰底」。补齐后全站扫「默认样式按钮」= **0**。
+- **验收**：verify_dual 17/19（2 项为我脚本误报：在 charts 页测 home 元素、第 6 项被 overflow 祖先裁剪），verify_dual2 用正确方法复验**真溢出 0 / 横滑可用**；多币种回归 CNY ¥736,298.30 与 USD $110,363.75/$41,343.53 双通过、7 canvas、0 JS 错误；selfcheck 0 FAIL。
+- **版本 / 缓存**：四段式补丁 `v0.16.32.14`，四处版本位同步（bump 脚本内置旧版本串再次失效，改用精确替换）。

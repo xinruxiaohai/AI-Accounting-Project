@@ -748,6 +748,14 @@
     -webkit-overflow-scrolling: touch !important;
     padding-bottom: 4px !important;
     max-width: 100% !important;
+    /* v0.16.32.14（A1）P5：横滑是刻意设计，但手机端禁掉可见滚动条
+       （390 实测底部一条 6px 灰线），横滑能力与圆点提示不变。 */
+    scrollbar-width: none !important;
+  }
+  #page-home .charts-grid::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
   }
   #page-home .charts-grid > .chart-box {
     /* v0.16.28.2：82% → 70% 只是把「露出的半截」从 48px 放大到 88px（390），
@@ -1065,6 +1073,12 @@
   .feed-sub {
     font-size: 12px !important;
   }
+  /* v0.16.32.14（A1）P4：悬浮球下方的「记账 / 图片 / 帮助」标签实测 10px，
+     style.css:18522 的 10px 是桌面缩放时代的残留；球本身小，抬到 11px
+     （12px 会把标签撑得比球还宽，反而更挤）。 */
+  .fab-action-label {
+    font-size: 11px !important;
+  }
 
   /* ======================================================================
    * 8 触控目标统一 ≥40×40（验收硬指标）
@@ -1080,8 +1094,7 @@
   #page-bills .bills-tree-all,
   #page-bills .bills-tree-year-head,
   #page-bills .bills-tree-month,
-  #page-bills .bills-tree-year,
-  #page-charts .chart-subnav-item {
+  #page-bills .bills-tree-year {
     min-height: 40px !important;
   }
   #page-bills #bills-filters-toggle,
@@ -1095,6 +1108,53 @@
   #page-charts .chart-fullscreen-btn {
     min-width: 40px !important;
     min-height: 40px !important;
+  }
+
+  /* ======================================================================
+   * 8.1 v0.16.32.14（A1）补漏：顶栏图标 + 通知关闭键 + 气泡关闭键 <40，
+   *     账单年月树过矮
+   *     · P1 账单页年月树：style.css 的 .bills-tree-panel{max-height:220px} 让
+   *       #bills-tree 只剩 139.5px，36 个月份里 35 个被裁出可视区（390 实测）。
+   *       面板抬到 424px → 树 ≈340px。行高按触控 40px 算，树内先有「全部账单」40
+   *       + 年份头 40 + 8px 间隔，340px 正好露出 6 个月份（再往下由树内滚动承接），
+   *       同时页面自然滚动，下方筛选与明细表仍在首屏可见。
+   *     · P3 顶栏 5 枚图标视觉 34、#notification-close 38、#add-record-btn 高 38，
+   *       都不达标，统一抬到 40×40（记一笔只抬高度、宽度不动）。
+   *       触控命中区仍由 touch-target-v031.css 的 44px ::after 兜底，这里只改可视尺寸。
+   *     · .bubble-close 18×18 是账小幽气泡角上的关闭键：气泡本身只有百余 px 宽，
+   *       40 会盖住气泡文字，取 28×28（仍 ≥2 倍原尺寸，且落在 28~32 区间）。
+   *       .fab-chat-unread（8px 未读角标）是数字提示不是按钮，保持原样。
+   *     .chart-period-btn 的 40 高度在 chart-compact-v029.css 里统一（那里后加载）。
+   * ==================================================================== */
+  #page-bills .bills-tree-panel {
+    max-height: 424px !important;
+  }
+  #page-bills .bills-tree {
+    min-height: 336px !important;
+  }
+  #topbar-avatar,
+  #topbar-search-btn,
+  #notification-btn,
+  #theme-toggle,
+  #ai-open-btn,
+  #notification-close {
+    width: 40px !important;
+    height: 40px !important;
+    min-width: 40px !important;
+    min-height: 40px !important;
+  }
+  #add-record-btn {
+    min-height: 40px !important;
+  }
+  .bubble-close {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+    min-height: 28px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    font-size: 16px !important;
   }
 
   /* Bootstrap 描边主按钮：#0D6EFD 在我的卡片白 #FCFCFC 上只有 4.39:1（差 0.11），
