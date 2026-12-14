@@ -3817,6 +3817,81 @@ function pieOption(list, count) {
   };
 }
 
+/**
+ * 桌面端显示优化（D1）：近 30 天趋势的「稳健 Y 轴上限」
+ * ------------------------------------------------------------------
+ * 背景：实测 2026-12-14 首页数据 —— 11/16 有一笔收入 13962.82 元、结余 12451.82 元，
+ *       其余日常波动只有 0～100 元。ECharts 自适应把上限顶到 15k，
+ *       结果 30 天里有 29 天的折线全被压在 0 线附近（像素高度 < 2px），趋势完全看不出。
+ * 做法：Tukey 上须（Q3 + 1.5×IQR）先判「异常点」；只有真的存在异常点时才封顶，
+ *       封顶值 = 非异常样本最大值 ×1.12，再向上取整到 1/2/2.5/5×10^n 的整齐刻度。
+ *       数据一律不动，取值不变，超限点靠 tooltip 显示真实金额（另在图上标一个峰值点）。
+ *       没有异常点时返回 null，仍交给 ECharts 自适应，常规月份零变化。
+ */
+function trendNiceCeil(value) {
+  if (!(value > 0)) {
+    return 0;
+  }
+  const exp = Math.pow(10, Math.floor(Math.log10(value)));
+  const steps = [1, 2, 2.5, 5, 10];
+  for (let i = 0; i < steps.length; i += 1) {
+    const candidate = steps[i] * exp;
+    if (candidate >= value - 1e-9) {
+      return Math.round(candidate * 100) / 100;
+    }
+  }
+  return Math.round(10 * exp * 100) / 100;
+}
+
+function trendAxisCap(values) {
+  if (!Array.isArray(values) || values.length < 4) {
+    // 样本太少时 IQR 不可靠，直接交给 ECharts
+    return null;
+  }
+  const sorted = values.slice().sort(function (a, b) {
+    return a - b;
+  });
+  const at = function (p) {
+    const idx = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+    return sorted[idx];
+  };
+  const q1 = at(0.25);
+  const q3 = at(0.75);
+  const fence = q3 + 1.5 * (q3 - q1);
+  let innerMax = 0;
+  sorted.forEach(function (v) {
+    if (v <= fence && v > innerMax) {
+      innerMax = v;
+    }
+  });
+  // 没有超出上须的异常点 → 不封顶
+  if (!(innerMax > 0) || innerMax >= sorted[sorted.length - 1]) {
+    return null;
+  }
+  return trendNiceCeil(innerMax * 1.12);
+}
+
+function trendAxisBounds(series) {
+  const positive = [];
+  const negative = [];
+  [series.expense, series.income, series.net, series.forecast].forEach(function (list) {
+    (Array.isArray(list) ? list : []).forEach(function (v) {
+      const n = Number(v);
+      if (isFinite(n) && n > 0) {
+        positive.push(n);
+      } else if (isFinite(n) && n < 0) {
+        negative.push(-n);
+      }
+    });
+  });
+  const max = trendAxisCap(positive);
+  const negCap = trendAxisCap(negative);
+  // 负向只在它真的会压扁图形时才封底（占正向刻度 40% 以上），
+  // 否则保持 ECharts 自适应的整齐负刻度（如 -1000 / 0 / 1000 / 2000）
+  const min = max && negCap && negCap > max * 0.4 ? -negCap : undefined;
+  return { max: max, min: min };
+}
+
 function trendOption(series) {
   const palette = chartPalette();
   // v0.13.1：三条线的颜色全部走语义色出口（支出红 / 收入绿 / 结余灰），不再写死 hex
@@ -3835,6 +3910,57 @@ function trendOption(series) {
   const toolbox = chartToolbox();
   toolbox.right = 8;
   toolbox.top = 4;
+
+  // 桌面端显示优化（D1）：有异常点时封顶 Y 轴，日常波动才看得出高低差
+  const axisBounds = trendAxisBounds(series);
+  const axisCap = axisBounds.max;
+  let clippedPeak = null;
+  if (axisCap) {
+    [
+      ["收入", series.income],
+      ["结余", series.net],
+      ["支出", series.expense],
+    ].forEach(function (row) {
+      (Array.isArray(row[1]) ? row[1] : []).forEach(function (v, i) {
+        const n = Number(v);
+        if (isFinite(n) && n > axisCap && (!clippedPeak || n > clippedPeak.value)) {
+          clippedPeak = { name: row[0], value: n, index: i };
+        }
+      });
+    });
+  }
+  // 封顶后超限点会被画到网格外，用一枚峰值标注把真实金额留在图上（tooltip 里也有）
+  const peakMarkPoint = function (name, color) {
+    if (!clippedPeak || clippedPeak.name !== name) {
+      return undefined;
+    }
+    const labels = series.labels || [];
+    const label = labels[clippedPeak.index] || "";
+    // 峰值点靠右时标注放左边，避免文字被网格右缘裁掉
+    const toRight = clippedPeak.index <= labels.length * 0.7;
+    const amount =
+      Math.abs(clippedPeak.value) >= 10000
+        ? String(Math.round((clippedPeak.value / 1000)) / 10) + "万"
+        : String(Math.round(clippedPeak.value * 100) / 100);
+    return {
+      symbol: "circle",
+      symbolSize: 6,
+      itemStyle: { color: color },
+      label: {
+        show: true,
+        position: toRight ? "right" : "left",
+        align: toRight ? "left" : "right",
+        distance: 5,
+        fontSize: 9,
+        color: palette.strong,
+        backgroundColor: palette.surface,
+        padding: [1, 3],
+        borderRadius: 3,
+        formatter: label + " 峰值 " + amount,
+      },
+      data: [{ xAxis: label, yAxis: axisCap }],
+    };
+  };
 
   return {
     tooltip: {
@@ -3892,6 +4018,9 @@ function trendOption(series) {
     yAxis: {
       type: "value",
       splitNumber: 3,
+      // 未检测到异常点时保持 undefined，仍由 ECharts 自适应
+      max: axisBounds.max,
+      min: axisBounds.min,
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: {
@@ -3914,6 +4043,7 @@ function trendOption(series) {
         // 支出 / 收入实线，80% 不透明度让三条线叠在一起也能看清
         lineStyle: { width: 2.2, color: colors.expense, type: "solid", opacity: 0.8 },
         itemStyle: { color: colors.expense, opacity: 0.8 },
+        markPoint: peakMarkPoint("支出", colors.expense),
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
             {
@@ -3934,6 +4064,7 @@ function trendOption(series) {
         data: series.income,
         lineStyle: { width: 2.2, color: colors.income, type: "solid", opacity: 0.8 },
         itemStyle: { color: colors.income, opacity: 0.8 },
+        markPoint: peakMarkPoint("收入", colors.income),
         emphasis: { focus: "series" },
       },
       {
@@ -3947,6 +4078,7 @@ function trendOption(series) {
         z: 1,
         lineStyle: { width: 1.8, color: colors.net, type: "dashed", opacity: 0.8 },
         itemStyle: { color: colors.net, opacity: 0.8 },
+        markPoint: peakMarkPoint("结余", colors.net),
         areaStyle: {
           color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
             {

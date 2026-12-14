@@ -6,7 +6,7 @@
  * 支出/收入/结余纵向三行 209px，再加消费人格卡，趋势图被挤到 y=558 才开头。
  *
  * 本文件只做手机端一条条收口，桌面（>768px）不写任何规则，几何零变化：
- *   1) .chart-subnav  6 枚按钮 → 单行横向可滑，高 34px（原 98px），当前项高亮保留
+ *   1) .chart-subnav  6 枚按钮 → 单行横向可滑，高 36px（原 98px），当前项高亮保留
  *   2) .chart-toolbar 时间维度 + 上一/下一周期 → 同一行 40px（原 98px），
  *                     触控宽度 40px、互不重叠
  *   3) .chart-overview 三指标 → 横向三列 66~83px（原 209px 三行），
@@ -20,13 +20,17 @@
  * ========================================================================== */
 
 @media (max-width: 768px) {
-  /* ---------- 1) 子菜单：6 枚按钮单行，横向可滑，高 34px ---------- */
+  /* ---------- 1) 子菜单：6 枚按钮单行，横向可滑
+   * v0.16.32.14（A1）：高度权威只留这一处 —— mobile-layout-v025.css 旧规则里的
+   * `#page-charts .chart-subnav-item{min-height:40!important}` 已删除，避免两个文件
+   * 用 !important 互压（实测曾把 40 压回 28）。最终取值：按钮 36px（≥36 触控下限、
+   * 又保住一行紧凑），容器 36px 不裁切。 */
   #page-charts .chart-subnav {
     flex-wrap: nowrap !important;
     align-items: center !important;
-    gap: 4px !important;
-    height: 34px !important;
-    padding: 0 6px !important;
+    gap: 3px !important;
+    height: 36px !important;
+    padding: 0 4px !important;
     box-sizing: border-box;
     overflow-x: auto !important;
     overflow-y: hidden !important;
@@ -44,9 +48,9 @@
     flex: 0 0 auto !important;
     width: auto !important;
     min-width: 0 !important;
-    min-height: 0 !important;
-    height: 28px;
-    padding: 0 9px !important; /* 390px 下前 5 项完整可见，第 6 项露 14px 提示可横滑 */
+    min-height: 36px !important;
+    height: 36px;
+    padding: 0 8px !important; /* 390px 下前 5 项完整可见，第 6 项露约 20px 提示可横滑 */
     font-size: 12px !important;
     line-height: 1;
     display: inline-flex;
@@ -56,6 +60,17 @@
   }
   /* 当前项高亮不动：active 的橙底 rgba(249,115,22,.1) + 橙字 #ea580c + 600 字重沿用 style.css */
 
+  /* v0.16.32.14（A1）：360px 档收窄 pill 内边距与间距，第 6 项仍露约 12px
+     （390 档不受影响：仍是 8px 内边距 + 3px 间距，第 6 项露约 20px）。 */
+  @media (max-width: 374px) {
+    #page-charts .chart-subnav {
+      gap: 2px !important;
+      padding: 0 3px !important;
+    }
+    #page-charts .chart-subnav-item {
+      padding: 0 6px !important;
+    }
+  }
   /* ---------- 2) 工具栏：时间维度 + 周期翻页合并成一行 40px ---------- */
   #page-charts .chart-toolbar {
     /* mobile-layout-v025.css 1595 把工具栏拆成上下两行（flex-direction:column） */
@@ -80,8 +95,9 @@
   #page-charts .chart-period-btn {
     min-width: 40px !important;
     width: 40px;
-    min-height: 36px !important;
-    height: 36px;
+    /* v0.16.32.14（A1）P3：原 36px 高度低于 40 触控标准，抬到 40；宽度本就 40。 */
+    min-height: 40px !important;
+    height: 40px;
     padding: 0 4px !important;
     font-size: 12.5px !important;
     line-height: 1;
