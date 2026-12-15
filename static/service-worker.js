@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.32.14";
+const CACHE_NAME = "ai-accounting-v0.16.32.15";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.32.14";
+const ASSET_VERSION = "0.16.32.15";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -91,29 +91,20 @@ const PRECACHE_URLS = [
   // v0.16.31（I1）：投资收益（入口卡 + 收益小窗口，只加预缓存路径，不 bump 版本号）
   "/static/invest-return-v024.css?v=" + ASSET_VERSION,
   "/static/invest-return-v024.js?v=" + ASSET_VERSION,
-  // v0.16.31（M1）：手机端布局重排。
-  // ⚠️ 必须写字面量 ?v=0.16.31，与 templates/index.html 的引用完全一致；
-  //    用 ASSET_VERSION（当前 0.16.31）拼出来的 URL 与模板请求不同 → 预缓存永不命中，
-  //    PWA 离线会缺这个样式（v0.15.0 踩过同一个坑）。主控 bump 版本号时这行要一起改。
-  "/static/mobile-layout-v025.css?v=0.16.31",
-  // v0.16.31（W1）：卡片视觉修复（只加预缓存路径，不 bump 版本号）。
-  // 注意：模板请求的是 ?v=0.16.31，与 ASSET_VERSION(0.16.31) 不同，
-  // 用 ASSET_VERSION 拼出来的 URL 永不命中预缓存，故这里写字面量对齐模板。
-  "/static/card-visual-fix-v025.css?v=0.16.31",
-  // v0.16.31（S1）：日历格农历 / 节日叠加层（只加预缓存路径，不 bump 版本号）。
-  // 同样写字面量 ?v=0.16.31，与 templates/index.html 的引用逐字一致。
-  "/static/calendar-lunar-v025.css?v=0.16.31",
-  "/static/calendar-lunar-v025.js?v=0.16.31",
-  // v0.16.31（D2）：多币种适配层。必须写字面量 ?v=0.16.31，与 templates/index.html 逐字符相同。
-  "/static/currency-v027.css?v=0.16.31",
-  "/static/currency-v027.js?v=0.16.31",
-  // v0.16.31（P1b）：我的页顶部账户概览。字面量 ?v=0.16.31 与模板引用逐字符一致。
-  "/static/profile-hero-v027.css?v=0.16.31",
-  "/static/profile-hero-v027.js?v=0.16.31",
-  // v0.16.31（Q1）：手机端导航 / 日历独立页 / 账户详情页视觉（字面量 ?v=0.16.31，与模板逐字符相同）
-  "/static/account-detail-v027.css?v=0.16.31",
-  "/static/calendar-page-v027.css?v=0.16.31",
-  "/static/mobile-nav-v027.js?v=0.16.31"
+  // 响应式布局、日历和移动记账。版本参数与首页模板保持一致。
+  "/static/mobile-layout-v025.css?v=" + ASSET_VERSION,
+  "/static/card-visual-fix-v025.css?v=" + ASSET_VERSION,
+  "/static/calendar-lunar-v026.css?v=" + ASSET_VERSION,
+  "/static/calendar-lunar-v026.js?v=" + ASSET_VERSION,
+  "/static/currency-v027.css?v=" + ASSET_VERSION,
+  "/static/currency-v027.js?v=" + ASSET_VERSION,
+  "/static/profile-hero-v027.css?v=" + ASSET_VERSION,
+  "/static/profile-hero-v027.js?v=" + ASSET_VERSION,
+  "/static/account-detail-v027.css?v=" + ASSET_VERSION,
+  "/static/calendar-page-v027.css?v=" + ASSET_VERSION,
+  "/static/mobile-nav-v027.js?v=" + ASSET_VERSION,
+  "/static/record-keypad-v031.css?v=" + ASSET_VERSION,
+  "/static/record-keypad-v031.js?v=" + ASSET_VERSION
 ];
 
 self.addEventListener("install", function (event) {
