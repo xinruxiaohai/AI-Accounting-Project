@@ -1115,9 +1115,8 @@
    *     账单年月树过矮
    *     · P1 账单页年月树：style.css 的 .bills-tree-panel{max-height:220px} 让
    *       #bills-tree 只剩 139.5px，36 个月份里 35 个被裁出可视区（390 实测）。
-   *       面板抬到 424px → 树 ≈340px。行高按触控 40px 算，树内先有「全部账单」40
-   *       + 年份头 40 + 8px 间隔，340px 正好露出 6 个月份（再往下由树内滚动承接），
-   *       同时页面自然滚动，下方筛选与明细表仍在首屏可见。
+   *       面板上限保留 424px，长历史可显示约 6 个月份，其余由树内滚动承接。
+   *       短历史随年月条目收缩，让下方筛选和账单明细提前露出。
    *     · P3 顶栏 5 枚图标视觉 34、#notification-close 38、#add-record-btn 高 38，
    *       都不达标，统一抬到 40×40（记一笔只抬高度、宽度不动）。
    *       触控命中区仍由 touch-target-v031.css 的 44px ::after 兜底，这里只改可视尺寸。
@@ -1129,8 +1128,10 @@
   #page-bills .bills-tree-panel {
     max-height: 424px !important;
   }
-  #page-bills .bills-tree {
-    min-height: 336px !important;
+  #ai-modal #ai-voice-btn,
+  #ai-modal #ai-image-btn {
+    min-width: 44px;
+    min-height: 44px;
   }
   #topbar-avatar,
   #topbar-search-btn,

@@ -430,7 +430,7 @@
         </button>
         <div class="dash-grid">
 
-          <!-- ---------- 中栏：主卡 + 预算 + 近 7 天 ---------- -->
+          <!-- ---------- 中栏：主卡 + 近 7 天 + 预算 ---------- -->
           <div class="dash-center">
 
             <!-- 巨型主卡：本月支出最大，收入 / 结余做陪衬 -->
@@ -455,6 +455,22 @@
                 <span>收入 <strong class="text-success" id="hero-income">¥0.00</strong></span>
                 <span class="hero-divider"></span>
                 <span>结余 <strong id="hero-net">¥0.00</strong></span>
+              </div>
+            </div>
+
+            <!-- 近 7 天账单：按天分组，行点击弹详情 -->
+            <div class="panel recent-panel" id="home-recent-panel">
+              <div class="panel-head">
+                <span class="panel-title">近 7 天账单</span>
+                <div class="panel-tools">
+                  <span class="panel-sub" id="recent-summary">按天分组，点任意一条看详情</span>
+                  <!-- v0.14.0-TST：折叠开关，默认展开 -->
+                  <button class="btn btn-sm btn-light recent-toggle" type="button" id="recent-toggle"
+                          aria-expanded="true" aria-controls="recent-groups">收起</button>
+                </div>
+              </div>
+              <div class="recent-groups" id="recent-groups">
+                <p class="empty-cell">正在加载账单…</p>
               </div>
             </div>
 
@@ -496,22 +512,6 @@
                 <div class="budget-bar">
                   <div class="budget-bar-fill" id="budget-bar-fill"></div>
                 </div>
-              </div>
-            </div>
-
-            <!-- 近 7 天账单：按天分组，行点击弹详情 -->
-            <div class="panel recent-panel" id="home-recent-panel">
-              <div class="panel-head">
-                <span class="panel-title">近 7 天账单</span>
-                <div class="panel-tools">
-                  <span class="panel-sub" id="recent-summary">按天分组，点任意一条看详情</span>
-                  <!-- v0.14.0-TST：折叠开关，默认展开 -->
-                  <button class="btn btn-sm btn-light recent-toggle" type="button" id="recent-toggle"
-                          aria-expanded="true" aria-controls="recent-groups">收起</button>
-                </div>
-              </div>
-              <div class="recent-groups" id="recent-groups">
-                <p class="empty-cell">正在加载账单…</p>
               </div>
             </div>
 

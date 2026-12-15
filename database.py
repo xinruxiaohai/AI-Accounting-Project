@@ -10941,9 +10941,9 @@ HOME_CARDS_SETTING_KEY = "home_cards_layout"
 #   calendar → #home-calendar-panel  日历
 DEFAULT_HOME_CARDS = (
     {"id": "hero", "visible": True, "order": 0},
-    {"id": "budget", "visible": True, "order": 1},
-    {"id": "charts", "visible": True, "order": 2},
-    {"id": "recent", "visible": True, "order": 3},
+    {"id": "recent", "visible": True, "order": 1},
+    {"id": "budget", "visible": True, "order": 2},
+    {"id": "charts", "visible": True, "order": 3},
     {"id": "records", "visible": True, "order": 4},
     {"id": "calendar", "visible": True, "order": 5},
 )

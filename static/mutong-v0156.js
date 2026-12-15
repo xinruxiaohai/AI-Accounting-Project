@@ -241,8 +241,8 @@
   // 「按天明细」(home-day-panel) 不在白名单里，所以不放进编辑器，避免保存后被后端丢掉。
   var HOME_CARDS = [
     { id: "hero", dom: "home-hero-card", label: "本月支出主卡", col: "center" },
-    { id: "budget", dom: "home-budget-card", label: "预算卡", col: "center" },
     { id: "recent", dom: "home-recent-panel", label: "近 7 天账单", col: "center" },
+    { id: "budget", dom: "home-budget-card", label: "预算卡", col: "center" },
     { id: "charts", dom: "home-charts-panel", label: "数据可视化", col: "center" },
     { id: "records", dom: "home-records-panel", label: "全部账单", col: "center" },
     { id: "calendar", dom: "home-calendar-panel", label: "日历", col: "rail" }
