@@ -161,7 +161,7 @@
       window.scrollTo(0, 0);
       /* 账单页在手机底栏没有自己的 tab（按产品裁决移除），视觉上归属首页：
          进入账单时把「首页」保持高亮，避免底栏 5 个 tab 全部灰掉。 */
-      if (page === "bills") {
+      if (page === "bills" && isPhone()) {
         document.querySelectorAll("#mobile-tabbar .mtab-item").forEach(function (item) {
           item.classList.toggle("active", item.getAttribute("data-page") === "home");
         });

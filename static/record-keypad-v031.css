@@ -46,6 +46,7 @@
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
+    scroll-padding-block: 8px;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
     /* 压过 style.css:15940 的 88px 吸底留白（键盘接管了 footer 的活） */
@@ -107,10 +108,10 @@
     order: 50;
   }
   #record-modal #account-col {
-    order: 60;
+    order: 35;
   }
   #record-modal #to-account-wrap {
-    order: 62;
+    order: 36;
   }
   /* 币种选择器由 currency-v027.js 运行时注入到 #amount-shortcut-col 之前，
      不补 order 就会掉到最前面（规格 §3.1 / R2） */
@@ -156,10 +157,13 @@
     height: 1px;
   }
   #record-modal .rk-seg .rk-seg-item {
+    display: grid;
+    place-items: center;
     flex: 1 1 0;
     min-width: 0;
     margin: 0 !important;
-    padding: 8px 0 !important;
+    min-height: 40px;
+    padding: 6px 0 !important;
     border: 0 !important;
     border-radius: 999px !important;
     background: transparent !important;
@@ -171,6 +175,10 @@
     text-align: center;
     white-space: nowrap;
     transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+  }
+  #record-modal .rk-seg .btn-check:focus-visible + .rk-seg-item {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
   }
   #record-modal .rk-seg .btn-check:checked + .rk-seg-item {
     background: var(--surface) !important;
@@ -184,7 +192,7 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36) !important;
   }
 
-  /* ---------- 5. 分类网格：5 列、去边框、只让名称变橙 ---------- */
+  /* ---------- 5. 分类网格：5 列，突出当前选择 ---------- */
   #record-modal #category-col {
     margin: 0 0 2px !important;
   }
@@ -198,18 +206,16 @@
     grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
     gap: 3px 2px !important;
     padding: 0 0 2px !important;
-    /* 21 个支出分类自然高度约 350px，会把这行超大金额顶到首屏之外
-       （点键盘时就看不见金额）。这里封顶 3 行、分类区自己滚，
-       大金额与工具条始终留在首屏。 */
-    max-height: 214px;
+    /* 分类区独立滚动，给金额和账户留出首屏空间。 */
+    max-height: 186px;
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
   #record-modal #cat-picker .cat-item {
-    min-height: 68px;
-    padding: 6px 1px 4px;
-    gap: 4px;
+    min-height: 58px;
+    padding: 3px 1px;
+    gap: 3px;
     border: 0 !important;
     border-radius: 12px;
     background: transparent !important;
@@ -226,6 +232,10 @@
   #record-modal #cat-picker .cat-item.is-active .cat-item-name {
     color: var(--rk-orange-ink);
     font-weight: 600;
+  }
+  #record-modal #cat-picker .cat-item-icon .entity-badge {
+    width: 38px;
+    height: 38px;
   }
   #record-modal #cat-picker .cat-item-name {
     font-size: 11px;
@@ -258,7 +268,7 @@
     font-weight: 600;
   }
 
-  /* ---------- 6. 大金额区（右对齐超大橙字） ---------- */
+  /* ---------- 6. 金额与币种符号 ---------- */
   #record-modal #amount-col {
     margin: 6px 0 0 !important;
   }
@@ -268,13 +278,16 @@
   #record-modal #amount-col .input-group {
     display: flex;
     flex-wrap: nowrap;          /* Bootstrap 的 .input-group 默认 wrap，会把 ¥ 与数字拆成两行 */
-    align-items: baseline;
+    align-items: center;
     justify-content: flex-end;
-    gap: 6px;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    box-shadow: none;
+    gap: 4px;
+    padding: 2px 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
+  #record-modal #amount-col .input-group:has(#amount.is-invalid) {
+    border-color: var(--bs-form-invalid-border-color, #dc2626);
   }
   #record-modal #amount-col .input-group-text {
     padding: 0;
@@ -296,26 +309,28 @@
     box-shadow: none;
     outline: none;
     text-align: right;
-    font-size: 40px !important;   /* 压过 style.css:15234 的 input{font-size:16px!important} */
+    min-height: 40px;
+    font-size: 32px !important;   /* 覆盖手机通用输入字号 */
     font-weight: 700;
-    line-height: 1.16;
-    letter-spacing: -0.5px;
-    color: var(--rk-orange);
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-strong);
     caret-color: transparent;
   }
   #record-modal #amount-col #amount:focus {
     box-shadow: none;
   }
   #record-modal #amount-col #amount::placeholder {
-    color: var(--text-dim);
-    font-size: 20px !important;
-    font-weight: 500;
+    color: var(--text-muted);
+    font: inherit;
   }
   #record-modal #amount-col #amount-hint {
-    min-height: 16px;
     margin: 2px 0 0;
     font-size: 12px;
     text-align: right;
+  }
+  #record-modal #amount-col #amount-hint:empty {
+    display: none;
   }
 
   /* ---------- 7. 工具条：备注占位 / 常用金额 / 时间 都降级成无边框细行 ---------- */
@@ -326,7 +341,7 @@
     display: none;
   }
   #record-modal #note-col #note {
-    height: 32px;
+    min-height: 40px;
     padding: 0 2px;
     border: 0;
     background: transparent;
@@ -344,7 +359,8 @@
     gap: 6px;
   }
   #record-modal #amount-shortcuts .amount-chip {
-    height: 28px;
+    min-width: 40px;
+    min-height: 40px;
     padding: 0 10px;
     font-size: 12px;
   }
@@ -357,7 +373,7 @@
   #record-modal #record-time {
     width: auto;
     max-width: 100%;
-    height: 30px;
+    min-height: 40px;
     padding: 0 2px;
     border: 0;
     background: transparent;
@@ -379,7 +395,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 9px 12px;
+    padding: 2px 12px;
     border: 1px solid var(--line);
     border-radius: 16px;
     background: var(--surface-2);
@@ -398,7 +414,7 @@
   #record-modal .rk-acct-card .rk-acct-select {
     flex: 1 1 auto;
     min-width: 0;
-    height: 26px;
+    min-height: 40px;
     padding: 0 16px 0 0;
     border: 0;
     background-color: transparent;
@@ -424,7 +440,7 @@
     border-color: transparent;
     background: var(--rk-blue-grad);
     box-shadow: 0 8px 20px rgba(47, 111, 228, 0.26);
-    padding: 12px 14px;
+    padding: 4px 12px;
   }
   #record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-tag {
     background: rgba(255, 255, 255, 0.24);
@@ -476,14 +492,14 @@
     color: var(--text-strong);
   }
 
-  /* 交换钮：夹在两张卡中间的圆钮，只交换两个 select 的 value */
+  /* 交换钮独占一行，避免盖住任一账户选择区。 */
   #record-modal .rk-swap {
     display: none;
     position: relative;
     z-index: 2;
-    width: 38px;
-    height: 38px;
-    margin: -19px auto;
+    width: 40px;
+    height: 40px;
+    margin: 2px auto;
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 50%;
@@ -561,10 +577,9 @@
     transform: scale(0.96);
     background: var(--surface-3);
   }
-  #record-modal .rk-key:focus,
   #record-modal .rk-key:focus-visible {
-    outline: none;
-    box-shadow: none;
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
   }
   #record-modal .rk-key.rk-del,
   #record-modal .rk-key.rk-again,
@@ -606,9 +621,18 @@
   }
 }
 
-/* 横屏手机（宽 844 这类）走桌面版式，这里只在真的矮屏时收紧键盘高度，防止撑破 */
+@media (max-width: 768px) and (max-height: 850px) {
+  #record-modal {
+    --rk-key-h: 48px;
+  }
+}
+
+/* 手机横屏或视口较矮时进一步收紧键盘，保留 44px 触控目标。 */
 @media (max-width: 768px) and (max-height: 560px) {
-  :root {
+  #record-modal {
     --rk-key-h: 44px;
+  }
+  #record-modal .rk-pad-fx {
+    grid-auto-rows: var(--rk-key-h);
   }
 }

@@ -425,6 +425,9 @@
 
       <!-- ============ 首页：三栏 Dashboard ============ -->
       <section class="page active" id="page-home">
+        <button class="home-bills-shortcut" type="button" id="home-bills-link">
+          查看全部账单 <span aria-hidden="true">→</span>
+        </button>
         <div class="dash-grid">
 
           <!-- ---------- 中栏：主卡 + 预算 + 近 7 天 ---------- -->
@@ -496,7 +499,23 @@
               </div>
             </div>
 
-<!-- 数据可视化：本月支出分类饼图 + 近 30 天支出折线（ECharts 本地引入） -->
+            <!-- 近 7 天账单：按天分组，行点击弹详情 -->
+            <div class="panel recent-panel" id="home-recent-panel">
+              <div class="panel-head">
+                <span class="panel-title">近 7 天账单</span>
+                <div class="panel-tools">
+                  <span class="panel-sub" id="recent-summary">按天分组，点任意一条看详情</span>
+                  <!-- v0.14.0-TST：折叠开关，默认展开 -->
+                  <button class="btn btn-sm btn-light recent-toggle" type="button" id="recent-toggle"
+                          aria-expanded="true" aria-controls="recent-groups">收起</button>
+                </div>
+              </div>
+              <div class="recent-groups" id="recent-groups">
+                <p class="empty-cell">正在加载账单…</p>
+              </div>
+            </div>
+
+            <!-- 数据可视化：本月支出分类饼图 + 近 30 天支出折线（ECharts 本地引入） -->
             <div class="panel charts-panel" id="home-charts-panel">
               <div class="panel-head">
                 <span class="panel-title">数据可视化</span>
@@ -514,29 +533,11 @@
               </div>
             </div>
 
-            <!-- 近 7 天账单：按天分组的卡片列表，取代旧的大表格 -->
-            <div class="panel recent-panel" id="home-recent-panel">
-              <div class="panel-head">
-                <span class="panel-title">近 7 天账单</span>
-                <div class="panel-tools">
-                  <span class="panel-sub" id="recent-summary">按天分组，点任意一条看详情</span>
-                  <!-- v0.14.0-TST：折叠开关，默认展开 -->
-                  <button class="btn btn-sm btn-light recent-toggle" type="button" id="recent-toggle"
-                          aria-expanded="true" aria-controls="recent-groups">收起</button>
-                </div>
-              </div>
-              <div class="recent-groups" id="recent-groups">
-                <p class="empty-cell">正在加载账单…</p>
-              </div>
-            </div>
-
             <!-- 全部账单：保留表格视图，支持账户筛选与搜索；行点击弹详情 -->
             <div class="panel" id="home-records-panel">
               <div class="panel-head">
                 <span class="panel-title">全部账单</span>
                 <div class="panel-tools">
-                  <!-- v0.16.31（Q1）：手机底栏移除「账单」tab 后，账单统一从这里进入（桌面隐藏） -->
-                  <button class="zhz-mobile-link" type="button" id="home-bills-link">全部账单 ›</button>
                   <label class="form-label mb-0" for="filter-account">账户</label>
                   <!-- 选项由 script.js 按大类用 optgroup 重建 -->
                   <select id="filter-account" class="form-select form-select-sm">

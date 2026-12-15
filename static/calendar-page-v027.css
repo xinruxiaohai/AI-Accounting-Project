@@ -3,15 +3,13 @@
  *
  * 硬约束：
  *   1) 桌面 1920×1080 逐像素零影响 —— 所有可见规则都关在 @media (max-width:768px) 内；
- *      新增的两个入口元素（#home-calendar-link / #home-bills-link）在宽屏一律 display:none，
- *      不参与布局。
+ *      日历入口 #home-calendar-link 在宽屏不参与布局。
  *   2) 日历面板本体不重画：≤768px 时由 mobile-nav-v027.js 把 #home-calendar-panel 原节点
  *      搬进 #page-calendar，本文件只负责页面级留白 / 底部安全区 / 当日明细衔接。
  * ========================================================================== */
 
 /* ---------- 1. 默认（桌面 / 宽屏）：新增入口不占位 ---------- */
-.zhz-mobile-entry,
-.zhz-mobile-link {
+.zhz-mobile-entry {
   display: none !important;
 }
 
@@ -148,29 +146,7 @@
     color: var(--text-muted);
   }
 
-  /* 2.5 首页「全部账单 ›」入口：跟在「全部账单」标题右边 */
-  #page-home .zhz-mobile-link {
-    display: inline-flex !important;
-    align-items: center;
-    height: 28px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--primary, #2563eb);
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  #page-home .zhz-mobile-link:active {
-    background: var(--surface-3);
-  }
-
-  /* 2.6 首页「显示与主题设置」里的「日历」「按日明细」两张卡片开关：
+  /* 2.5 首页「显示与主题设置」里的「日历」「按日明细」两张卡片开关：
      这两块面板已经一起搬进日历独立页，开关在手机上不再对应首页任何卡片
      （保留会让用户以为点了没反应），一并隐藏。桌面端不动，两项开关照常可用。 */
   .card-visibility-item:has(input[data-card-id="home-calendar-panel"]),

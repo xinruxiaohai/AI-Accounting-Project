@@ -708,7 +708,59 @@
  * ================================================================== */
 #page-home {
   position: relative;
-  padding-top: 31px;
+  padding-top: 48px;
+}
+
+/* 入口位于卡片外，隐藏任意首页卡片后仍可直达账单页。 */
+#page-home .home-bills-shortcut {
+  position: absolute;
+  z-index: 5;
+  inset-block-start: 2px;
+  inset-inline-start: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background-color: var(--surface);
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+
+#page-home .home-bills-shortcut:is(:hover, :active) {
+  background-color: var(--surface-2);
+}
+
+#page-home .home-bills-shortcut:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+#page-home .home-bills-shortcut span {
+  color: var(--text-muted);
+}
+
+#page-home .hero-meta strong {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 769px) {
+  #page-home :is(#home-recent-panel, #home-charts-panel) .panel-title {
+    font-size: 16px;
+    font-weight: 650;
+  }
+}
+
+@media (max-width: 768px) {
+  #page-home .home-bills-shortcut {
+    inset-inline-start: 12px;
+    min-height: 44px;
+  }
 }
 
 #mtc-home-tools {
@@ -747,9 +799,5 @@
 @media (max-width: 767.98px) {
   #mtc-home-tools {
     right: 24px;
-  }
-
-  #page-home {
-    padding-top: 31px;
   }
 }
