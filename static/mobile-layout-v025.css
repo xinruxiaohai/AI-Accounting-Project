@@ -1408,13 +1408,9 @@
     max-width: none;
     height: 100%;
     margin: 0;
-    /* 页面 push 的滑入：从右侧进来，返回时反向滑出 */
-    transform: translate3d(100%, 0, 0);
-    transition: transform 200ms cubic-bezier(0.32, 0.72, 0, 1);
-  }
-
-  #record-modal.show .modal-dialog {
-    transform: translate3d(0, 0, 0);
+    /* 覆盖 Bootstrap 的弹窗位移，保证输入键从第一帧起就位。 */
+    transform: none;
+    transition: none;
   }
 
   #record-modal .modal-content {
