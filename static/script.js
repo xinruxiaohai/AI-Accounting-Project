@@ -1058,6 +1058,8 @@ function jsonOptions(method, body) {
 /* ==================== 全局状态 ==================== */
 
 const state = {
+  // B7: 本页尚未成功读到服务端账单；离线冷启动只有 PWA 壳缓存时用破折号/联网提示代替零值空态。
+  recordsUnloaded: true,
   categories: [],
   accountGroups: [],
   accounts: [],
@@ -1803,6 +1805,10 @@ function applyCategoryTree(tree) {
 }
 
 async function loadCategories() {
+  // B7: 离线冷启动时不要在最前面的分类请求处中断，交给 refresh() 统一落离线显示。
+  if (!navigator.onLine) {
+    return;
+  }
   const data = await api("/api/categories");
   applyCategoryTree(data.categories || []);
 }
@@ -3393,6 +3399,25 @@ function monthDaysElapsed() {
 /** 中栏主卡：本月支出最大，收入 / 结余做陪衬 */
 function renderHero() {
   const today = new Date();
+  // B7: 离线且本次未读到账单时汇总显示破折号；不写 ¥ 文本，并用 data-cur-skip 避开多币种覆写。
+  if (state.recordsUnloaded) {
+    const hero = $("home-hero-card");
+    if (hero) { hero.setAttribute("data-cur-skip", "1"); }
+    ["hero-expense", "hero-income", "hero-net"].forEach(function (id) {
+      const el = $(id);
+      if (el) {
+        el.textContent = "—";
+        el.setAttribute("data-cur-skip", "1");
+      }
+    });
+    return;
+  }
+  const heroCard = $("home-hero-card");
+  if (heroCard) { heroCard.removeAttribute("data-cur-skip"); }
+  ["hero-expense", "hero-income", "hero-net"].forEach(function (id) {
+    const el = $(id);
+    if (el) { el.removeAttribute("data-cur-skip"); }
+  });
   const summary = summarize(currentMonthRecords());
 
   const label = $("hero-month-label");
@@ -4283,6 +4308,15 @@ function renderRecentGroups() {
     return;
   }
 
+  // B7: 近 7 天没有数据源时不显示「还没有记账」，明确提示联网后加载。
+  if (state.recordsUnloaded) {
+    if ($("recent-summary")) {
+      $("recent-summary").textContent = "需要联网加载";
+    }
+    box.innerHTML = emptyBlockHtml("请联网后加载账单", "当前离线");
+    return;
+  }
+
   const query = state.searchQuery.trim().toLowerCase();
   const todayKey = todayText();
   const startKey = shiftDateKey(todayKey, -6);
@@ -4935,6 +4969,15 @@ function renderRecords() {
     return;
   }
 
+  // B7: 全部账单没有数据源时不再显示「还没有记录」，避免把离线说成空账本。
+  if (state.recordsUnloaded) {
+    stopRecordObserver();
+    state.renderedCount = 0;
+    box.innerHTML = feedEmptyHtml("请联网后加载账单", "当前离线");
+    renderPager(0);
+    return;
+  }
+
   // 搜索词在本地过滤，账户筛选已经由后端做过
   const records = filteredRecords();
   const query = state.searchQuery.trim();
@@ -5034,6 +5077,7 @@ async function loadRecords() {
     const query = account ? "?account=" + encodeURIComponent(account) : "";
     const data = await api("/api/records" + query);
     state.allRecords = data.records || [];
+    state.recordsUnloaded = false;
 
     renderRecords();
     renderCategoryTree();
@@ -9313,6 +9357,12 @@ function hideTooltipOf(element) {
 /* ==================== 刷新 ==================== */
 
 async function refresh() {
+  // B7: 离线时只重绘现有状态（未读到数据就显示占位），不再发起必然失败的请求。
+  if (!navigator.onLine) {
+    renderDashboard();
+    renderRecords();
+    return;
+  }
   // 首页三栏都靠这几份数据，拉完一起重绘，避免主卡先渲染出 0 再跳数字
   await Promise.all([
     loadAccounts(),
@@ -13466,6 +13516,8 @@ function watchNetwork() {
   });
   window.addEventListener("online", function () {
     showNetBanner(false);
+    // B7: 重新联网只走既有加载入口恢复，不读/改任何缓存。
+    refresh().catch(function () {});
   });
   if (!navigator.onLine) {
     showNetBanner(true);
