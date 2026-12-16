@@ -398,26 +398,6 @@
     var value = node.nodeValue || "";
     var applied = node.__curCode || "";
 
-    // 首页 hero 左边是独立的 .hero-currency「¥」，只换符号不动数字（v0.16.26 T2 机制）
-    var bareHost = node.parentElement;
-    if (bareHost && bareHost.classList && bareHost.classList.contains("hero-currency") &&
-        value.trim() === "¥") {
-      if (P.primary === "CNY") { restoreIfApplied(node, value); return; }
-      var sym = meta(P.primary).symbol;
-      if (node.__curOrig == null) node.__curOrig = value;
-      if (value === sym) { node.__curCode = P.primary; node.__curAppliedValue = sym; return; }
-      suppress++;
-      try {
-        node.nodeValue = sym;
-        node.__curCode = P.primary;
-        node.__curAppliedValue = sym;
-        if (touched.indexOf(node) === -1) touched.push(node);
-      } finally {
-        suppress--;
-      }
-      return;
-    }
-
     if (value.indexOf("¥") === -1 && !applied) return;
 
     var code = currencyFor(node);
@@ -521,16 +501,33 @@
     }
   }
 
-  /* 首页 hero 左边是独立的 .hero-currency 符号。它偶尔会被页面重渲染写回「¥」，
-     用一次极便宜的定点同步兜底（只查 1 个 class，绝不做全 DOM 扫描）。 */
-  function syncHeroCurrency(force) {
-    var want = (P.enabled && !force) ? (P.primary === "CNY" ? "¥" : meta(P.primary).symbol) : "¥";
-    var els = document.querySelectorAll(".hero-currency");
-    for (var i = 0; i < els.length; i++) {
-      if (els[i].textContent !== want) {
-        suppress++;
-        try { els[i].textContent = want; } finally { suppress--; }
-      }
+  // 首页支出卡的数字和符号分开排版，必须共用同一汇率。
+  function formatHeroExpense(element, raw, forceCny) {
+    var target = P.enabled && !forceCny ? P.primary : "CNY";
+    var factor = rateFor("CNY");
+    if (target === "CNY" || !(factor > 0)) {
+      target = "CNY";
+      factor = 1;
+    }
+    var symbol = meta(target).symbol;
+    var row = element.parentElement;
+    var prefix = row && row.querySelector(".hero-currency");
+    if (prefix && prefix.textContent !== symbol) prefix.textContent = symbol;
+    return formatWith(raw * factor, target).replace(symbol, "");
+  }
+
+  function syncHeroCurrency(forceCny) {
+    var amount = document.getElementById("hero-expense");
+    if (!amount || amount.hasAttribute("data-cur-skip") ||
+        !Number.isFinite(amount.__heroExpenseCny) || /[•·—]/.test(amount.textContent)) return;
+
+    if (P.enabled && !forceCny && P.primary !== "CNY") ensureRate("CNY");
+    suppress++;
+    try {
+      var text = formatHeroExpense(amount, amount.__heroExpenseCny, forceCny);
+      if (amount.textContent !== text) amount.textContent = text;
+    } finally {
+      suppress--;
     }
   }
 
@@ -1918,6 +1915,7 @@
       db: db,
       meta: meta,
       formatWith: formatWith,
+      formatHeroExpense: formatHeroExpense,
       rateFor: rateFor,
       ensureRate: ensureRate,
       applyPref: applyPref,

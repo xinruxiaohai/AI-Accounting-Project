@@ -177,7 +177,15 @@ function hasExternalCurrency(element) {
 /** 按节点口径输出金额文本：有外部货币符号的去掉 money() 前缀的「¥」 */
 function amountTextFor(element, value) {
   const text = formatAmountText(value);
-  return hasExternalCurrency(element) ? text.replace("¥", "") : text;
+  if (!hasExternalCurrency(element)) return text;
+
+  element.__heroExpenseCny = Number(value);
+  const currency = window.__curV028;
+  if (currency && typeof currency.formatHeroExpense === "function" &&
+      Number.isFinite(element.__heroExpenseCny)) {
+    return currency.formatHeroExpense(element, element.__heroExpenseCny);
+  }
+  return text.replace("¥", "");
 }
 
 /** 与 amountTextFor 同口径的遮罩文案（隐藏金额时也不能叠两个「¥」） */
@@ -222,7 +230,8 @@ function animateNumber(element, from, to, duration) {
   const startedAt = window.performance ? performance.now() : Date.now();
 
   function frame(now) {
-    if (countUpTokens.get(element) !== token) {
+    if (countUpTokens.get(element) !== token ||
+        (hasExternalCurrency(element) && (state.amountHidden || state.recordsUnloaded))) {
       return; // 已被更新的动画接管，这一帧直接放弃
     }
     // rAF 回调的 now 是「帧开始时间」，可能早于注册时的 performance.now()
