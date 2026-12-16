@@ -1687,3 +1687,25 @@
     padding-right: 52px !important;
   }
 }
+
+/* ======================================================================
+ * v0.16.31（B1）我的页深色入口卡对比度修复
+ * ----------------------------------------------------------------------
+ * 根因：本文件 1625-1642 行的浅色 tint 规则
+ *   `html body #page-profile .profile-grid > .panel:not(.zhz-cover-applied):not(.profile-card)`
+ *   带 !important、特异性 (1,4,2)，高于 1190 行深色底规则 (1,3,0)；
+ *   深色下卡片底仍被染成 #FFF6E6 / #EEF4FA 等浅色，而标题是 #E2E8F0，
+ *   实测为浅色字配浅色底（约 1.1:1），入口卡几乎不可读；深色必须覆盖它。
+ * 修复：末尾追加特异性 (1,5,2) 的深色覆盖，只覆盖背景/边框；
+ *   浅色 tint 规则、深色文字/图标规则全部原样保留。
+ *   深色取值沿用 M2 既有色：卡片底 #131C2B、标题 #E2E8F0（13.86:1），
+ *   图标保持 invert(1) 后约 #DDE0E5（12.94:1）。
+ *   封面已套用的卡（.zhz-cover-applied）与身份卡（.profile-card）仍不参与。
+ * ==================================================================== */
+[data-theme="dark"] html body #page-profile .profile-grid > .panel:not(.zhz-cover-applied):not(.profile-card),
+html[data-mode="dark"] body #page-profile .profile-grid > .panel:not(.zhz-cover-applied):not(.profile-card),
+body[data-mode="dark"] #page-profile .profile-grid > .panel:not(.zhz-cover-applied):not(.profile-card) {
+  background-color: #131C2B !important;
+  background-image: none !important;
+  border-color: rgba(226, 232, 240, 0.1) !important;
+}

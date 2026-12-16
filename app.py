@@ -7640,7 +7640,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.32.17"
+APP_VERSION_FALLBACK = "v0.16.33"
 
 
 def detect_version():
@@ -9704,6 +9704,48 @@ def invest_snapshot_api():
     # 与全局 after_request 双保险；invalidate_record_caches 本身幂等，不冲突。
     cache_ext.invalidate_record_caches()
     return jsonify(ok=True, created=created, snapshot=snapshot)
+
+
+# ============================================================================
+# A1 账户详情：分期计划 / 核对汇总（只读聚合）
+# 仅末尾追加两个 GET 端点，不改既有路由；账户不存在或不属于当前用户一律 404。
+# ============================================================================
+
+def _a1_account_missing():
+    """A1 统一 404：越权与不存在同一种结果，不泄漏他人账户是否存在（只读端点）。"""
+    return jsonify(ok=False, error="账户不存在"), 404
+
+
+@app.route("/api/accounts/<name>/installments", methods=["GET"])
+@login_required
+def account_installments_api(name):
+    """账户下所有未删除账单的分期计划 + 汇总。
+
+    返回 {"ok": true, "account": {...}, "installments": [...], "summary": {...}}；
+    账户不存在 / 不属于当前用户：404 {"ok": false, "error": "账户不存在"}。
+    """
+    data = database.list_account_installments(name)
+    if data is None:
+        return _a1_account_missing()
+    account = database.account_public_snapshot(name)
+    if account is None:
+        # 极端竞态：查询与快照之间账户被删，仍按「不存在」处理
+        return _a1_account_missing()
+    return jsonify(ok=True, account=account, **data)
+
+
+@app.route("/api/accounts/<name>/reconcile", methods=["GET"])
+@login_required
+def account_reconcile_api(name):
+    """账户核对汇总：账面余额 / 流水净额 / 推算期初 / 本月收支。
+
+    返回 {"ok": true, "account": {...}, "summary": {...}, "as_of": "..."}；
+    账户不存在 / 不属于当前用户：404 {"ok": false, "error": "账户不存在"}。
+    """
+    data = database.account_reconcile_summary(name)
+    if data is None:
+        return _a1_account_missing()
+    return jsonify(ok=True, **data)
 
 
 if __name__ == "__main__":

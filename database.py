@@ -14372,3 +14372,228 @@ def get_return_series(uid, days):
         "periodPl": period_pl,
         "periodPlPct": period_pl_pct,
     }
+
+
+# ============================================================================
+# 账户详情：分期计划 / 核对汇总（A1 只读聚合）
+# 仅新增函数，不改既有表结构、不改既有统计口径；所有查询按 _uid() 隔离。
+# ============================================================================
+
+# 账户公开快照字段：与 list_accounts() 的输出口径保持一致
+_ACCOUNT_SNAPSHOT_FIELDS = (
+    "name", "balance", "currency", "group_name", "type", "account_type",
+    "market_value", "total",
+)
+
+
+def _account_public_snapshot(account):
+    """当前用户某账户的公开快照；不存在（或不属于当前用户）返回 None。
+
+    复用 list_accounts_cached()，余额 / 币种 / 市值 / 总额的清洗口径与账户列表完全一致。
+    """
+    if not account:
+        return None
+    for row in list_accounts_cached():
+        if row.get("name") == account:
+            return {key: row.get(key) for key in _ACCOUNT_SNAPSHOT_FIELDS}
+    return None
+
+
+def account_public_snapshot(account):
+    """对外暴露的账户快照（供 app.py 组装 installments 响应用的 account 字段）。"""
+    return _account_public_snapshot(account)
+
+
+def list_account_installments(account):
+    """当前用户指定账户下所有未删除账单的分期计划（只读）。
+
+    返回 {"installments": [...], "summary": {...}}；账户不存在 / 不属于当前用户返回 None。
+    - 账户过滤与 list_records 一致：r.account = name，或 transfer 的 r.to_account = name；
+    - 只收「已配置分期且未删除」的账单（record_installments 与 records 按用户 + record_id 关联；
+      若同一账单存在多条分期配置，只取 id 最大的一条，与 get_record_installment 口径一致）；
+    - 没有分期配置的账户返回空列表，不报错；
+    - 排序：账单日期（normalize_date 后）倒序，其次 record_id 倒序；
+    - remaining_amount = 剩余期数 × 每期金额（四舍五入到分）；
+    - summary.total_remaining_amount 为全部计划剩余待还之和（已还完的为 0）；
+      summary.total_monthly_amount 只汇总未还完计划（remaining_periods > 0）的每期金额。
+    """
+    if not account:
+        return None
+    uid = _uid()
+    conn = get_conn()
+    try:
+        exists = conn.execute(
+            "SELECT 1 FROM accounts WHERE name = ? AND user_id = ?", (account, uid)
+        ).fetchone()
+        if exists is None:
+            return None
+        # record_installments 属于 Phase 2 新表：读取前确保表已就绪（幂等，只 CREATE IF NOT EXISTS）
+        _phase2_ready(conn)
+        rows = conn.execute(
+            "SELECT r.id AS record_id, r.amount, r.category, r.note, r.date, r.type,"
+            "       r.account, r.currency,"
+            "       i.total_periods, i.paid_periods, i.monthly_amount, i.updated_at"
+            "  FROM records r"
+            "  JOIN record_installments i"
+            "    ON i.id = ("
+            "        SELECT MAX(i2.id) FROM record_installments i2"
+            "         WHERE i2.user_id = r.user_id AND i2.record_id = r.id"
+            "    )"
+            " WHERE r.user_id = ? AND r.deleted_at IS NULL"
+            "   AND i.user_id = ? AND i.total_periods > 0"
+            "   AND (r.account = ? OR (r.type = 'transfer' AND r.to_account = ?))"
+            " ORDER BY r.date DESC, r.id DESC",
+            (uid, uid, account, account),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    installments = []
+    for row in rows:
+        total = _phase2_int(row["total_periods"], 0)
+        paid = max(0, min(_phase2_int(row["paid_periods"], 0), total))
+        remaining_periods = max(total - paid, 0)
+        monthly = round(float(row["monthly_amount"] or 0), 2)
+        installments.append(
+            {
+                "record_id": _phase2_int(row["record_id"], 0),
+                "amount": round(float(row["amount"] or 0), 2),
+                "category": row["category"] or "",
+                "note": row["note"] or "",
+                "date": normalize_date(row["date"]),
+                "type": row["type"] or "",
+                "account": row["account"] or "",
+                "currency": _v027_clean_currency(row["currency"]),
+                "total_periods": total,
+                "paid_periods": paid,
+                "remaining_periods": remaining_periods,
+                "monthly_amount": monthly,
+                "remaining_amount": round(remaining_periods * monthly, 2),
+                "progress_pct": round(paid / total * 100, 1) if total > 0 else 0.0,
+                "updated_at": row["updated_at"] or "",
+            }
+        )
+    # SQL 已按 r.date 倒序；这里再按 normalize_date 后的日期 + record_id 兜底排序，
+    # 保证老数据「2026-12-15」与新数据「2026-12-15 12:00」混排时顺序稳定。
+    installments.sort(key=lambda item: (item["date"], item["record_id"]), reverse=True)
+
+    active = [item for item in installments if item["remaining_periods"] > 0]
+    return {
+        "installments": installments,
+        "summary": {
+            "count": len(installments),
+            "active_count": len(active),
+            "total_remaining_amount": round(
+                sum((item["remaining_amount"] for item in installments), 0.0), 2
+            ),
+            "total_monthly_amount": round(
+                sum((item["monthly_amount"] for item in active), 0.0), 2
+            ),
+        },
+    }
+
+
+def account_reconcile_summary(account):
+    """当前用户某账户的核对汇总（只读）；账户不存在 / 不属于当前用户返回 None。
+
+    返回 {"account": {...}, "summary": {...}, "as_of": "YYYY-MM-DD HH:MM:SS"}。
+
+    口径（与 database._balance_effects 逐分一致）：
+    - 只统计当前用户未删除账单；账户过滤与 list_records 一致
+      （r.account = name，或 transfer 的 r.to_account = name）；
+    - 每笔账用 _balance_effects 换算成「对哪些账户加减多少」，只累加落在本账户上的变化量，
+      因此 net_flow 恒等于这些流水造成的余额变化之和：
+        income +amount；expense -amount；
+        transfer 转出账户 -(amount + fee)、转入账户 +amount（同一账户名同时命中时两条腿累加）；
+    - income / expense / transfer_in / transfer_out / fee 是拆分口径，满足：
+        net_flow = income - expense - transfer_out - fee + transfer_in
+      （非 income / transfer 的异常类型按 expense 口径处理，与 _balance_effects 默认分支一致）；
+    - opening_balance = balance - net_flow（推算期初，两位小数）；
+    - month 取服务器当前自然月（YYYY-MM）；month_income / month_expense 只统计当月收入 / 支出，
+      month_net_flow 为当月全部流水对本账户的净影响（含转账与手续费，与 net_flow 同口径）。
+    """
+    info = _account_public_snapshot(account)
+    if info is None:
+        return None
+
+    uid = _uid()
+    now = datetime.datetime.now()
+    month = now.strftime("%Y-%m")
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT r.id, r.type, r.amount, r.fee, r.account, r.to_account, r.date"
+            "  FROM records r"
+            " WHERE r.user_id = ? AND r.deleted_at IS NULL"
+            "   AND (r.account = ? OR (r.type = 'transfer' AND r.to_account = ?))"
+            " ORDER BY r.id ASC",
+            (uid, account, account),
+        ).fetchall()
+    finally:
+        conn.close()
+
+    income = expense = transfer_in = transfer_out = fee_total = 0.0
+    net_flow = 0.0
+    month_income = month_expense = month_net_flow = 0.0
+    count = 0
+
+    for row in rows:
+        record_type = row["type"] or ""
+        amount = round(float(row["amount"] or 0), 2)
+        fee = round(float(row["fee"] or 0), 2)
+        rec_account = row["account"] or ""
+        to_account = row["to_account"] or ""
+
+        # 唯一余额口径入口：与增删改余额共用 _balance_effects，杜绝两套算法对不上
+        effects = _balance_effects(record_type, rec_account, to_account, amount, fee)
+        delta = 0.0
+        hit = False
+        for name, change in effects:
+            if name == account:
+                delta += change
+                hit = True
+        if not hit:
+            # SQL 过滤已保证至少命中一条腿；这里兜住空账户名等异常数据
+            continue
+
+        count += 1
+        net_flow += delta
+        if record_type == "income":
+            income += amount
+        elif record_type == "transfer":
+            if rec_account == account:
+                transfer_out += amount
+                fee_total += fee
+            if to_account == account:
+                transfer_in += amount
+        else:
+            expense += amount
+
+        if normalize_date(row["date"])[:7] == month:
+            month_net_flow += delta
+            if record_type == "income":
+                month_income += amount
+            elif record_type != "transfer":
+                month_expense += amount
+
+    balance = round(float(info.get("balance") or 0), 2)
+    net_flow = round(net_flow, 2)
+    return {
+        "account": info,
+        "summary": {
+            "balance": balance,
+            "count": count,
+            "income": round(income, 2),
+            "expense": round(expense, 2),
+            "transfer_in": round(transfer_in, 2),
+            "transfer_out": round(transfer_out, 2),
+            "fee": round(fee_total, 2),
+            "net_flow": net_flow,
+            "opening_balance": round(balance - net_flow, 2),
+            "month": month,
+            "month_income": round(month_income, 2),
+            "month_expense": round(month_expense, 2),
+            "month_net_flow": round(month_net_flow, 2),
+        },
+        "as_of": now.strftime("%Y-%m-%d %H:%M:%S"),
+    }
