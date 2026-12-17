@@ -1,0 +1,622 @@
+/* ============================================================================
+ * 智汇账 · v0.16.34 · 商业级 UI 统一层（ui-v032.css）
+ * ----------------------------------------------------------------------------
+ * 目标：统一全站视觉语言（字号 / 间距 / 圆角 / 阴影 / 按钮 / 表单 / 表格 /
+ *      弹窗 / 动效 / 状态），浅色 + 深色双主题、桌面 + 手机全适配。
+ * 约定：
+ *   1) 只做「增量覆盖」，不删除任何既有规则（含 !important 踩坑修复）；
+ *   2) 本文件在 templates/index.html 中最后加载，同权重规则自然胜出；
+ *      需要压过既有 !important 的地方才使用 !important；
+ *   3) 所有颜色取自既有主题变量（--surface / --text-* / --brand-blue /
+ *      --color-*），深浅主题自动跟随，不新增主题机制。
+ * ========================================================================== */
+
+:root {
+  /* 圆角阶梯 */
+  --ui-r-xs: 8px;
+  --ui-r-sm: 10px;
+  --ui-r-md: 14px;
+  --ui-r-lg: 18px;
+  --ui-r-xl: 22px;
+  /* 阴影阶梯（轻 → 重） */
+  --ui-sh-1: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px -14px rgba(15, 23, 42, 0.14);
+  --ui-sh-2: 0 2px 6px rgba(15, 23, 42, 0.05), 0 18px 36px -20px rgba(15, 23, 42, 0.24);
+  --ui-sh-3: 0 24px 64px -28px rgba(15, 23, 42, 0.45);
+  /* 焦点环 */
+  --ui-ring: 0 0 0 3px rgba(37, 99, 235, 0.24);
+  /* 动效 */
+  --ui-ease: cubic-bezier(0.22, 0.8, 0.3, 1);
+  --ui-dur: 200ms;
+  --ui-dur-fast: 140ms;
+  /* 主色渐变（与品牌蓝同族） */
+  --ui-brand-grad: linear-gradient(135deg, #2563eb 0%, #3b82f6 60%, #4f46e5 100%);
+  --ui-brand-glow: 0 10px 22px -10px rgba(37, 99, 235, 0.6);
+}
+
+[data-theme="dark"] {
+  --ui-sh-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 22px -14px rgba(0, 0, 0, 0.55);
+  --ui-sh-2: 0 2px 8px rgba(0, 0, 0, 0.4), 0 22px 42px -20px rgba(0, 0, 0, 0.6);
+  --ui-sh-3: 0 28px 70px -28px rgba(0, 0, 0, 0.72);
+  --ui-ring: 0 0 0 3px rgba(96, 165, 250, 0.32);
+  --ui-brand-glow: 0 10px 24px -10px rgba(59, 130, 246, 0.55);
+}
+
+/* ==========================================================================
+ * 1. 基础：字体渲染、页面背景、焦点可见
+ * ========================================================================== */
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* 主滚动区：极淡的品牌色光晕，让整页不再是一块死板灰底 */
+.main {
+  background:
+    radial-gradient(1100px 420px at 100% -140px, rgba(37, 99, 235, 0.07), transparent 70%),
+    radial-gradient(900px 360px at -120px 100%, rgba(79, 70, 229, 0.05), transparent 70%),
+    var(--page-bg);
+}
+[data-theme="dark"] .main {
+  background:
+    radial-gradient(1100px 420px at 100% -140px, rgba(59, 130, 246, 0.12), transparent 70%),
+    radial-gradient(900px 360px at -120px 100%, rgba(99, 102, 241, 0.10), transparent 70%),
+    var(--page-bg);
+}
+
+/* 键盘可达：全站统一 focus-visible 环（不影响鼠标点击） */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+/* ==========================================================================
+ * 2. 侧边栏
+ * ========================================================================== */
+.sidebar {
+  background: linear-gradient(180deg, #1c2740 0%, #111a2c 100%);
+}
+.nav-item {
+  border-radius: 12px;
+  transition: background var(--ui-dur) var(--ui-ease), color var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease);
+}
+@media (hover: hover) and (pointer: fine) {
+  .nav-item:hover {
+    transform: translateX(2px);
+  }
+}
+.nav-item.active {
+  background: var(--ui-brand-grad) !important;
+  border-left-color: transparent !important;
+  box-shadow: var(--ui-brand-glow) !important;
+  padding-left: 12px !important;
+}
+.nav-item.active:hover {
+  background: var(--ui-brand-grad) !important;
+}
+.sidebar-brand {
+  letter-spacing: 0.2px;
+}
+.sidebar-footer {
+  color: #8a99ae;
+}
+
+/* ==========================================================================
+ * 3. 顶栏
+ * ========================================================================== */
+.topbar {
+  border-bottom-color: var(--line);
+}
+.topbar-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.topbar-search .form-control {
+  height: 40px;
+  border: 1px solid transparent;
+  background: var(--surface-3);
+  transition: background var(--ui-dur) var(--ui-ease), border-color var(--ui-dur) var(--ui-ease),
+    box-shadow var(--ui-dur) var(--ui-ease);
+}
+.topbar-search .form-control:hover {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+.topbar-search .form-control:focus {
+  background: var(--surface);
+  border-color: var(--brand-blue);
+  box-shadow: var(--ui-ring);
+}
+.icon-btn {
+  border-radius: var(--ui-r-sm);
+  transition: background var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease),
+    transform var(--ui-dur-fast) var(--ui-ease);
+}
+.icon-btn:active {
+  transform: scale(0.94);
+}
+
+/* ==========================================================================
+ * 4. 卡片 / 面板
+ * ========================================================================== */
+.panel,
+.stat-card {
+  border-radius: var(--ui-r-lg);
+  border: 1px solid var(--line);
+  box-shadow: var(--ui-sh-1);
+  transition: box-shadow var(--ui-dur) var(--ui-ease), border-color var(--ui-dur) var(--ui-ease),
+    transform var(--ui-dur) var(--ui-ease);
+}
+.panel:hover,
+.stat-card:hover {
+  box-shadow: var(--ui-sh-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .panel:hover,
+  .stat-card:hover {
+    transform: translateY(-2px);
+  }
+}
+.panel-head {
+  padding: 16px 20px;
+  border-bottom-color: var(--line);
+}
+.panel-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.panel-sub {
+  color: var(--text-muted);
+}
+
+/* 首页主卡：品牌渐变 + 柔和投影 */
+#home-hero-card {
+  border-radius: var(--ui-r-lg);
+  box-shadow: 0 18px 40px -22px rgba(37, 99, 235, 0.55);
+}
+#home-hero-card .hero-number {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* 数字统一等宽，翻动/对齐更稳 */
+.hero-number,
+.stat-number,
+.assets-hero-value,
+.feed-amount,
+.amount-cell,
+.amt-value,
+.money {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+ * 5. 按钮：主操作恢复品牌蓝实心，其余保持克制
+ * ========================================================================== */
+.btn {
+  border-radius: var(--ui-r-sm);
+  font-weight: 600;
+  transition: transform var(--ui-dur-fast) var(--ui-ease), box-shadow var(--ui-dur) var(--ui-ease),
+    background var(--ui-dur) var(--ui-ease), border-color var(--ui-dur) var(--ui-ease),
+    color var(--ui-dur) var(--ui-ease), filter var(--ui-dur) var(--ui-ease);
+}
+.btn:active {
+  transform: scale(0.98);
+}
+
+/* 主按钮：品牌蓝渐变（压过既有"磨砂灰强杀"规则） */
+.btn-primary,
+.btn-primary:hover,
+.btn-primary:focus,
+.btn-primary:active,
+.btn-primary.active,
+.btn.btn-primary.btn-add,
+#page-assets .btn-primary,
+#page-profile .btn-primary,
+.modal .btn-primary,
+.app-modal .btn-primary {
+  background: var(--ui-brand-grad) !important;
+  background-image: var(--ui-brand-grad) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+  box-shadow: var(--ui-brand-glow) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.btn-primary:hover,
+.btn.btn-primary.btn-add:hover,
+#page-assets .btn-primary:hover,
+#page-profile .btn-primary:hover,
+.modal .btn-primary:hover,
+.app-modal .btn-primary:hover {
+  filter: brightness(1.06) saturate(1.05);
+  box-shadow: 0 12px 26px -10px rgba(37, 99, 235, 0.7) !important;
+}
+.btn-primary:disabled,
+.btn-primary.disabled {
+  filter: grayscale(0.35) opacity(0.6);
+  box-shadow: none !important;
+}
+
+/* 次按钮 / 幽灵按钮：更细的边框与柔和的悬浮 */
+.btn-light {
+  border-color: var(--line);
+}
+.btn-outline-secondary,
+.btn-outline-primary,
+.btn-outline-danger {
+  border-color: var(--line-strong);
+}
+
+/* v0.16.34 对比度修正：Bootstrap 默认描边色 #0d6efd(3.7:1) / #6c757d(4.3:1) 不达 AA。
+ * 描边按钮一律透明底 + 深一档文字，深色主题换浅蓝/浅灰。 */
+.btn-outline-primary {
+  color: #1d4ed8 !important;
+  background: transparent !important;
+  border-color: rgba(29, 78, 216, 0.4) !important;
+}
+.btn-outline-primary:hover,
+.btn-outline-primary:focus-visible {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+  border-color: #1d4ed8 !important;
+}
+.btn-outline-secondary {
+  color: #475569 !important;
+  background: transparent !important;
+  border-color: var(--line-strong) !important;
+}
+.btn-outline-secondary:hover,
+.btn-outline-secondary:focus-visible {
+  background: var(--surface-3) !important;
+  color: var(--text-main) !important;
+}
+.btn-outline-danger {
+  color: #b91c1c !important;
+  background: transparent !important;
+}
+.btn-outline-danger:hover,
+.btn-outline-danger:focus-visible {
+  background: #b91c1c !important;
+  color: #ffffff !important;
+}
+.btn-sm {
+  border-radius: var(--ui-r-xs);
+}
+
+/* 顶部「+ 记一笔」：更明显的 CTA */
+.btn-add {
+  border-radius: 999px !important;
+  padding: 8px 18px !important;
+  font-weight: 700;
+}
+
+/* AI 快记：品牌渐变描边胶囊 */
+.btn-ai {
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+ * 6. 表单控件
+ * ========================================================================== */
+.form-control,
+.form-select {
+  border-radius: var(--ui-r-sm);
+  border-color: var(--line-strong);
+  transition: border-color var(--ui-dur-fast) var(--ui-ease), box-shadow var(--ui-dur-fast) var(--ui-ease),
+    background var(--ui-dur-fast) var(--ui-ease);
+}
+.form-control:focus,
+.form-select:focus {
+  border-color: var(--brand-blue);
+  box-shadow: var(--ui-ring);
+}
+.form-control-sm {
+  border-radius: var(--ui-r-xs);
+}
+.form-label {
+  font-weight: 600;
+  color: var(--text-main);
+}
+
+/* ==========================================================================
+ * 7. 表格
+ * ========================================================================== */
+.table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table thead th {
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  border-bottom: 1px solid var(--line);
+}
+.table tbody td {
+  border-bottom-color: var(--line);
+}
+.table-hover > tbody > tr:hover > * {
+  background: var(--brand-soft);
+}
+
+/* ==========================================================================
+ * 8. 标签页 / 分段 / 胶囊
+ * ========================================================================== */
+.settings-tab,
+.settings-subtab,
+.chart-subnav-item {
+  transition: background var(--ui-dur-fast) var(--ui-ease), color var(--ui-dur-fast) var(--ui-ease),
+    box-shadow var(--ui-dur-fast) var(--ui-ease);
+}
+.chart-subnav-item {
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+ * 9. 弹窗
+ * ========================================================================== */
+.modal-content {
+  border-radius: var(--ui-r-xl);
+  border: 1px solid var(--line);
+  box-shadow: var(--ui-sh-3);
+}
+.modal-header {
+  border-bottom-color: var(--line);
+  padding: 16px 20px;
+}
+.modal-footer {
+  border-top-color: var(--line);
+  padding: 12px 20px;
+}
+.modal-title {
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.modal-backdrop.show {
+  opacity: 0.45;
+}
+
+/* ==========================================================================
+ * 10. 空态 / 加载 / 提示
+ * ========================================================================== */
+.toast-item {
+  border-radius: var(--ui-r-md);
+}
+.feed-empty,
+.empty-block {
+  color: var(--text-muted);
+}
+.skeleton,
+.sk-line {
+  border-radius: 6px;
+}
+
+/* ==========================================================================
+ * 11. 手机端（≤768px）：统一间距与触控
+ * ========================================================================== */
+@media (max-width: 767.98px) {
+  .topbar {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .topbar-title {
+    font-size: 18px;
+  }
+  .page.active {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+  .panel-head {
+    padding: 14px 16px;
+  }
+  .panel-title {
+    font-size: 15px;
+  }
+  .modal-content {
+    border-radius: var(--ui-r-lg);
+  }
+  .btn-add {
+    padding: 7px 14px !important;
+  }
+}
+
+/* ==========================================================================
+ * 12. 深色主题：补齐本层新增的覆盖
+ * ========================================================================== */
+[data-theme="dark"] .panel,
+[data-theme="dark"] .stat-card {
+  border-color: rgba(59, 130, 246, 0.16);
+  box-shadow: var(--ui-sh-1);
+}
+[data-theme="dark"] .panel:hover,
+[data-theme="dark"] .stat-card:hover {
+  border-color: rgba(96, 165, 250, 0.32);
+  box-shadow: var(--ui-sh-2);
+}
+[data-theme="dark"] .table thead th {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+[data-theme="dark"] .topbar-search .form-control {
+  background: var(--surface-3);
+}
+
+/* ==========================================================================
+ * 13. 减少动效：尊重系统偏好
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .stat-card,
+  .btn,
+  .icon-btn,
+  .nav-item,
+  .form-control,
+  .form-select {
+    transition: none !important;
+  }
+  .panel:hover,
+  .stat-card:hover {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+ * 14. [data-mode="dark"] 同步：既有主题机制是 data-theme 与 data-mode 双选择器并存，
+ *     本层所有深色覆盖两套都写，避免只命中一半。
+ * ========================================================================== */
+[data-mode="dark"] {
+  --ui-sh-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 22px -14px rgba(0, 0, 0, 0.55);
+  --ui-sh-2: 0 2px 8px rgba(0, 0, 0, 0.4), 0 22px 42px -20px rgba(0, 0, 0, 0.6);
+  --ui-sh-3: 0 28px 70px -28px rgba(0, 0, 0, 0.72);
+  --ui-ring: 0 0 0 3px rgba(96, 165, 250, 0.32);
+  --ui-brand-glow: 0 10px 24px -10px rgba(59, 130, 246, 0.55);
+}
+[data-mode="dark"] .main {
+  background:
+    radial-gradient(1100px 420px at 100% -140px, rgba(59, 130, 246, 0.12), transparent 70%),
+    radial-gradient(900px 360px at -120px 100%, rgba(99, 102, 241, 0.10), transparent 70%),
+    var(--page-bg);
+}
+[data-mode="dark"] .panel,
+[data-mode="dark"] .stat-card {
+  border-color: rgba(59, 130, 246, 0.16);
+  box-shadow: var(--ui-sh-1);
+}
+[data-mode="dark"] .panel:hover,
+[data-mode="dark"] .stat-card:hover {
+  border-color: rgba(96, 165, 250, 0.32);
+  box-shadow: var(--ui-sh-2);
+}
+[data-mode="dark"] .table thead th {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+[data-mode="dark"] .topbar-search .form-control {
+  background: var(--surface-3);
+}
+[data-mode="dark"] .btn-outline-primary {
+  color: #93c5fd !important;
+  border-color: rgba(147, 197, 253, 0.42) !important;
+}
+[data-mode="dark"] .btn-outline-primary:hover,
+[data-mode="dark"] .btn-outline-primary:focus-visible {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+[data-mode="dark"] .btn-outline-secondary {
+  color: #cbd5e1 !important;
+  border-color: var(--line-strong) !important;
+}
+[data-mode="dark"] .btn-outline-danger {
+  color: #fca5a5 !important;
+}
+[data-theme="dark"] .btn-outline-primary {
+  color: #93c5fd !important;
+  border-color: rgba(147, 197, 253, 0.42) !important;
+}
+[data-theme="dark"] .btn-outline-primary:hover,
+[data-theme="dark"] .btn-outline-primary:focus-visible {
+  background: #1d4ed8 !important;
+  color: #ffffff !important;
+}
+[data-theme="dark"] .btn-outline-secondary {
+  color: #cbd5e1 !important;
+  border-color: var(--line-strong) !important;
+}
+[data-theme="dark"] .btn-outline-danger {
+  color: #fca5a5 !important;
+}
+
+/* ==========================================================================
+ * 15. 手机触控热区（≤767.98px）：只扩命中区，不改视觉尺寸。
+ *     既有 touch-target-v031 / touch-extra-v031 已覆盖的控件不重复写。
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .fab-action,
+  .fab-chat-entry,
+  .chart-subnav-item,
+  .hero-icon-btn,
+  .zhz-cover-trigger,
+  .bubble-close,
+  .am-footer-btn,
+  .pager-size,
+  .btn.btn-sm,
+  .mtc-mini,
+  .notice-item-head,
+  .chart-nav-btn,
+  .chart-series-btn,
+  .chart-fullscreen-btn,
+  .chart-period-btn,
+  #p1b-profile-uid,
+  #topbar-avatar,
+  #topbar-search-btn,
+  #notification-btn,
+  #theme-toggle,
+  #ai-open-btn,
+  .btn-ai.ai-entry-btn,
+  #add-record-btn,
+  #recent-toggle,
+  #budget-edit-btn,
+  #notification-close {
+    position: relative;
+  }
+  .fab-action::after,
+  .fab-chat-entry::after,
+  .chart-subnav-item::after,
+  .hero-icon-btn::after,
+  .zhz-cover-trigger::after,
+  .bubble-close::after,
+  .am-footer-btn::after,
+  .pager-size::after,
+  .btn.btn-sm::after,
+  .mtc-mini::after,
+  .notice-item-head::after,
+  .chart-nav-btn::after,
+  .chart-series-btn::after,
+  .chart-fullscreen-btn::after,
+  .chart-period-btn::after,
+  #p1b-profile-uid::after,
+  #topbar-avatar::after,
+  #topbar-search-btn::after,
+  #notification-btn::after,
+  #theme-toggle::after,
+  #ai-open-btn::after,
+  .btn-ai.ai-entry-btn::after,
+  #add-record-btn::after,
+  #recent-toggle::after,
+  #budget-edit-btn::after,
+  #notification-close::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+}
+
+/* ==========================================================================
+ * 16. 小屏文字下限：11px 以下的界面字一律抬到 11px（保持可读）
+ * ========================================================================== */
+@media (max-width: 767.98px) {
+  .sidebar-footer,
+  .settings-hint,
+  .panel-sub,
+  .form-text {
+    font-size: max(11px, 0.75rem);
+  }
+}
+
+@media (max-width: 768px) {
+  /* 下拉框无法用伪元素扩命中区，直接抬到 44 */
+  .form-select-sm,
+  .form-control-sm {
+    min-height: 44px;
+  }
+}
