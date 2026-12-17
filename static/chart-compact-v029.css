@@ -36,6 +36,11 @@
     overflow-y: hidden !important;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+    /* B3（2026-12-17）：右缘渐隐提示 —— 390px 下第 6 项「汇总表」本就只露
+       约 20px，硬裁看着像断了；纯 CSS 蒙版让右侧淡出，读作「右边还有内容」。
+       只加视觉提示，overflow-x 仍为 auto，横滑行为零变化。 */
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
     /* 15874 的吸顶逻辑保留：top / z-index 不动，只把两行压成一行 */
   }
 
@@ -57,6 +62,14 @@
     align-items: center;
     justify-content: center;
     white-space: nowrap !important;
+  }
+  /* B3（2026-12-17）：浅色档手机子标签底色是 --surface-3(#f1f5f9)，
+     --text-muted #64748b 在其上只有 4.34:1，不到 WCAG AA；
+     非选中的子标签改用 --text-dim #5b6b80（4.97:1）。
+     只作用于「浅色 + :not(.active)」：选中项的橙字高亮（装饰色）不动，
+     深色档本身达标（#9aa9bd on #1e293b 6.12:1），一行不改。 */
+  html:not([data-theme="dark"]) #page-charts .chart-subnav-item:not(.active) {
+    color: var(--text-dim) !important;
   }
   /* 当前项高亮不动：active 的橙底 rgba(249,115,22,.1) + 橙字 #ea580c + 600 字重沿用 style.css */
 
@@ -206,26 +219,22 @@
 }
 
 /* ==========================================================================
- * v0.16.31（H3 追加）：「我的」页系统设置卡 DOM 提前到网格首位后，桌面端还原原视觉顺序
+ * C3（我的页排序重构）：账号信息卡置顶 + 常用功能前置（桌面 >768px）
  * --------------------------------------------------------------------------
- * 用户第三张截图要求：系统设置卡从「回收站与黄金之间」挪到常用功能网格左上角第一格。
- * 手机端（≤768，4 列图标网格）DOM 提前即可生效；桌面端是 2 列大卡网格，且
- * .mr-entry-card 在 >820px 横跨两列，直接提前会在第一行右侧留一个半格空洞，
- * 后面 11 张卡的落位整体前移 —— 属于「桌面几何变化」。
- *
- * 因此只在 >768 用 order 把视觉顺序还原成改前：
- *   order:0 = 月度结单…回收站（DOM 顺序未变）
- *   order:1 = 系统设置（改前位置：回收站之后）
- *   order:2 = 外币（hidden）+ 4 张 JS 注入卡（改前都排在设置之后）
- * 投资受益卡由 invest-return-v024.js 插在 #invest-overview-card 之后，仍属 order:0，不受影响。
+ * DOM 顺序已按用户视角重排（手机 / 桌面一致）：账号信息 → 导入导出 →
+ * 月度结单 → 持仓总览 → 投资收益 → 借贷管理 → 定存管理 → 发票管理 →
+ * 通讯录 → 相册 → 系统设置 → 回收站 → 外币/黄金/订阅/日程（低频）。
+ * 这里不再倒置任何卡片：全部 order:0，浏览器按 DOM 顺序排版，
+ * 避免首行半格空洞 / 重叠。账号信息卡给 order:-1 钉住第一位，
+ * 即使后续 JS 注入卡 append 到网格末尾也不会挤到它前面。
  * ========================================================================== */
 @media (min-width: 769px) {
+  #page-profile .profile-grid > .panel.profile-card {
+    order: -1 !important;
+  }
   #page-profile .profile-grid > .panel#settings-card {
-    order: 1 !important;
-    /* style.css:14677 的 `.profile-grid > .panel:first-child{padding-bottom:20px!important}`
-       原本落在月度结单卡上（该卡自带 padding，规则被后者覆盖、实际无效果）。
-       DOM 提前后它会落到设置卡上（设置卡没有自己的 padding 规则，会真的少吃 2px），
-       因此把设置卡底部内边距钉回默认 22px。 */
+    /* 设置卡不再置顶；保留底部内边距钉回默认 22px，
+       避免 :first-child 的 20px 规则误伤（现在它已不是首格）。 */
     padding-bottom: 22px !important;
   }
   #page-profile .profile-grid > .panel#foreign-currency-card,
@@ -236,11 +245,24 @@
   }
 }
 
-/* 手机端（≤768，4 列图标网格）：设置卡成为 :first-child 后会被 style.css:14677 塞进
-   20px 的底部内边距（其它格子是 4px），既不一致、又把 88px 内容区压到临界。
-   这里按 mobile-layout-v025.css 的格子规范钉回 4px。 */
+/* 手机端（≤768，4 列图标网格）：设置卡不再是 :first-child，
+   用格子规范钉回 4px 底部内边距（旧规则是给它当首格时兜底用的）。 */
 @media (max-width: 768px) {
   #page-profile .profile-grid > .panel#settings-card {
     padding-bottom: 4px !important;
   }
+}
+
+/* ==========================================================================
+ * C5：月度结单卡由「横跨整行」改回普通单格卡
+ * --------------------------------------------------------------------------
+ * 根因：style.css:19609 与 monthly-report-v020.css:101 都写了
+ *   #page-profile .profile-grid > .panel.mr-entry-card { grid-column: 1 / -1; }
+ * 让此卡在桌面两列网格里横跨两格（1252px），远大于其他入口卡（616px）。
+ * 这里用同等特异性 + !important 覆盖为 auto，使其只占一格，与「导入导出」
+ * 等普通卡等宽。手机端 mobile-layout-v025.css 已有 auto !important，不冲突。
+ * 仅改尺寸/占位，不动 DOM、文字、按钮，也不删任何既有 !important 规则。
+ * ========================================================================== */
+#page-profile .profile-grid > .panel.mr-entry-card {
+  grid-column: auto !important;
 }

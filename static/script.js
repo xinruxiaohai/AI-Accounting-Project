@@ -9715,10 +9715,17 @@ function renderIconSettings() {
   if (!target || !choice) {
     return;
   }
+  // 先同步图标选项，让对象列表仍在加载时也能选择并预览图标。
+  const keepChoice = choice.value;
+  choice.innerHTML = '<option value="">默认图标</option>' + iconLib.map(function (icon) {
+    return '<option value="' + escapeHtml(String(icon.id)) + '">' + escapeHtml(icon.name) + (icon.is_system ? "（系统）" : "") + "</option>";
+  }).join("");
+  choice.value = iconById(keepChoice) ? keepChoice : "";
   const names = iconTargetNames();
   // v0.13.1：分类/账户还没加载完时不要清空下拉，否则「对象」会变成一个空白框
   if (!names.length) {
     renderIconChoiceGrid();
+    renderIconPreview();
     return;
   }
   const keepTarget = target.value;
@@ -9728,9 +9735,6 @@ function renderIconSettings() {
   if (keepTarget && names.indexOf(keepTarget) >= 0) {
     target.value = keepTarget;
   }
-  choice.innerHTML = '<option value="">默认图标</option>' + iconLib.map(function (icon) {
-    return '<option value="' + icon.id + '">' + escapeHtml(icon.name) + (icon.is_system ? "（系统）" : "") + "</option>";
-  }).join("");
   // v0.14.0：默认把「当前对象已应用的图标」选上，预览面板才和左侧列表一致
   syncIconChoiceToApplied();
   renderIconChoiceGrid();
@@ -9865,7 +9869,7 @@ function fillIconPreviewSlot(slot, path) {
   // 保留 guardIconImage 的退化判定：裂图 / 1×1 占位图时预览槽直接换成默认图形，
   // 避免预览区只剩一块空白（原实现依赖 .icon-choice-thumb 的 CSS，预览槽不生效）
   const fallbackIfDegenerate = function () {
-    if (img.classList.contains("is-degenerate")) {
+    if (img.parentNode === slot && img.classList.contains("is-degenerate")) {
       slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
     }
   };
@@ -9995,19 +9999,16 @@ function uploadUserIcon(file) {
   }
   const reader = new FileReader();
   reader.onload = function () {
-    api("/api/icons", {
-      method: "POST",
-      body: JSON.stringify({
-        name: file.name.replace(/\.[^.]+$/, "").slice(0, 24) || "自定义图标",
-        image: String(reader.result || ""),
-        mime: file.type || "image/png",
-      }),
-    })
+    api("/api/icons", jsonOptions("POST", {
+      name: file.name.replace(/\.[^.]+$/, "").slice(0, 24) || "自定义图标",
+      image: String(reader.result || ""),
+      mime: file.type || "image/png",
+    }))
       .then(function () {
         return loadIconLibrary();
       })
       .then(function () {
-        toast("图标已上传，可以在下拉框里选择", "success");
+        toast("图标已上传，可以在图标列表中选择", "success");
       })
       .catch(function (error) {
         iconError(error.message);
@@ -14827,6 +14828,18 @@ function createBubble(kind) {
   if (!stack) {
     return null;
   }
+  /* B2 修复：账小幽「主动问候 / 场景提示」气泡（kind === "mascot"）同屏最多 1 枚。
+     连续切页时每次问候都会新建气泡，旧实现只有全局 4 枚上限，切页足够快就会堆到
+     3~4 枚遮住正文。这里在新问候入栈前先收掉已存在的 mascot 气泡（immediate=true，
+     不留残影），只认 kind === "mascot"：记账成功/截图/极速/AI/错误等操作反馈
+     气泡（record/shot/fast/ai/error）行为完全不变，仍受原有 4 枚全局上限约束。 */
+  if (kind === "mascot") {
+    Array.from(activeBubbles.values()).forEach(function (existing) {
+      if (existing.kind === "mascot") {
+        removeBubble(existing, true);
+      }
+    });
+  }
   if (activeBubbles.size >= 4) {
     const oldest = Array.from(activeBubbles.values())[0];
     removeBubble(oldest, true);
@@ -14835,6 +14848,8 @@ function createBubble(kind) {
   const element = document.createElement("div");
   element.className = "bubble is-in";
   element.dataset.bubbleId = String(bubbleSerial);
+  // B2：给气泡打上 kind 标记，便于验收/回归时精确区分主动问候与操作反馈气泡（不影响任何现有逻辑）
+  element.dataset.bubbleKind = kind;
   // v0.16：气泡变成「账小幽在说话」——左侧小幽灵头像 + 右上角类型徽标 + 可手动关闭。
   // 结构刻意保留 .bubble-title / .bubble-msg，bubbleFinish / bubbleWriteText / bubbleAppendNote 全部照旧。
   // 关掉「显示小幽灵」后退回纯图标样式（头像由 mascotSvgHtml 提供，与 FAB / 聊天同一套图形）。
@@ -21457,7 +21472,7 @@ function mascotBindSettings() {
 /* ---------- v0.16.9（P8）：设置页二级切换 ---------- */
 
 const SETTINGS_SUBTAB_KEY = "zhz_settings_subtab_v1";
-const SETTINGS_SUBTABS = ["mascot", "look", "layout"];
+const SETTINGS_SUBTABS = ["look", "layout", "mascot"];
 
 function mascotReadSubtab() {
   let raw = "";
@@ -21466,13 +21481,14 @@ function mascotReadSubtab() {
   } catch (error) {
     raw = "";
   }
-  return SETTINGS_SUBTABS.indexOf(raw) === -1 ? "mascot" : raw;
+  // C4：首次打开（localStorage 无有效选择）默认「外观」；用户上次选择照旧保留。
+  return SETTINGS_SUBTABS.indexOf(raw) === -1 ? "look" : raw;
 }
 
 /** 只切显示：非当前组加 hidden（C 已保证 .settings-group[hidden]{display:none!important}） */
 function mascotApplySubtab(name, options) {
   options = options || {};
-  const target = SETTINGS_SUBTABS.indexOf(name) === -1 ? "mascot" : name;
+  const target = SETTINGS_SUBTABS.indexOf(name) === -1 ? "look" : name;
   const pane = $("settings-pane-personal");
   if (!pane) {
     return;

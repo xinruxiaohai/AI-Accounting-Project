@@ -2277,9 +2277,51 @@
                 return;
               }
               var rowEl = closest(removeBtn, ".mtc-budget-row");
-              if (rowEl && rowEl.parentNode) {
-                rowEl.parentNode.removeChild(rowEl);
+              if (!rowEl) {
+                return;
               }
+              var removeErrorEl = $("mtc-budget-error");
+              var removeBudgetId = attr(rowEl, "data-budget-id");
+              removeBudgetId = removeBudgetId ? String(removeBudgetId).trim() : "";
+              // 未落库的新增行：无 id 可删，直接移除 DOM 即可
+              if (!removeBudgetId) {
+                if (rowEl.parentNode) {
+                  rowEl.parentNode.removeChild(rowEl);
+                }
+                return;
+              }
+              // 已落库的行：点击即真正删除，避免行从 DOM 移除后保存逻辑永远发不出 DELETE
+              if (removeBtn.disabled) {
+                return;
+              }
+              removeBtn.disabled = true;
+              rowEl.setAttribute("data-budget-deleting", "1");
+              delJSON("/api/budgets/" + encodeURIComponent(removeBudgetId)).then(
+                function () {
+                  rowEl.removeAttribute("data-budget-deleting");
+                  if (rowEl.parentNode) {
+                    rowEl.parentNode.removeChild(rowEl);
+                  }
+                  if (rowsEl && !rowsEl.querySelector(".mtc-budget-row")) {
+                    rowsEl.innerHTML = '<p class="mtc-empty">还没有分类预算</p>';
+                  }
+                  if (removeErrorEl) {
+                    removeErrorEl.textContent = "";
+                    removeErrorEl.hidden = true;
+                  }
+                  toast("分类预算已删除");
+                  loadBudgetStatus();
+                },
+                function (error) {
+                  removeBtn.disabled = false;
+                  rowEl.removeAttribute("data-budget-deleting");
+                  if (removeErrorEl) {
+                    removeErrorEl.textContent = (error && error.message) || "删除失败，请稍后重试";
+                    removeErrorEl.hidden = false;
+                  }
+                  toast("删除失败：" + ((error && error.message) || "请稍后重试"), "error");
+                }
+              );
             });
           }
 
@@ -2305,6 +2347,10 @@
               }
               var rowEls = document.querySelectorAll("#mtc-budget-rows .mtc-budget-row");
               for (var r = 0; r < rowEls.length; r += 1) {
+                // 正在删除中的行跳过，避免与在途 DELETE 竞态时被重新 POST 回来
+                if (attr(rowEls[r], "data-budget-deleting")) {
+                  continue;
+                }
                 var amountInput = rowEls[r].querySelector("[data-budget-amount]");
                 var categoryId = attr(rowEls[r], "data-category-id");
                 var rowAmount = num(amountInput ? amountInput.value : 0);

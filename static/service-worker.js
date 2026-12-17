@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.33";
+const CACHE_NAME = "ai-accounting-v0.16.33.1";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.33";
+const ASSET_VERSION = "0.16.33.1";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -104,7 +104,37 @@ const PRECACHE_URLS = [
   "/static/calendar-page-v027.css?v=" + ASSET_VERSION,
   "/static/mobile-nav-v027.js?v=" + ASSET_VERSION,
   "/static/record-keypad-v031.css?v=" + ASSET_VERSION,
-  "/static/record-keypad-v031.js?v=" + ASSET_VERSION
+  "/static/record-keypad-v031.js?v=" + ASSET_VERSION,
+  // v0.16.33（B4）：补齐模板已引用但此前漏配的 21 个 /static 资源。
+  // 这些 URL 与 templates/index.html 逐字符一致（含 ?v=），否则离线冷启动命中不到。
+  "/static/v0151-theme.css?v=" + ASSET_VERSION,
+  "/static/entity-icons-v0152.css?v=" + ASSET_VERSION,
+  "/static/mobile-stack-v0152.css?v=" + ASSET_VERSION,
+  "/static/mobile-stack-v0152.js?v=" + ASSET_VERSION,
+  "/static/photo-picker.css?v=" + ASSET_VERSION,
+  "/static/photo-picker.js?v=" + ASSET_VERSION,
+  "/static/foreign-currency-v028.css?v=" + ASSET_VERSION,
+  "/static/foreign-currency-v028.js?v=" + ASSET_VERSION,
+  "/static/hero-cover-v028.css?v=" + ASSET_VERSION,
+  "/static/profile-settings-v028.css?v=" + ASSET_VERSION,
+  "/static/chart-compact-v029.css?v=" + ASSET_VERSION,
+  "/static/touch-target-v031.css?v=" + ASSET_VERSION,
+  "/static/touch-extra-v031.css?v=" + ASSET_VERSION,
+  "/static/zhz-subpage-v031.css?v=" + ASSET_VERSION,
+  "/static/zhz-subpage-v031.js?v=" + ASSET_VERSION,
+  "/static/subpage-cards-v031.css?v=" + ASSET_VERSION,
+  "/static/subpage-cards-v031.js?v=" + ASSET_VERSION,
+  "/static/fab-stack-v031.css?v=" + ASSET_VERSION,
+  "/static/fab-stack-v031.js?v=" + ASSET_VERSION,
+  "/static/account-page-v031.css?v=" + ASSET_VERSION,
+  "/static/account-page-v031.js?v=" + ASSET_VERSION
+  // 体积权衡（B4 实测）：/static/three.min.js = 669,884 B（≈654 KiB），是本批唯一的重量级；
+  // 与 mascot3d.js（19,924 B）合计 689,808 B ≈ 674 KiB，占「本批资源总量」的 68%。
+  // 加入后预缓存清单体积将从 8.53 MiB 涨到 9.19 MiB（+674 KiB，+7.9%）——虽未越过 800 KiB
+  // 判定线，但 script.js 的 mascot3dShouldShow() 当前永久 return false（F7 定稿），
+  // 3D 画布本就不显示，为一处不显示的渲染器付 674 KiB 首装成本不划算。
+  // 故 three.min.js 与 mascot3d.js 都不进预缓存清单：3D 吉祥物按需运行时缓存，
+  // 离线走 2D 兜底（script.js 的 mascotSvgHtml，FAB / 气泡头像 / 聊天头像共用）。
 ];
 
 self.addEventListener("install", function (event) {

@@ -190,7 +190,7 @@
         state.primary = (pref && pref.primary) ? String(pref.primary).toUpperCase() : "CNY";
         state.supported = (pref && Array.isArray(pref.supported)) ? pref.supported : [];
         applyEnabled();
-        if (els.primary) els.primary.textContent = primaryLabel(state.primary);
+        setPrimaryLabel(state.primary);
         return pref;
       })
       .catch(function () {
@@ -205,6 +205,11 @@
   function primaryLabel(code) {
     var m = metaOf(code);
     return "主货币 " + m.symbol + " " + m.code;
+  }
+
+  /* C2：主货币按钮的可见文字放在内层 span，按钮本体承担 44px 触控热区但不放大胶囊视觉 */
+  function setPrimaryLabel(code) {
+    if (els.primaryLabel) els.primaryLabel.textContent = primaryLabel(code);
   }
 
   /* ==================== 三、浮层骨架 ==================== */
@@ -231,7 +236,13 @@
       "<span>返回</span>";
     els.title = el("h2", "fc-title", "外币");
     els.title.id = "fc-title";
-    els.primary = el("span", "fc-primary", primaryLabel(state.primary));
+    els.primary = el("button", "fc-primary");
+    els.primary.type = "button";
+    els.primary.id = "fc-primary";
+    els.primary.setAttribute("aria-label", "点击切换主货币");
+    els.primary.setAttribute("aria-haspopup", "dialog");
+    els.primaryLabel = el("span", "fc-primary-label", primaryLabel(state.primary));
+    els.primary.appendChild(els.primaryLabel);
 
     var close = el("button", "fc-close");
     close.type = "button";
@@ -258,12 +269,16 @@
 
     back.addEventListener("click", closeOverlay);
     close.addEventListener("click", closeOverlay);
+    els.primary.addEventListener("click", openPicker);
     overlay.addEventListener("click", function (e) {
       if (e.target === overlay) closeOverlay(); /* 点遮罩关闭（桌面）；手机上遮罩只露出底栏区域 */
     });
     document.addEventListener("keydown", function (e) {
       if (!state.open) return;
       if (e.key === "Escape" || e.key === "Esc") {
+        /* C2：Esc 先关币种选择列表，再关二次确认，最后才关主浮层 */
+        if (pickerIsOpen()) { e.preventDefault(); closePicker(); return; }
+        if (els.confirm && !els.confirm.hidden) { e.preventDefault(); closeConfirm(); return; }
         e.preventDefault();
         closeOverlay();
       }
@@ -307,6 +322,7 @@
   function closeOverlay() {
     if (!state.open) return;
     closeConfirm();
+    closePicker();
     state.open = false;
     overlay.classList.remove("is-visible");
     document.documentElement.classList.remove("fc-open");
@@ -353,7 +369,7 @@
         state.data = data;
         if (data.primary) {
           state.primary = String(data.primary).toUpperCase();
-          if (els.primary) els.primary.textContent = primaryLabel(state.primary);
+          setPrimaryLabel(state.primary);
         }
         renderData(data);
       })
@@ -670,6 +686,141 @@
     state.confirmCode = "";
   }
 
+  /* ==================== 五·D、主货币按钮：币种搜索选择列表（C2） ====================
+   * 点页头「主货币 ¥ CNY」弹出，列出 state.supported 全部币种；输入实时按
+   * 代码 / 中文名 / 符号过滤；点选后先关列表，再复用 askSwitchPrimary 走既有
+   * 二次确认与 POST 流程。遮罩 / 关闭按钮 / Esc 关闭，不碰主浮层开关。
+   */
+
+  function pickerIsOpen() {
+    return !!(els.picker && !els.picker.hidden);
+  }
+
+  function ensurePicker() {
+    if (els.picker) return els.picker;
+
+    var box = el("div", "fc-picker");
+    box.id = "fc-picker";
+    box.hidden = true;
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-modal", "true");
+    box.setAttribute("aria-labelledby", "fc-picker-title");
+
+    var dlg = el("div", "fc-picker-box");
+    var head = el("div", "fc-picker-head");
+    var heading = el("h3", "fc-picker-title", "切换主货币");
+    heading.id = "fc-picker-title";
+    head.appendChild(heading);
+    var close = el("button", "fc-picker-close");
+    close.type = "button";
+    close.setAttribute("aria-label", "关闭币种选择");
+    close.innerHTML =
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    close.addEventListener("click", closePicker);
+    head.appendChild(close);
+    dlg.appendChild(head);
+
+    var searchWrap = el("div", "fc-picker-search");
+    var search = el("input", "fc-picker-input");
+    search.type = "search";
+    search.placeholder = "搜索代码 / 名称 / 符号";
+    search.setAttribute("aria-label", "搜索币种");
+    search.autocomplete = "off";
+    search.setAttribute("data-cur-skip", "1");
+    search.addEventListener("input", function () { renderPickerList(search.value); });
+    searchWrap.appendChild(search);
+    dlg.appendChild(searchWrap);
+
+    els.pickerList = el("div", "fc-picker-list");
+    els.pickerList.setAttribute("role", "listbox");
+    els.pickerList.setAttribute("aria-label", "币种列表");
+    dlg.appendChild(els.pickerList);
+
+    els.pickerEmpty = el("div", "fc-picker-empty", "没有匹配的币种");
+    els.pickerEmpty.hidden = true;
+    dlg.appendChild(els.pickerEmpty);
+
+    box.appendChild(dlg);
+    /* 点遮罩（sheet 之外的区域）关闭，不冒泡去关主浮层 */
+    box.addEventListener("click", function (e) { if (e.target === box) closePicker(); });
+    overlay.appendChild(box);
+    els.picker = box;
+    els.pickerSearch = search;
+    return box;
+  }
+
+  function pickItem(m, isCurrent) {
+    var code = String(m && m.code || "").toUpperCase();
+    var sym = (m && m.symbol) || (FALLBACK[code] ? FALLBACK[code][0] : code + " ");
+    var name = currencyName(code);
+    var row = el("button", "fc-pick-item" + (isCurrent ? " is-current" : ""));
+    row.type = "button";
+    row.setAttribute("role", "option");
+    row.setAttribute("data-code", code);
+    row.setAttribute("aria-selected", isCurrent ? "true" : "false");
+    row.appendChild(el("span", "fc-pick-code", code));
+    var mid = el("span", "fc-pick-mid");
+    mid.appendChild(el("span", "fc-pick-name", name));
+    mid.appendChild(el("span", "fc-pick-symbol", sym));
+    row.appendChild(mid);
+    row.appendChild(el("span", "fc-pick-flag", isCurrent ? "当前" : "切换"));
+    if (!isCurrent) {
+      row.addEventListener("click", function () {
+        closePicker();
+        askSwitchPrimary(code);
+      });
+    }
+    return row;
+  }
+
+  function renderPickerList(query) {
+    if (!els.pickerList) return;
+    var q = String(query || "").trim().toLowerCase();
+    var current = String(state.primary || "CNY").toUpperCase();
+    var list = (state.supported || []).slice().sort(function (a, b) {
+      var ac = String(a && a.code || ""), bc = String(b && b.code || "");
+      /* 常用币种置顶，其余按代码字母序 */
+      var af = CODE_NAMES[ac] ? 0 : 1, bf = CODE_NAMES[bc] ? 0 : 1;
+      if (af !== bf) return af - bf;
+      return ac.localeCompare(bc, "en");
+    });
+    var shown = list.filter(function (m) {
+      if (!m || !m.code) return false;
+      if (!q) return true;
+      var code = String(m.code).toLowerCase();
+      var name = currencyName(m.code).toLowerCase();
+      var sym = String(m.symbol || "").toLowerCase();
+      return code.indexOf(q) >= 0 || name.indexOf(q) >= 0 || sym.indexOf(q) >= 0;
+    });
+    els.pickerList.textContent = "";
+    shown.forEach(function (m) {
+      els.pickerList.appendChild(pickItem(m, String(m.code).toUpperCase() === current));
+    });
+    if (els.pickerEmpty) els.pickerEmpty.hidden = shown.length > 0;
+  }
+
+  function openPicker() {
+    if (!overlay || !state.open) return;
+    ensurePicker();
+    if (pickerIsOpen()) return;
+    renderPickerList("");
+    if (els.pickerSearch) { els.pickerSearch.value = ""; }
+    els.picker.hidden = false;
+    els.picker.classList.add("is-visible");
+    try { if (els.pickerSearch) els.pickerSearch.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+  }
+
+  function closePicker() {
+    if (!els.picker) return;
+    els.picker.hidden = true;
+    els.picker.classList.remove("is-visible");
+    state.confirmCode = "";
+    if (state.open && els.primary) {
+      try { els.primary.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+    }
+  }
+
   function dispatchPrefChanged(pref) {
     var detail = {
       ok: true,
@@ -712,7 +863,7 @@
         } catch (e) { applied = false; }
         if (!applied) dispatchPrefChanged(pref);
 
-        if (els.primary) els.primary.textContent = primaryLabel(state.primary);
+        setPrimaryLabel(state.primary);
         notify("已切换主货币为 " + state.primary, "success");
         if (state.open && state.enabled) loadData();
       })
@@ -765,7 +916,7 @@
       if (d.primary) state.primary = String(d.primary).toUpperCase();
       if (Array.isArray(d.supported)) state.supported = d.supported;
       applyEnabled();
-      if (els.primary) els.primary.textContent = primaryLabel(state.primary);
+      setPrimaryLabel(state.primary);
       if (state.open && state.enabled) loadData();
     });
 
@@ -790,6 +941,10 @@
       if (els.confirm && !els.confirm.hidden && els.confirmOk) els.confirmOk.click();
     },
     cancelSwitch: closeConfirm,
+    /* C2：币种选择列表的受控开关，供自动化验收 */
+    openPicker: openPicker,
+    closePicker: closePicker,
+    pickerIsOpen: pickerIsOpen,
     composition: function () { return document.getElementById("fc-composition"); }
   };
 })();

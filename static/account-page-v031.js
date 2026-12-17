@@ -250,33 +250,6 @@
       return;
     }
     setMonthOpen(section, !section.classList.contains("is-open"));
-    syncBillsButton();
-  }
-
-  function toggleAllMonths() {
-    var box = recordsBox();
-    if (!box) {
-      return;
-    }
-    var sections = Array.prototype.slice.call(box.querySelectorAll(".acc-month"));
-    var anyOpen = sections.some(function (section) {
-      return section.classList.contains("is-open");
-    });
-    sections.forEach(function (section) {
-      setMonthOpen(section, !anyOpen);
-    });
-    syncBillsButton();
-  }
-
-  function syncBillsButton() {
-    var button = doc.querySelector(".acc-bills-head .acc-bills-collapse");
-    var box = recordsBox();
-    if (!button || !box) {
-      return;
-    }
-    var openCount = box.querySelectorAll(".acc-month.is-open").length;
-    button.textContent = openCount ? "✂ 收起" : "展开全部";
-    button.setAttribute("aria-expanded", openCount ? "true" : "false");
   }
 
   function bindBox(box) {
@@ -305,7 +278,7 @@
     });
   }
 
-  /* ---------- 「账单列表 + 收起」 ---------- */
+  /* ---------- 「账单列表」 ---------- */
 
   function ensureBillsHead() {
     var existing = doc.querySelector(".acc-bills-head");
@@ -318,16 +291,7 @@
     }
     var head = doc.createElement("div");
     head.className = "acc-bills-head";
-    head.innerHTML =
-      '<span class="acc-bills-title">账单列表</span>' +
-      '<button class="acc-bills-collapse" type="button" aria-expanded="true">✂ 收起</button>';
-    var button = head.querySelector(".acc-bills-collapse");
-    if (button) {
-      button.addEventListener("click", function (event) {
-        event.preventDefault();
-        toggleAllMonths();
-      });
-    }
+    head.innerHTML = '<span class="acc-bills-title">账单列表</span>';
     box.parentNode.insertBefore(head, box);
     return head;
   }
@@ -1644,18 +1608,17 @@
       box.innerHTML = typeof feedEmptyHtml === "function"
         ? feedEmptyHtml("这个账户还没有流水")
         : '<div class="feed-empty">这个账户还没有流水</div>';
-      syncBillsButton();
       return;
     }
 
     var groups = groupByMonth(records);
-    /* 切账户才重置展开态：默认只展开最新一月，其余折叠（不落 localStorage） */
+    /* 切账户才重置展开态：默认全部月份展开（不再只展开最新一月），仍可点单月头折叠（不落 localStorage） */
     if (current.detailAccount !== lastAccount) {
       lastAccount = current.detailAccount;
       expanded = Object.create(null);
-      if (groups.length) {
-        expanded[groups[0].key] = true;
-      }
+      groups.forEach(function (group) {
+        expanded[group.key] = true;
+      });
     }
 
     var snapshots = Object.create(null);
@@ -1673,7 +1636,6 @@
       })
       .join("");
     bindBox(box);
-    syncBillsButton();
   }
 
   function installRenderer() {

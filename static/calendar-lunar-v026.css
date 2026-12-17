@@ -54,21 +54,28 @@
 /* ==================================================================
  * v0.16.31（L1）：日历字体统一 + 手机农历强制下方兜底
  * ------------------------------------------------------------------
- * 字体：三处（星期 / 日期 / 农历）统一 CJK 无衬线优先栈，数字与中文同族；
- *       显式 font-style:normal / font-synthesis:none，避免某些 WebView 因
- *       字族缺字回落到衬线 CJK 或伪斜体。字号 / 字重 / 颜色 / 定位均不改。
+ * 字体：星期 / 日期 / 农历 / 结余行统一系统 UI 无衬线栈（见下方 E3 修复），
+ *       中文与数字同族渲染，避免跨字族回退造成基线不齐。字号 / 字重 / 颜色 / 定位均不改。
  * 布局：手机端（≤767.98px）无论 JS 给农历加 is-side 还是 is-below，
  *       一律强制按「数字下方」渲染；即使旧 JS / 旧缓存残留 is-side 与
  *       右侧同排的内联 left/top/line-height，也被 !important 覆盖，
  *       绝不再压住日期数字。桌面 >768px 保留原 is-side/is-below 逻辑。
  * ================================================================== */
+/* E3（2026-12-17）文字对齐修复：统一日历字体栈与基线。
+ * 原规则用 PingFang/Noto CJK 中文栈 + font-synthesis:none，配合 Barlow 数字回退，
+ * 造成日期数字与农历/结余行在不同字族间切换、基线轻微不齐（用户反馈「文字歪」）。
+ * 改为全日历统一系统 UI 栈：中文、数字同族渲染，允许字形合成，避免缺字回退。
+ * 原字重/字号/颜色/定位规则全部保留，仅覆盖字体栈与 font-synthesis。 */
 #calendar-month .calendar-week span,
 #calendar-month .cal-day,
-#calendar-month .zhz-lunar {
-  font-family: "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC",
-    "Microsoft YaHei", "Hiragino Sans GB", sans-serif !important;
+#calendar-month .zhz-lunar,
+#calendar-month .cal-figures,
+#calendar-month .cal-fig,
+#calendar-month .cal-fig-label {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Hiragino Sans GB", sans-serif !important;
   font-style: normal !important;
-  font-synthesis: none !important;
+  font-synthesis: weight style !important;
 }
 
 /* 数字等宽（tnum）：翻月/切日期时日期数字宽度不抖，格子内居中更稳 */
@@ -104,6 +111,6 @@
     line-height: 10px !important;
     text-align: left !important;
     font-style: normal !important;
-    font-synthesis: none !important;
+    font-synthesis: weight style !important;
   }
 }

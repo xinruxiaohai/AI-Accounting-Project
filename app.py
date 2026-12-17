@@ -6250,6 +6250,9 @@ def list_notifications():
     """
     include = (request.args.get("include") or "").strip()
     if include in ("drafts", "all"):
+        denied = _require_rbac_admin()
+        if denied is not None:
+            return denied
         return jsonify(notifications=database.list_notifications())
     # v0.11.7：前台严格按生效时间过滤，visible_at 没到今天的通知绝对不可见
     return jsonify(
@@ -6260,6 +6263,9 @@ def list_notifications():
 @app.route("/api/notifications", methods=["POST"])
 def create_notification():
     """后台手动写一条通知（v0.11.3：一律进「待审核草稿」，必须人工点发布才对外）。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     data = request.get_json(silent=True) or {}
 
     title = data.get("title")
@@ -6314,6 +6320,9 @@ def create_notification():
 @app.route("/api/notifications/<int:notify_id>", methods=["PUT"])
 def update_notification(notify_id):
     """开发者修改已发布的通知：只改 body 里出现的字段，没传的保持原样。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="请求体必须是 JSON 对象"), 400
@@ -6375,6 +6384,9 @@ def update_notification(notify_id):
 @app.route("/api/notifications/<int:notify_id>", methods=["DELETE"])
 def delete_notification(notify_id):
     """删通知。找不到就是 404，前端 Toast 直接显示。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     if not database.delete_notification(notify_id):
         return jsonify(error="通知不存在"), 404
     return jsonify(deleted=notify_id)
@@ -6387,6 +6399,9 @@ def draft_notification():
     前端不再传主题：后端自己读当前版本号 + docs/dev-log.md 里该版本的真实日志，
     生成标题以「版本号 版本更新：」开头的草稿，状态 draft 等人工审核。
     """
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     data = request.get_json(silent=True)
     if data is None:
         data = {}
@@ -6417,6 +6432,9 @@ def draft_notification():
 @app.route("/api/notifications/<int:notify_id>/publish", methods=["PUT"])
 def publish_notification(notify_id):
     """一键发布草稿：status 改 published，发布时间刷新为现在。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     # 安全兜底：历史草稿可能含旧版写入的 HTML，发布前再净化一次
     for existing in database.list_notifications():
         if int(existing.get("id") or 0) == notify_id:
@@ -6776,6 +6794,11 @@ def admin_users():
     v0.13.7：后台要能一眼拿到用户的专属 UID 方便定位。
     设了访问密码时要求带有效的 X-Access-Token（access-guard.js 会自动加）。
     """
+    # A2：在访问密码体系之上叠加 RBAC（JWT + users.is_admin=1）。
+    # 访问密码语义保留，但仅凭访问令牌不再能读全体用户邮箱。
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     config = database.get_access_config()
     if config["protected"] and not database.check_access_session(_request_access_token()):
         return jsonify(error="请先验证访问密码", code="access_denied"), 401
@@ -6808,6 +6831,9 @@ def api_tips():
 @app.route("/api/admin/tips", methods=["GET"])
 def admin_list_tips():
     """后台提示文案管理：全量列表（含停用的），按 type + id 排序。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -6818,6 +6844,9 @@ def admin_list_tips():
 def admin_create_tip():
     """新增一条提示文案。字段：type（默认 success）、content（必填，≤80 字）、
     location（场景位置，可选，≤20 字）、is_active。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -6839,6 +6868,9 @@ def admin_create_tip():
 @app.route("/api/admin/tips/<int:tip_id>", methods=["PUT"])
 def admin_update_tip(tip_id):
     """修改提示文案：只改 body 里出现的字段，没传的保持原样。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -6864,6 +6896,9 @@ def admin_update_tip(tip_id):
 @app.route("/api/admin/tips/<int:tip_id>", methods=["DELETE"])
 def admin_delete_tip(tip_id):
     """删除提示文案。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -6890,6 +6925,9 @@ def api_help():
 @app.route("/api/admin/help", methods=["GET"])
 def admin_get_help():
     """后台读取帮助内容原文（FAQ / 快捷键 / 联系方式 / 反馈占位文案）。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -6899,6 +6937,9 @@ def admin_get_help():
 @app.route("/api/admin/help", methods=["PUT"])
 def admin_update_help():
     """后台保存帮助内容：只改 body 里出现的字段，返回保存后的原文。"""
+    denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
     denied = _require_admin_access()
     if denied is not None:
         return denied
@@ -7640,7 +7681,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.33"
+APP_VERSION_FALLBACK = "v0.16.33.1"
 
 
 def detect_version():

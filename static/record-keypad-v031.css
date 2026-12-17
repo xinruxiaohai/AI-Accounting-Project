@@ -636,3 +636,438 @@
     grid-auto-rows: var(--rk-key-h);
   }
 }
+
+/* ==========================================================================
+ * D2（2026-12-17）：桌面 >=769px 记账弹窗紧凑重排
+ * --------------------------------------------------------------------------
+ * 只在本文件末尾追加桌面专用媒体段：手机段（max-width:768px）及其 !important
+ * 一行不改、一条不删；DOM / JS / 模板 / 版本号均不动。
+ * 用 grid 的 display:contents 把 Bootstrap .row 打散为同一布局上下文，按列网格
+ * 把「类型 / 金额 / 币种 / 快捷金额 / 分类 / 账户 / 时间 / 备注」并排；
+ * 分类格子压到约 64px 宽、2 行放完 20 个一级分类，保存按钮留在视口内。
+ * ========================================================================== */
+@media (min-width: 769px) {
+  #record-modal .record-dialog {
+    max-width: 1040px;
+    max-height: calc(100vh - 40px);
+    margin: 20px auto;
+  }
+  #record-modal .modal-content {
+    max-height: calc(100vh - 40px);
+    overflow: hidden;
+  }
+  #record-modal .modal-header {
+    flex: 0 0 auto;
+    padding: 9px 18px;
+  }
+  /* 抵消 style.css:15928 的 88px 吸底留白（本段位于最后加载的本文件，同名
+     声明胜出；不删除任何既有 !important 规则）。 */
+  #record-modal .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 8px 18px 10px !important;
+  }
+  #record-modal .modal-footer {
+    flex: 0 0 auto;
+    padding: 8px 18px;
+  }
+  #record-modal #record-form {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-auto-flow: row;
+    align-items: end;
+    column-gap: 10px;
+    row-gap: 8px;
+  }
+  #record-modal #record-form > .mb-3,
+  #record-modal #record-form > .row.g-3 {
+    display: contents;
+  }
+  #record-modal #record-form .form-label {
+    display: block;
+    margin: 0 0 3px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  #record-modal #record-form > .row.g-3 > [class*="col-"] {
+    width: auto !important;
+    max-width: none !important;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 0 !important;
+    flex: none;
+  }
+  /* 收支类型 pill 与金额并排：既保留 radio/label 原样，也避免单独占一整行。 */
+  #record-modal #record-form > .mb-3 {
+    grid-column: 1 / 7;
+    grid-row: 1;
+  }
+  #record-modal #record-form > .mb-3 > .form-label {
+    text-align: right;
+    padding-right: 9px;
+  }
+  #record-modal #record-form > .mb-3 .btn-group {
+    flex-wrap: nowrap;
+  }
+  #record-modal #record-form > .mb-3 .rk-seg-item {
+    padding: 4px 5px;
+    font-size: 12px;
+    line-height: 1.15;
+  }
+  #record-modal #amount-col {
+    grid-column: 7 / -1;
+    grid-row: 1;
+  }
+  /* 第二行：快捷金额 + 币种（币种搜索/下拉压到同一行高度，不留额外 40px）。 */
+  #record-modal #amount-shortcut-col {
+    grid-column: 1 / 7;
+    grid-row: 2;
+    align-self: end;
+    overflow: hidden;
+  }
+  #record-modal #cur-record-col {
+    grid-column: 7 / -1;
+    grid-row: 2;
+    align-self: end;
+  }
+  #record-modal #cur-record-col .cur-combo .cur-search,
+  #record-modal #cur-record-col .cur-combo .cur-select {
+    height: 30px;
+    line-height: 28px;
+    font-size: 12px;
+  }
+  #record-modal #cur-record-col .cur-combo .cur-select {
+    background-position: calc(100% - 13px) 12px, calc(100% - 8px) 12px;
+  }
+  #record-modal #amount-shortcuts {
+    gap: 5px;
+    padding: 0;
+  }
+  #record-modal .amount-chip {
+    min-height: 26px;
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  /* 第三行：分类网格。20 个一级分类按 10 列 × 2 行排完，桌面一眼可见。 */
+  #record-modal #category-col {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+  #record-modal #category-grid {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    gap: 5px;
+    padding: 2px 0 3px;
+  }
+  #record-modal #category-grid .cat-item {
+    min-height: 0;
+    height: 60px;
+    gap: 2px;
+    padding: 4px 2px 3px;
+    border-radius: 9px;
+    font-size: 11px;
+  }
+  #record-modal #category-grid .cat-item-icon {
+    width: 28px;
+    height: 28px;
+  }
+  #record-modal #category-grid .cat-item-icon svg {
+    width: 28px;
+    height: 28px;
+  }
+  #record-modal #category-grid .cat-item-name {
+    font-size: 11px;
+  }
+  #record-modal #category-grid .cat-item-more {
+    top: 2px;
+    right: 3px;
+    min-width: 13px;
+    height: 13px;
+    line-height: 13px;
+    font-size: 9px;
+  }
+  #record-modal #category-col .cat-picked-hint {
+    margin: 3px 2px 0;
+    font-size: 11px;
+  }
+  #record-modal #category-col .recent-cats {
+    margin-bottom: 3px;
+  }
+  #record-modal #category-col .recent-cat-chip {
+    min-height: 22px;
+    padding: 2px 8px;
+    font-size: 11px;
+  }
+  /* 第四行：账户 / 时间 / 备注 / 不计入统计同排，所有字段一屏可见。 */
+  #record-modal #account-col {
+    grid-column: 1 / 4;
+    grid-row: 4;
+  }
+  #record-modal #to-account-wrap {
+    grid-column: 4 / 7;
+    grid-row: 4;
+  }
+  #record-modal #time-col {
+    grid-column: 7 / 10;
+    grid-row: 4;
+  }
+  #record-modal #note-col {
+    grid-column: 10 / -1;
+    grid-row: 4;
+  }
+  #record-modal #exclude-stats-col {
+    grid-column: 1 / -1;
+    grid-row: 5;
+    align-self: center;
+    padding-top: 2px;
+  }
+  #record-modal #exclude-stats-col .exclude-switch-text {
+    font-size: 12px;
+  }
+  #record-modal #exclude-stats-col .exclude-switch-hint {
+    display: inline;
+    margin: 0 0 0 8px;
+    font-size: 11px;
+  }
+  /* 运行时注入到 .row 末尾的「标签 / 分期」两列也纳入同一网格，避免错行。 */
+  #record-modal #record-form .row.g-3 > .mtc-field {
+    grid-column: span 6;
+    margin-top: 0;
+  }
+  #record-modal #mtc-form-tags {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin-top: 3px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  #record-modal #mtc-form-tags .mtc-chip {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  #record-modal .mtc-field .mtc-hint {
+    margin-top: 2px;
+    font-size: 10.5px;
+    line-height: 1.3;
+  }
+  #record-modal #mtc-inst-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin-top: 5px;
+  }
+  #record-modal .mtc-check-line {
+    font-size: 12px;
+  }
+  /* 借贷 / 转账的动态字段排进同一行网格，避免偶发展开时把弹窗撑出屏幕。 */
+  #record-modal #contact-col,
+  #record-modal #debt-direction-wrap,
+  #record-modal #debt-due-wrap,
+  #record-modal #debt-interest-wrap,
+  #record-modal #fee-wrap {
+    grid-column: span 3;
+  }
+  #record-modal #debt-voucher-wrap {
+    grid-column: 1 / -1;
+  }
+  #record-modal .modal-body .form-control,
+  #record-modal .modal-body .form-select {
+    min-height: 34px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+    font-size: 13px;
+  }
+  /* 转账动态卡片在桌面恢复普通行内标记，不再走手机端的整宽卡壳皮肤。 */
+  #record-modal .rk-acct-card {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+  }
+  #record-modal .rk-acct-tag,
+  #record-modal .rk-acct-amount {
+    display: none;
+  }
+
+  /* 较矮桌面（如 1316x800）再压一档，保证页脚保存按钮始终可见。 */
+  @media (max-height: 840px) {
+    #record-modal .record-dialog,
+    #record-modal .modal-content {
+      max-height: calc(100vh - 20px);
+    }
+    #record-modal .record-dialog {
+      margin: 10px auto;
+    }
+    #record-modal .modal-body {
+      padding-top: 6px !important;
+      padding-bottom: 6px !important;
+    }
+    #record-modal #category-grid .cat-item {
+      height: 54px;
+    }
+    #record-modal #category-grid .cat-item-icon,
+    #record-modal #category-grid .cat-item-icon svg {
+      width: 26px;
+      height: 26px;
+    }
+  }
+
+  /* 桌面记账以金额为主，分类和补充字段保持独立阅读节奏。 */
+  #record-modal .record-dialog {
+    max-width: min(1040px, calc(100vw - 40px));
+  }
+  #record-modal .modal-header,
+  #record-modal .modal-footer {
+    background: var(--surface);
+    border-color: var(--line);
+    padding-inline: 22px;
+  }
+  #record-modal .modal-title {
+    color: var(--text-main);
+    font-weight: 700;
+  }
+  #record-modal .modal-body {
+    background: var(--surface);
+  }
+  #record-modal #record-form {
+    column-gap: 12px;
+    row-gap: 10px;
+  }
+  #record-modal #record-form > .mb-3 {
+    display: block;
+    margin-bottom: 0 !important;
+    grid-column: 1 / 6;
+    align-self: center;
+  }
+  #record-modal #record-form > .mb-3 > .form-label {
+    padding: 0;
+    text-align: left;
+  }
+  #record-modal #record-form .form-label {
+    color: var(--text-main);
+    font-weight: 600;
+  }
+  #record-modal .rk-seg {
+    padding: 3px;
+    gap: 3px;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+  #record-modal #record-form .rk-seg .rk-seg-item {
+    flex: 1 1 0;
+    margin: 0;
+    padding: 7px 0;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    color: var(--text-main);
+    background: transparent;
+  }
+  #record-modal #record-form .rk-seg .btn-check:checked + .rk-seg-item {
+    border-color: var(--line-strong);
+    color: var(--brand-blue-ink);
+    background: var(--surface);
+    font-weight: 700;
+  }
+  #record-modal .rk-seg .btn-check:focus-visible + .rk-seg-item {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+  #record-modal #amount-col,
+  #record-modal #cur-record-col {
+    grid-column: 6 / -1;
+  }
+  #record-modal #amount-shortcut-col {
+    grid-column: 1 / 6;
+  }
+  #record-modal #amount-col .input-group-text,
+  #record-modal #amount {
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-main);
+    background: var(--surface-2);
+    border-color: var(--line-strong);
+  }
+  #record-modal #amount-hint:empty {
+    display: none;
+  }
+  #record-modal #record-form > .row.g-3 > #category-col {
+    padding: 10px 12px 8px !important;
+    border: 1px solid var(--line-strong);
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
+  #record-modal #category-grid {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #record-modal #category-grid .cat-item {
+    height: auto;
+    min-height: 60px;
+    gap: 3px;
+    padding: 5px 5px 4px;
+    border-radius: 8px;
+  }
+  #record-modal #category-grid .cat-item-icon,
+  #record-modal #category-grid .cat-item-icon svg,
+  #record-modal #category-grid .cat-item-icon .entity-badge {
+    width: 32px;
+    height: 32px;
+  }
+  #record-modal #category-grid .cat-item-name {
+    max-width: 100%;
+    color: var(--text-main);
+    font-size: 12px;
+    line-height: 1.15;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+  }
+  #record-modal #category-grid .cat-item-more {
+    top: 4px;
+    right: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  #record-modal #record-form:not(:has(#to-account-wrap:not(.d-none):not([hidden]))) #account-col {
+    grid-column: 1 / 5;
+  }
+  #record-modal #record-form:not(:has(#to-account-wrap:not(.d-none):not([hidden]))) #time-col {
+    grid-column: 5 / 8;
+  }
+  #record-modal #record-form:not(:has(#to-account-wrap:not(.d-none):not([hidden]))) #note-col {
+    grid-column: 8 / -1;
+  }
+  #record-modal #exclude-stats-col {
+    border-top: 1px solid var(--line);
+  }
+  #record-modal .exclude-switch-hint,
+  #record-modal .mtc-field .mtc-hint {
+    color: var(--text-main);
+  }
+  #record-modal .modal-footer .btn-primary {
+    min-width: 108px;
+    font-weight: 700;
+  }
+  #record-modal #record-form .row.g-3 > .mtc-field:has(#mtc-form-tags) {
+    grid-column: 1 / 7;
+    grid-row: 6;
+  }
+  #record-modal #record-form .row.g-3 > .mtc-field:has(#mtc-inst-grid) {
+    grid-column: 7 / -1;
+    grid-row: 6;
+  }
+  #record-modal .modal-footer #save-btn:not(:disabled) {
+    background: var(--brand-blue);
+    border-color: var(--brand-blue);
+    color: #fff;
+  }
+  #record-modal .modal-footer #save-btn:not(:disabled):hover {
+    filter: brightness(0.92);
+  }
+}

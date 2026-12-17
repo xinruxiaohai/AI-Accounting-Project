@@ -948,6 +948,7 @@
     var url = requestUrl(input);
     var method = requestMethod(input, init);
     var isWrite = method === "POST" || method === "PUT" || method === "PATCH";
+    var isMutation = isWrite || method === "DELETE";
     var nextInit = init;
 
     if (P.enabled && isWrite && /^\/api\/(accounts|records)(?:\/|\?|$)/.test(url)) {
@@ -969,7 +970,7 @@
       try {
         promise.then(function (response) {
           observeResponse(url, response);
-          if (P.enabled && isWrite && response && response.ok &&
+          if (P.enabled && isMutation && response && response.ok &&
               /^\/api\/(accounts|records)(?:\/|\?|$)/.test(url)) {
             window.setTimeout(loadNetWorth, 500);
           }

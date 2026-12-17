@@ -1955,7 +1955,7 @@
       copyBtn.addEventListener("click", copyUid);
     }
 
-    // v0.12.7：头像点击上传 + 信息行跳转设置/提示
+    // v0.12.7：头像点击上传 + 个人中心信息行操作
     var avatarPick = document.getElementById("profile-avatar-btn");
     var avatarInput = document.getElementById("profile-avatar-input");
     if (avatarPick && avatarInput) {
@@ -1967,6 +1967,54 @@
       });
     }
     if (profileEl) {
+      var editor = document.getElementById("profile-nickname-editor");
+      var form = document.getElementById("profile-nickname-form");
+      var input = document.getElementById("profile-nickname-input");
+      var cancel = document.getElementById("profile-nickname-cancel");
+      var submit = form.querySelector('[type="submit"]');
+      var nicknameControls = profileEl.querySelectorAll('[data-profile-action="nickname"]');
+      var nicknameTrigger;
+
+      function setNicknameEditorOpen(open) {
+        editor.hidden = !open;
+        nicknameControls.forEach(function (control) {
+          control.setAttribute("aria-expanded", String(open));
+        });
+      }
+
+      function closeNicknameEditor(restoreFocus) {
+        setNicknameEditorOpen(false);
+        setSettingsMessage("profile-nickname-error", "");
+        if (restoreFocus && nicknameTrigger) {
+          nicknameTrigger.focus();
+        }
+        nicknameTrigger = null;
+      }
+
+      cancel.addEventListener("click", function () {
+        closeNicknameEditor(true);
+      });
+      profileEl.addEventListener("hidden.bs.modal", function () {
+        closeNicknameEditor(false);
+      });
+      form.addEventListener("submit", async function (event) {
+        event.preventDefault();
+        if (submit.disabled) return;
+        setSettingsMessage("profile-nickname-error", "");
+        submit.disabled = true;
+        cancel.disabled = true;
+        try {
+          await updateNickname(input.value.trim());
+          closeNicknameEditor(!editor.hidden);
+          showFunnyToast("昵称已保存");
+        } catch (error) {
+          if (!editor.hidden) setSettingsMessage("profile-nickname-error", error.message);
+        } finally {
+          submit.disabled = false;
+          cancel.disabled = false;
+        }
+      });
+
       profileEl.addEventListener("click", function (event) {
         var row = event.target.closest("[data-profile-action]");
         if (!row) {
@@ -1974,9 +2022,12 @@
         }
         var action = row.getAttribute("data-profile-action");
         if (action === "nickname") {
-          openSettingsAt("personal", "settings-nickname");
-        } else if (action === "email") {
-          openSettingsAt("account");
+          if (editor.hidden) {
+            nicknameTrigger = row;
+            input.value = (getUser() || {}).nickname || "";
+            setNicknameEditorOpen(true);
+          }
+          input.focus();
         } else if (action === "phone") {
           // v0.15：手机号改成独立磨砂 Modal，已绑定可直接修改，未绑定即绑定点
           openPhoneModal();
@@ -1984,15 +2035,11 @@
           if (typeof toast === "function") {
             toast("会员体系正在筹备中，先把账记明白更重要", "info");
           }
-        } else if (action === "wechat" || action === "qq") {
-          if (typeof toast === "function") {
-            toast("微信 / QQ 绑定暂未开放，敬请期待", "info");
-          }
         }
       });
       profileEl.addEventListener("keydown", function (event) {
         var row = event.target.closest && event.target.closest("[data-profile-action]");
-        if (row && (event.key === "Enter" || event.key === " ")) {
+        if (row && row.getAttribute("role") === "button" && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
           row.click();
         }
@@ -2068,39 +2115,36 @@
     }
   }
 
-  function saveNickname() {
-    var input = document.getElementById("settings-nickname");
-    if (!input) {
-      return;
-    }
-    setSettingsMessage("settings-nickname-error", "");
-    fetch("/api/auth/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nickname: input.value.trim() }),
-    })
-      .then(function (response) {
-        return response.json().then(function (data) {
-          return { ok: response.ok, data: data };
-        });
-      })
-      .then(function (result) {
-        if (!result.ok) {
-          setSettingsMessage("settings-nickname-error", result.data.error || "保存失败");
-          return;
-        }
-        var user = result.data.user || {};
-        try {
-          localStorage.setItem(USER_KEY, JSON.stringify(user));
-        } catch (error) {
-          /* 忽略 */
-        }
-        updateSidebarUser();
-        showFunnyToast("昵称已保存");
-      })
-      .catch(function () {
-        setSettingsMessage("settings-nickname-error", "网络异常，请重试");
+  async function updateNickname(nickname) {
+    var response;
+    var data;
+    try {
+      response = await fetch("/api/auth/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ nickname: nickname }),
       });
+      data = await response.json();
+    } catch (error) {
+      throw new Error("网络异常，请重试");
+    }
+    if (!response.ok || !data.user) {
+      throw new Error(data.error || "保存失败");
+    }
+    localStorage.setItem(USER_KEY, JSON.stringify(data.user));
+    updateSidebarUser();
+  }
+
+  async function saveNickname() {
+    var input = document.getElementById("settings-nickname");
+    if (!input) return;
+    setSettingsMessage("settings-nickname-error", "");
+    try {
+      await updateNickname(input.value.trim());
+      showFunnyToast("昵称已保存");
+    } catch (error) {
+      setSettingsMessage("settings-nickname-error", error.message);
+    }
   }
 
   function changePassword() {

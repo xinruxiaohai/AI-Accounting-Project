@@ -6258,16 +6258,20 @@ def recent_7_days(user_id=None):
     today = datetime.date.today()
     days = [today - datetime.timedelta(days=offset) for offset in range(6, -1, -1)]
     start, end = days[0].isoformat(), days[-1].isoformat()
+    # 上界用半开区间：records.date 实际可能存 'YYYY-MM-DD HH:MM'，
+    # 字符串比较下 'YYYY-MM-DD HH:MM' <= 'YYYY-MM-DD' 为假，会把当天记录整片漏掉。
+    # 故 SQL 上界取「末日 +1 天」，返回体 "to" 仍保持末日本身，前端契约不变。
+    end_exclusive = (days[-1] + datetime.timedelta(days=1)).isoformat()
     conn = get_conn()
     try:
         rows = conn.execute(
             "SELECT date, type, COALESCE(SUM(amount), 0) AS total "
             "  FROM records "
             " WHERE user_id = ? AND deleted_at IS NULL "
-            "   AND type IN ('income', 'expense') AND date >= ? AND date <= ? "
+            "   AND type IN ('income', 'expense') AND date >= ? AND date < ? "
             "   AND (exclude_from_stats IS NULL OR exclude_from_stats = 0) "
             " GROUP BY date, type",
-            (uid, start, end),
+            (uid, start, end_exclusive),
         ).fetchall()
     finally:
         conn.close()
@@ -6275,7 +6279,10 @@ def recent_7_days(user_id=None):
     totals = {}
     for row in rows:
         key = (str(row["date"])[:10], row["type"])
-        totals[key] = round(float(row["total"] or 0), 2)
+        # 同一天可能存在多种 date 串（老数据 'YYYY-MM-DD' 与新数据 'YYYY-MM-DD HH:MM'
+        # 并存），GROUP BY date 会把它们拆成多组；这里必须按「日期 + 类型」累加，
+        # 直接赋值会让后者覆盖前者，丢掉当天的部分记录（与统计口径不一致）。
+        totals[key] = round(totals.get(key, 0.0) + float(row["total"] or 0), 2)
     return {
         "from": start,
         "to": end,
