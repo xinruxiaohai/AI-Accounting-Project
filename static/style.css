@@ -21077,3 +21077,176 @@ body:is(
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
 }
+
+/* 分类 / 账户图标设置：统一图标库与预览面板的视觉层级。 */
+:is(#settings-modal, #zhz-subpage-root) .icon-picker-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(224px, 34%);
+  gap: 14px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-library,
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-title {
+  margin: 0 0 9px;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-picker-field {
+  color: var(--text-main);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(82px, 100%), 1fr));
+  grid-auto-rows: minmax(76px, auto);
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-library .icon-picker-actions {
+  gap: 6px;
+  margin-top: 10px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-library .settings-icon-preview {
+  margin-top: 8px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-tile {
+  position: relative;
+  gap: 5px;
+  min-height: 76px;
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-tile:hover {
+  border-color: var(--brand-blue);
+  transform: none;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-tile.is-active {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand-blue);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-tile.is-active::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--brand-blue);
+  content: "";
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-tile:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: -3px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-thumb {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-thumb img {
+  width: 30px;
+  height: 30px;
+  object-fit: contain;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-thumb .icon-choice-fallback {
+  max-width: 23px;
+  max-height: 23px;
+  color: var(--brand-blue-ink);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-choice-label {
+  color: var(--text-main);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-content: start;
+  align-self: start;
+  width: auto;
+  gap: 8px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel > :not(.icon-preview-slot) {
+  grid-column: 1 / -1;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-title {
+  margin-bottom: 0;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-slot {
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0;
+  padding: 6px 4px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  text-align: center;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-frame {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-sample {
+  min-width: 0;
+  margin: 2px 0 0;
+  padding-top: 8px;
+  border-top-style: solid;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel #icon-preview-sample-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-hint {
+  margin: 0;
+}
+
+@media (max-width: 640px) {
+  :is(#settings-modal, #zhz-subpage-root) .icon-picker-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+@media (max-width: 360px) {
+  :is(#settings-modal, #zhz-subpage-root) .icon-preview-panel .icon-preview-frame {
+    max-width: 100%;
+  }
+}

@@ -272,6 +272,10 @@
       return;
     }
     if (!state.moved) return;
+    if (state.modal?.id === "settings-modal" && els.box) {
+      els.box.setAttribute("role", "dialog");
+      els.box.setAttribute("aria-modal", "true");
+    }
     if (state.anchor && state.anchor.parentNode) {
       state.anchor.parentNode.insertBefore(state.moved, state.anchor);
       state.anchor.parentNode.removeChild(state.anchor);
@@ -535,6 +539,11 @@
       if (state.active && els.back) els.back.focus({ preventScroll: true });
     });
 
+    if (!custom && modal.id === "settings-modal") {
+      els.box.setAttribute("role", "main");
+      els.box.removeAttribute("aria-modal");
+      modal.dispatchEvent(new Event("shown.bs.modal", { bubbles: true }));
+    }
     if (typeof opts.onShow === "function") {
       try {
         opts.onShow(els.box, host || modal);
@@ -550,6 +559,13 @@
   function bindEvents() {
     els.back.addEventListener("click", function (event) {
       event.preventDefault();
+      requestClose();
+    });
+
+    els.box.addEventListener("click", function (event) {
+      if (!event.target.closest('.settings-page-dialog [data-bs-dismiss="modal"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
       requestClose();
     });
 

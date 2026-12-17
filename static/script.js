@@ -2569,6 +2569,10 @@ function saveSettings() {
     mascotSay("settings_ok", { delay: 260 });
   }
   // v0.11.7：设置搬进独立弹窗，保存完顺手收起
+  if (window.ZhzSubpage?.isOpen() && document.querySelector("#zhz-subpage-root .settings-page-dialog")) {
+    window.ZhzSubpage.close();
+    return;
+  }
   if (window.bootstrap) {
     const modalElement = $("settings-modal");
     if (modalElement) {
@@ -8393,8 +8397,9 @@ function openSettingsHelpTab() {
     openHelpModal();
     return;
   }
+  const settingsContent = () => document.querySelector("#zhz-subpage-root .settings-page-dialog") || modal;
   const reveal = function () {
-    const tab = modal.querySelector('[data-settings-tab="help"]');
+    const tab = settingsContent().querySelector('[data-settings-tab="help"]');
     if (tab) {
       // auth-v012.js 的 bindSettingsTabs() 已给所有 Tab 绑了 click，复用它切 pane
       tab.click();
@@ -8404,7 +8409,7 @@ function openSettingsHelpTab() {
       block.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
-  if (modal.classList.contains("show")) {
+  if (modal.classList.contains("show") || settingsContent() !== modal) {
     reveal();
   } else {
     modal.addEventListener("shown.bs.modal", reveal, { once: true });
@@ -9724,7 +9729,22 @@ function iconTargetNames() {
   });
 }
 
+function syncIconPreviewCategories() {
+  const select = $("icon-preview-category");
+  if (!select) return;
+  const current = select.value;
+  const names = new Set((state.categories || []).map(function (item) {
+    return item.name;
+  }).filter(Boolean));
+  select.replaceChildren(new Option("跟随左侧图标选择", ""));
+  names.forEach(function (name) {
+    select.add(new Option(name, name));
+  });
+  if (names.has(current)) select.value = current;
+}
+
 function renderIconSettings() {
+  syncIconPreviewCategories();
   const target = $("icon-target");
   const choice = $("icon-choice");
   if (!target || !choice) {
@@ -9930,11 +9950,20 @@ function renderIconPreview() {
       delete node.dataset.previewBroken;
     }
   });
-  const slotStates = [
-    fillIconPreviewSlot($("icon-preview-list"), path),
-    fillIconPreviewSlot($("icon-preview-large"), path),
-    fillIconPreviewSlot($("icon-preview-sample-icon"), path),
+  const previewCategory = $("icon-preview-category")?.value || "";
+  const previewSlots = [
+    [$("icon-preview-list"), 30],
+    [$("icon-preview-large"), 64],
+    [$("icon-preview-sample-icon"), 22],
   ];
+  const slotStates = previewSlots.map(function (entry) {
+    const [slot, size] = entry;
+    if (previewCategory && slot) {
+      slot.innerHTML = entityIconHtml("category", previewCategory, size);
+      return "ok";
+    }
+    return fillIconPreviewSlot(slot, path);
+  });
   const broken = slotStates.indexOf("broken") !== -1;
   /* v0.14.1 硬断言：点左侧任一图标后，右侧三个预览槽必须真的含 <img> 或 <svg>。
    * 历史 Bug 是槽里塞了纯文字「默认」，看起来就像预览坏了 —— 这里兜底补真实 SVG。 */
@@ -9946,11 +9975,14 @@ function renderIconPreview() {
   });
   const sampleText = $("icon-preview-sample-text");
   if (sampleText) {
-    sampleText.textContent = name || (kind === "account" ? "示例账户" : "示例分类");
+    sampleText.textContent = previewCategory || name || (kind === "account" ? "示例账户" : "示例分类");
   }
   const hint = $("icon-preview-hint");
   if (hint) {
-    if (selected && broken) {
+    if (previewCategory) {
+      hint.textContent = "正在预览「" + previewCategory + "」当前使用的图标";
+      delete hint.dataset.state;
+    } else if (selected && broken) {
       hint.textContent =
         "这张图标文件已损坏或过小（1×1 占位图），已显示默认图形；请用下方「上传图标」换一张 ≥64×64 的图片";
       hint.dataset.state = "is-broken";
@@ -10058,6 +10090,7 @@ function bindIconSettings() {
     return;
   }
   $("icon-kind").addEventListener("change", renderIconSettings);
+  $("icon-preview-category")?.addEventListener("change", renderIconPreview);
   $("icon-target").addEventListener("change", function () {
     syncIconChoiceToApplied();
     renderIconChoiceGrid();

@@ -2307,7 +2307,7 @@
 <!-- ================= v0.11.7：系统设置（独立居中大弹窗） ================= -->
 <div class="modal fade" id="settings-modal" tabindex="-1" aria-labelledby="settings-modal-title"
      aria-hidden="true" data-bs-keyboard="true">
-  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+  <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable settings-page-dialog">
     <div class="modal-content">
       <div class="modal-header">
         <h5 class="modal-title" id="settings-modal-title">系统设置</h5>
@@ -2735,9 +2735,27 @@
             <select class="d-none" id="icon-choice"></select>
             <!-- v0.14.0：左边图标网格 + 右边固定实时预览面板（30x30 列表位 / 64x64 大号位） -->
             <div class="icon-picker-body">
-              <div class="icon-choice-grid" id="icon-choice-grid" role="listbox" aria-label="选择图标"></div>
+              <section class="icon-library" aria-labelledby="icon-library-title">
+                <p class="icon-preview-title" id="icon-library-title">图标库</p>
+                <div class="icon-choice-grid" id="icon-choice-grid" role="listbox" aria-label="选择图标"></div>
+                <div class="icon-picker-actions">
+                  <button class="btn btn-primary btn-sm" type="button" id="icon-save">应用图标</button>
+                  <button class="btn btn-outline-secondary btn-sm" type="button" id="icon-reset">恢复默认</button>
+                  <label class="btn btn-outline-secondary btn-sm mb-0 icon-upload-btn">上传图标
+                    <input id="icon-upload" type="file" accept="image/*" hidden>
+                  </label>
+                </div>
+                <div class="settings-icon-preview" id="icon-preview"></div>
+                <p class="settings-error" id="icon-error" hidden></p>
+              </section>
               <aside class="icon-preview-panel" aria-label="图标实时预览">
                 <p class="icon-preview-title">实时预览</p>
+                <label class="icon-picker-field mb-2">
+                  <span>分类</span>
+                  <select class="form-select form-select-sm" id="icon-preview-category">
+                    <option value="">跟随左侧图标选择</option>
+                  </select>
+                </label>
                 <div class="icon-preview-slot">
                   <div class="icon-preview-frame icon-preview-frame-list">
                     <span class="icon-preview-thumb" id="icon-preview-list"></span>
@@ -2763,15 +2781,6 @@
                 <p class="icon-preview-hint" id="icon-preview-hint">点左侧图标即可预览实际效果</p>
               </aside>
             </div>
-            <div class="icon-picker-actions">
-              <button class="btn btn-primary btn-sm" type="button" id="icon-save">应用图标</button>
-              <button class="btn btn-outline-secondary btn-sm" type="button" id="icon-reset">恢复默认</button>
-              <label class="btn btn-outline-secondary btn-sm mb-0 icon-upload-btn">上传图标
-                <input id="icon-upload" type="file" accept="image/*" hidden>
-              </label>
-            </div>
-            <div class="settings-icon-preview" id="icon-preview"></div>
-            <p class="settings-error" id="icon-error" hidden></p>
           </div>
           <p class="settings-hint">自定义图标仅影响当前设备显示，不改变账本底层数据。</p>
           <p class="settings-error" id="settings-error" hidden></p>
@@ -2973,6 +2982,7 @@
       </div>
     </div>
   </div>
+</div>
 <!-- ================= v0.14.0-FIX：意见反馈（磨砂 Modal，复用全局 app-modal 组件） ================= -->
 <div class="app-modal" id="feedback-modal" role="dialog" aria-modal="true"
      aria-labelledby="feedback-modal-title" hidden>
