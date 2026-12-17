@@ -41,25 +41,35 @@ _MIGRATION_BACKUP_FILE = ""
 # v0.14.0：科学重构默认分类体系（替换 v0.13 及以前的「早餐/午餐/晚餐」「地铁/公交」等拍脑袋分组）。
 # 「其他」必须保留：它是 DEFAULT_CATEGORY，脏分类清洗与老账单兜底都挂到它下面。
 CATEGORY_SEEDS = [
-    ("餐饮", ["三餐", "外卖", "零食饮料", "下馆子"]),
-    ("交通", ["公交地铁", "打车", "加油/停车"]),
-    ("购物", ["日用品", "衣服鞋包"]),
-    ("居住", ["房租", "水电燃气", "物业"]),
-    ("娱乐", ["游戏", "电影", "演出展览"]),
-    ("医疗", ["药品", "门诊挂号", "体检"]),
-    ("教育", ["学费", "书籍", "培训课程"]),
-    ("人情", ["红包", "送礼"]),
-    ("宠物", ["宠物食品", "宠物医疗", "宠物用品"]),
-    ("运动", ["健身", "运动装备", "场馆场地"]),
-    ("美容", ["护肤美妆", "理发", "医美"]),
-    ("数码", ["手机", "电脑", "影音配件"]),
-    ("汽车", ["保养维修", "洗车美容", "配件改装", "年检"]),
+    ("餐饮", ["三餐", "外卖", "零食饮料", "下馆子", "早餐", "夜宵", "水果生鲜"]),
+    ("交通", ["公交地铁", "打车", "加油/停车", "过路费", "充电", "租车"]),
+    ("购物", ["日用品", "衣服鞋包", "家居日用", "运动户外"]),
+    ("居住", ["房租", "水电燃气", "物业", "房贷", "维修"]),
+    ("娱乐", ["游戏", "电影", "演出展览", "密室桌游", "网吧"]),
+    ("医疗", ["药品", "门诊挂号", "体检", "牙科", "眼科", "住院"]),
+    ("教育", ["学费", "书籍", "培训课程", "考试报名", "文具"]),
+    ("人情", ["红包", "送礼", "请客", "随礼"]),
+    ("宠物", ["宠物食品", "宠物医疗", "宠物用品", "宠物美容", "宠物寄养"]),
+    ("运动", ["健身", "运动装备", "场馆场地", "游泳", "球类"]),
+    ("美容", ["护肤美妆", "理发", "医美", "美甲", "香水"]),
+    ("数码", ["手机", "电脑", "影音配件", "平板", "耳机"]),
+    ("汽车", ["保养维修", "洗车美容", "配件改装", "年检", "停车费", "车贷"]),
     ("通讯", ["话费", "宽带", "流量"]),
-    ("订阅", ["会员订阅", "软件服务", "云存储"]),
-    ("旅行", ["机票酒店", "景点门票", "旅行团"]),
-    ("税费", ["个人所得税", "印花税", "其他税费"]),
-    ("保险", ["意外保险", "车辆保险", "人寿保险"]),
-    ("母婴", ["奶粉辅食", "纸尿裤", "玩具早教"]),
+    ("订阅", ["会员订阅", "软件服务", "云存储", "音乐会员", "视频会员"]),
+    ("旅行", ["机票酒店", "景点门票", "旅行团", "签证", "旅行装备"]),
+    ("税费", ["个人所得税", "印花税", "其他税费", "增值税", "消费税"]),
+    ("保险", ["意外保险", "车辆保险", "人寿保险", "健康保险", "家财险"]),
+    ("母婴", ["奶粉辅食", "纸尿裤", "玩具早教", "产检", "月子中心", "儿童教育"]),
+    ("办公", ["办公用品", "打印复印", "快递物流", "团建聚餐"]),
+    ("家政", ["保洁", "搬家", "保姆月嫂", "家电维修"]),
+    ("家装", ["装修", "家具", "家电", "建材"]),
+    ("烟酒", ["香烟", "酒水", "茶叶"]),
+    ("咖啡饮品", ["咖啡", "奶茶", "果汁饮品"]),
+    ("金融", ["手续费", "利息支出", "还款", "投资亏损"]),
+    ("捐赠", ["慈善捐赠", "公益"]),
+    ("罚款", ["交通罚款", "违约金"]),
+    ("收藏", ["潮玩手办", "邮票钱币", "艺术品"]),
+    ("婚恋", ["婚礼", "彩礼", "婚戒"]),
     ("其他", []),
 ]
 
@@ -769,6 +779,11 @@ INCOME_CATEGORY_SEEDS = (
     "投资理财",
     "退款/报销",
     "红包/礼金",
+    "奖金津贴",
+    "租金收入",
+    "经营所得",
+    "稿费版权",
+    "退税",
     "其他收入",
 )
 
@@ -854,6 +869,81 @@ V0153_NEW_DEFAULT_CATEGORIES = frozenset(
         "玩具早教",
     }
 )
+
+# v0.16.33.2：分类体系再扩充（20 组 → 30 组 + 新增收入分类）。
+# 只给存量用户补「本轮新增」的名字，不重跑全量补种，避免复活用户删过的旧分类。
+TAXONOMY_V016331_MIGRATION_KEY = "taxonomy_v016331"
+V016331_NEW_INCOME_CATEGORIES = frozenset(
+    {
+        "奖金津贴",
+        "租金收入",
+        "经营所得",
+        "稿费版权",
+        "退税",
+    }
+)
+V016331_NEW_DEFAULT_CATEGORIES = frozenset(
+    {
+        # 新增一级分类
+        "办公", "家政", "家装", "烟酒", "咖啡饮品", "金融", "捐赠", "罚款", "收藏", "婚恋",
+        # 餐饮
+        "早餐", "夜宵", "水果生鲜",
+        # 交通
+        "过路费", "充电", "租车",
+        # 购物
+        "家居日用", "运动户外",
+        # 居住
+        "房贷", "维修",
+        # 娱乐
+        "密室桌游", "网吧",
+        # 医疗
+        "牙科", "眼科", "住院",
+        # 教育
+        "考试报名", "文具",
+        # 人情
+        "请客", "随礼",
+        # 宠物
+        "宠物美容", "宠物寄养",
+        # 运动
+        "游泳", "球类",
+        # 美容
+        "美甲", "香水",
+        # 数码
+        "平板", "耳机",
+        # 汽车
+        "停车费", "车贷",
+        # 订阅
+        "音乐会员", "视频会员",
+        # 旅行
+        "签证", "旅行装备",
+        # 税费
+        "增值税", "消费税",
+        # 保险
+        "健康保险", "家财险",
+        # 母婴
+        "产检", "月子中心", "儿童教育",
+        # 办公
+        "办公用品", "打印复印", "快递物流", "团建聚餐",
+        # 家政
+        "保洁", "搬家", "保姆月嫂", "家电维修",
+        # 家装
+        "装修", "家具", "家电", "建材",
+        # 烟酒
+        "香烟", "酒水", "茶叶",
+        # 咖啡饮品
+        "咖啡", "奶茶", "果汁饮品",
+        # 金融
+        "手续费", "利息支出", "还款", "投资亏损",
+        # 捐赠
+        "慈善捐赠", "公益",
+        # 罚款
+        "交通罚款", "违约金",
+        # 收藏
+        "潮玩手办", "邮票钱币", "艺术品",
+        # 婚恋
+        "婚礼", "彩礼", "婚戒",
+    }
+) | V016331_NEW_INCOME_CATEGORIES
 
 
 def _expense_category_map():
@@ -1099,6 +1189,65 @@ def _migrate_v0153_new_categories(conn):
     )
     if added:
         print("[v0.15.3] 存量用户补种新默认分类 %d 条" % added, flush=True)
+    return added
+
+
+def _migrate_v016331_new_categories(conn):
+    """v0.16.33.2：给存量用户补「本轮新增的」默认分类（幂等，只补新增名）。
+
+    与 v0.15.3 同一策略：不重跑全量补种，避免复活用户主动删掉的旧分类。
+    新增项包含 10 个一级支出分类及其二级子类，以及 5 个收入分类。
+    """
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations ("
+        "  name TEXT PRIMARY KEY, applied_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+    )
+    done = conn.execute(
+        "SELECT 1 FROM schema_migrations WHERE name = ?",
+        (TAXONOMY_V016331_MIGRATION_KEY,),
+    ).fetchone()
+    if done is not None:
+        return 0
+
+    user_ids = [
+        row["id"]
+        for row in conn.execute(
+            "SELECT DISTINCT user_id AS id FROM categories ORDER BY user_id"
+        )
+    ]
+    added = 0
+    for uid in user_ids:
+        base = conn.execute(
+            "SELECT COALESCE(MAX(id), 0) AS m FROM categories WHERE user_id = ?", (uid,)
+        ).fetchone()["m"]
+        for top_name, children in CATEGORY_SEEDS:
+            if top_name not in V016331_NEW_DEFAULT_CATEGORIES:
+                continue
+            top_id = _ensure_category(conn, top_name, None, "expense", uid)
+            for child_name in children:
+                if child_name not in V016331_NEW_DEFAULT_CATEGORIES:
+                    continue
+                _ensure_category(conn, child_name, top_id, "expense", uid)
+        for name in INCOME_CATEGORY_SEEDS:
+            if name in V016331_NEW_INCOME_CATEGORIES:
+                _ensure_category(conn, name, None, "income", uid)
+        fresh = conn.execute(
+            "SELECT COUNT(*) AS n FROM categories WHERE user_id = ? AND id > ?",
+            (uid, base),
+        ).fetchone()["n"]
+        if fresh:
+            conn.execute(
+                "UPDATE categories SET sort_order = id WHERE user_id = ? AND id > ?",
+                (uid, base),
+            )
+            added += fresh
+
+    conn.execute(
+        "INSERT OR REPLACE INTO schema_migrations (name) VALUES (?)",
+        (TAXONOMY_V016331_MIGRATION_KEY,),
+    )
+    if added:
+        print("[v0.16.33.2] 存量用户补种新默认分类 %d 条" % added, flush=True)
     return added
 
 
@@ -3158,6 +3307,8 @@ def init_db():
             _migrate_v0140_taxonomy(conn)
             # v0.15.3：给存量用户补本轮新增的默认分类（只补新增项，不复活用户删过的）
             _migrate_v0153_new_categories(conn)
+            # v0.16.33.2：分类再扩充（10 组支出 + 5 个收入），只给存量用户补新增名
+            _migrate_v016331_new_categories(conn)
             _seed_categories(conn, ADMIN_USER_ID)
             _seed_income_categories(conn, ADMIN_USER_ID)
             _seed_accounts(conn)

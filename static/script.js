@@ -9510,6 +9510,21 @@ const ICON_PATHS = {
 /* v0.15.2 · 分类关键词 → key（具体长词在前，避免被短词抢先命中）。
    iconKeyOf 仍返回字符串 key，categories.icon_key 语义与表结构不变。 */
 const CATEGORY_ICON_RULES = [
+  /* v0.16.33.2：新增分类关键词（放在最前，避免被后面的泛词抢走） */
+  ["办公用品", "shopping"], ["打印复印", "shopping"], ["快递物流", "transport"], ["团建聚餐", "social"], ["办公", "shopping"],
+  ["保洁", "home"], ["搬家", "home"], ["保姆月嫂", "home"], ["家政", "home"],
+  ["家装", "renovation"], ["家具", "home"], ["家电", "digital"],
+  ["香烟", "tobacco"], ["酒水", "tobacco"], ["茶叶", "tobacco"], ["烟酒", "tobacco"],
+  ["果汁饮品", "milktea"], ["咖啡饮品", "coffee"],
+  ["利息支出", "fee"], ["金融", "fee"], ["交通罚款", "fee"], ["违约金", "fee"], ["罚款", "fee"],
+  ["收藏", "shopping"], ["潮玩手办", "shopping"], ["邮票钱币", "shopping"], ["艺术品", "shopping"],
+  ["婚恋", "social"], ["婚礼", "social"], ["彩礼", "gift"], ["婚戒", "gift"], ["随礼", "gift"],
+  ["密室桌游", "game"], ["网吧", "game"], ["游泳", "sports"], ["球类", "sports"],
+  ["牙科", "medical"], ["眼科", "medical"], ["住院", "medical"], ["考试报名", "study"], ["文具", "study"],
+  ["美甲", "beauty"], ["香水", "beauty"], ["平板", "digital"], ["耳机", "digital"],
+  ["车贷", "car"], ["签证", "travel"], ["旅行装备", "travel"], ["增值税", "tax"], ["消费税", "tax"],
+  ["家财险", "insurance"], ["产检", "baby"], ["月子中心", "baby"], ["儿童教育", "baby"],
+  ["经营所得", "salary"], ["稿费版权", "bonus"], ["退税", "refund"],
   ["早餐", "breakfast"], ["早饭", "breakfast"], ["午餐", "lunch"], ["午饭", "lunch"], ["晚餐", "dinner"], ["晚饭", "dinner"], ["夜宵", "dinner"],
   ["外卖", "takeout"], ["咖啡", "coffee"], ["星巴克", "coffee"], ["奶茶", "milktea"], ["茶饮", "milktea"],
   ["零食", "snack"], ["生鲜", "fresh"], ["水果", "fresh"], ["蔬菜", "fresh"], ["超市", "supermarket"], ["便利店", "supermarket"],
@@ -10474,8 +10489,44 @@ function bindEvents() {
   if ($("inv-form")) {
     $("inv-form").addEventListener("submit", submitInvForm);
   }
+  if ($("inv-image-pick")) {
+    $("inv-image-pick").addEventListener("click", function () {
+      if ($("inv-image-input")) {
+        $("inv-image-input").click();
+      }
+    });
+  }
+  if ($("inv-image-input")) {
+    $("inv-image-input").addEventListener("change", function () {
+      const file = this.files && this.files[0];
+      if (file) {
+        uploadInvImage(file);
+      }
+    });
+  }
+  if ($("inv-image-clear")) {
+    $("inv-image-clear").addEventListener("click", function () {
+      renderInvImagePreview("");
+      if ($("inv-image-input")) {
+        $("inv-image-input").value = "";
+      }
+    });
+  }
+  if ($("inv-image-preview")) {
+    $("inv-image-preview").addEventListener("click", function () {
+      const path = ($("inv-image-path") || {}).value || "";
+      if (path) {
+        openImagePreview(path);
+      }
+    });
+  }
   if ($("inv-list")) {
     $("inv-list").addEventListener("click", function (event) {
+      const thumb = event.target.closest("[data-inv-image]");
+      if (thumb) {
+        openImagePreview(thumb.getAttribute("data-inv-image"));
+        return;
+      }
       const edit = event.target.closest("[data-inv-edit]");
       if (edit) {
         const id = edit.getAttribute("data-inv-edit");
@@ -12869,6 +12920,13 @@ function invCardHtml(item) {
   const extra = extraParts.length
     ? '<div class="inv-extra">' + escapeHtml(extraParts.join(" · ")) + "</div>"
     : "";
+  const image = item.image_path
+    ? '<div class="inv-thumb-row"><img class="inv-thumb" src="' +
+      escapeHtml(item.image_path) +
+      '" alt="发票图片" loading="lazy" data-inv-image="' +
+      escapeHtml(item.image_path) +
+      '"></div>'
+    : "";
   const actions =
     '<div class="stat-card-actions">' +
     '<button type="button" class="btn btn-sm btn-outline-secondary" data-inv-edit="' +
@@ -12898,6 +12956,7 @@ function invCardHtml(item) {
     meta +
     moneyRow +
     extra +
+    image +
     actions +
     "</div>"
   );
@@ -12917,6 +12976,68 @@ function renderInvoiceList() {
   list.innerHTML = invCache.map(invCardHtml).join("");
 }
 
+function renderInvImagePreview(path) {
+  const safePath = String(path || "").trim();
+  const hidden = $("inv-image-path");
+  const preview = $("inv-image-preview");
+  const name = $("inv-image-name");
+  const clear = $("inv-image-clear");
+  if (hidden) {
+    hidden.value = safePath;
+  }
+  if (preview) {
+    if (safePath) {
+      preview.src = safePath;
+      preview.hidden = false;
+    } else {
+      preview.removeAttribute("src");
+      preview.hidden = true;
+    }
+  }
+  if (name) {
+    name.textContent = safePath ? "已上传" : "未上传";
+  }
+  if (clear) {
+    clear.hidden = !safePath;
+  }
+}
+
+async function uploadInvImage(file) {
+  if (!file) {
+    return;
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    toastValidation("发票图片不能超过 5MB");
+    return;
+  }
+  const form = new FormData();
+  form.append("file", file);
+  const pick = $("inv-image-pick");
+  if (pick) {
+    pick.disabled = true;
+    pick.textContent = "上传中…";
+  }
+  try {
+    const data = await api("/api/upload", { method: "POST", body: form }, 30000);
+    if (!data || !data.url) {
+      throw new Error("图片上传失败");
+    }
+    renderInvImagePreview(data.url);
+    toast("发票图片已上传", "success");
+  } catch (error) {
+    toast(error.message || "图片上传失败", "error");
+  } finally {
+    if (pick) {
+      pick.disabled = false;
+      pick.textContent = "上传图片";
+    }
+    const input = $("inv-image-input");
+    if (input) {
+      input.value = "";
+    }
+  }
+}
+
 function openInvForm(invoice) {
   const form = $("inv-form");
   if (!form) {
@@ -12934,6 +13055,11 @@ function openInvForm(invoice) {
   $("inv-tax").value = invoice ? invoice.tax_no || "" : "";
   $("inv-account").value = invoice ? invoice.account || "" : "";
   $("inv-remark").value = invoice ? invoice.remark || "" : "";
+  const imageInput = $("inv-image-input");
+  if (imageInput) {
+    imageInput.value = "";
+  }
+  renderInvImagePreview(invoice ? invoice.image_path || "" : "");
   try {
     form.scrollIntoView({ behavior: "smooth", block: "nearest" });
   } catch (error) {
@@ -12965,6 +13091,7 @@ async function submitInvForm(event) {
     tax_no: (($("inv-tax") || {}).value || "").trim(),
     account: (($("inv-account") || {}).value || "").trim(),
     remark: (($("inv-remark") || {}).value || "").trim(),
+    image_path: (($("inv-image-path") || {}).value || "").trim(),
   };
   if (!payload.title) {
     toastValidation("请填写发票抬头");

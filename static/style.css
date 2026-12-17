@@ -1455,6 +1455,13 @@ body {
   color: var(--danger);
 }
 
+/* 金额输入提示：去掉示例数字后的小字说明 */
+#amount-input-hint {
+  font-size: 11px;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
 /* ==================== v0.06：转账相关 ==================== */
 .fee-note {
   font-size: 11px;
@@ -16841,6 +16848,52 @@ body.chart-fs-open .main {
   font-size: 12px;
   color: var(--text-muted);
   line-height: 1.5;
+}
+
+/* 发票图片上传与预览 */
+.inv-image-field {
+  margin-top: 10px;
+}
+.inv-image-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.inv-image-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.inv-image-name {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.inv-image-preview {
+  display: block;
+  max-width: 220px;
+  max-height: 140px;
+  margin-top: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  object-fit: cover;
+  cursor: zoom-in;
+  background: var(--surface);
+}
+.inv-image-preview[hidden] {
+  display: none !important;
+}
+.inv-thumb-row {
+  margin-top: 8px;
+}
+.inv-thumb {
+  display: block;
+  max-width: 180px;
+  max-height: 120px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
 }
 
 .inv-form-actions {
