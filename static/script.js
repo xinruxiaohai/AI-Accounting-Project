@@ -8109,6 +8109,66 @@ function saveBudget() {
   renderFab();
   hideModalSafe(budgetModal, $("budget-modal"));
   toast("本月预算已改为 " + money(state.budget), "success");
+  // v0.16.34（E2 遗留 P2）：首页预算卡写入时同步 POST /api/budgets，两套预算不再各说各话。
+  // 失败（离线 / 未登录 / 旧后端）静默保留 localStorage 口径，不打断用户。
+  syncBudgetToServer(state.budget);
+}
+
+/** v0.16.34：预算双源同步用 —— 当月 period（与后端 _p2_period 的 YYYY-MM 一致） */
+function budgetPeriodKey() {
+  const now = new Date();
+  return now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+}
+
+/** v0.16.34：把首页预算卡的金额写进服务端 budgets 表（scope=total，幂等覆盖） */
+async function syncBudgetToServer(amountYuan) {
+  try {
+    const value = Number(amountYuan);
+    if (!Number.isFinite(value) || value <= 0) {
+      return false;
+    }
+    await api(
+      "/api/budgets",
+      jsonOptions("POST", { scope: "total", period: budgetPeriodKey(), amount: cents(value) }),
+      8000
+    );
+    return true;
+  } catch (error) {
+    return false; /* 离线/未登录：保留 localStorage 口径 */
+  }
+}
+
+/** v0.16.34：读取预算时优先服务端 /api/budgets/status（total.has_budget），
+ *  服务端有值就覆盖 localStorage 并重绘；没有则继续用 localStorage（兼容老数据）。 */
+async function syncBudgetFromServer() {
+  if (!navigator.onLine) {
+    return false;
+  }
+  try {
+    const data = await api(
+      "/api/budgets/status?period=" + encodeURIComponent(budgetPeriodKey()),
+      { method: "GET" },
+      6000
+    );
+    const total = data && data.status && data.status.total;
+    if (!total || !total.has_budget) {
+      return false;
+    }
+    const amount = Number(total.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return false;
+    }
+    const next = cents(amount);
+    if (next !== state.budget) {
+      state.budget = next;
+      localStorage.setItem(LS_BUDGET, String(next));
+      renderBudget();
+      renderFab();
+    }
+    return true;
+  } catch (error) {
+    return false;
+  }
 }
 
 /* ==================== 右下角悬浮球（钢笔 + 三向菜单，旧版） ==================== */
@@ -9388,6 +9448,8 @@ async function refresh() {
   ]);
   await refreshDetail();
   renderDashboard();
+  // v0.16.34：预算以服务端 /api/budgets/status 为准（无则沿用 localStorage），不阻塞渲染
+  syncBudgetFromServer();
   renderReimbCards();
   renderAssetsHero();
   // v0.14.0-TST：所有记账入口（手动 / AI 文字 / AI 截图 / 云同步）最终都走 refresh()，

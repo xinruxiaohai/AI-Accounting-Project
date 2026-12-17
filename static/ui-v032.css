@@ -620,3 +620,25 @@ body {
     min-height: 44px;
   }
 }
+
+/* ==========================================================================
+ * 17. 表格次级文字（浅色）：月度分组副标题 #64748b 在浅灰底只有 4.34:1 → 压深一档
+ * ========================================================================== */
+.bills-month-sub,
+.table .text-muted,
+.table small {
+  color: #556274;
+}
+[data-theme="dark"] .bills-month-sub,
+[data-mode="dark"] .bills-month-sub {
+  color: #9aa9bd;
+}
+
+/* 账单页月度分组行：TD 自身 #64748b 在 #f1f5f9 上 4.34:1 → 压深（仅含分组副标题的单元格） */
+td:has(> .bills-month-sub) {
+  color: #556274;
+}
+[data-theme="dark"] td:has(> .bills-month-sub),
+[data-mode="dark"] td:has(> .bills-month-sub) {
+  color: #9aa9bd;
+}
