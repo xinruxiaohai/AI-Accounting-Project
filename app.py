@@ -7681,7 +7681,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.33.2"
+APP_VERSION_FALLBACK = "v0.16.33.3"
 
 
 def detect_version():
@@ -8180,6 +8180,16 @@ def create_icon():
         return jsonify(error=error), 400
     if mime not in ("image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"):
         return jsonify(error="图标只支持 png / jpg / webp / gif / svg"), 400
+    # 防止 1×1 占位图等无效小图进入图标库（曾导致图标预览始终显示默认文件夹）
+    try:
+        from PIL import Image as _PILImage
+        import io as _io
+        with _PILImage.open(_io.BytesIO(raw)) as _probe:
+            _w, _h = _probe.size
+        if _w < 16 or _h < 16:
+            return jsonify(error="图标图片太小（至少 16×16），请上传更清晰的图标"), 400
+    except Exception:
+        pass
     path, error = _save_ai_image_to_disk(raw, mime)
     if error is not None:
         return jsonify(error=error), 400

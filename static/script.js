@@ -9868,32 +9868,38 @@ function iconById(iconId) {
 /** v0.14.0：把预览槽填成「该图标实际长相」；空值渲染真实的系统默认 SVG，而不是「默认」两个字 */
 function fillIconPreviewSlot(slot, path) {
   if (!slot) {
-    return;
+    return "empty";
   }
   if (!path) {
     // 修复：原来只塞文字「默认」，预览区看起来像坏了；现在直接显示真实默认图形
     slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
-    return;
+    return "empty";
   }
   slot.innerHTML = '<img src="' + escapeHtml(path) + '" alt="">';
   const img = slot.querySelector("img");
   guardIconImage(img);
   if (!img) {
-    return;
+    return "empty";
   }
   // 保留 guardIconImage 的退化判定：裂图 / 1×1 占位图时预览槽直接换成默认图形，
   // 避免预览区只剩一块空白（原实现依赖 .icon-choice-thumb 的 CSS，预览槽不生效）
   const fallbackIfDegenerate = function () {
     if (img.parentNode === slot && img.classList.contains("is-degenerate")) {
       slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
+      // 明确告知「这张图标文件本身无效」，而不是静默显示成默认文件夹
+      slot.dataset.previewBroken = "1";
     }
   };
   if (img.complete) {
     fallbackIfDegenerate();
-    return;
+  } else {
+    img.addEventListener("load", fallbackIfDegenerate, { once: true });
+    img.addEventListener("error", fallbackIfDegenerate, { once: true });
   }
-  img.addEventListener("load", fallbackIfDegenerate, { once: true });
-  img.addEventListener("error", fallbackIfDegenerate, { once: true });
+  if (img.classList.contains("is-degenerate")) {
+    return "broken";
+  }
+  return "ok";
 }
 
 /** 选中对象变化时，把「已应用图标」同步到 #icon-choice，避免预览还是上一个对象的图标 */
@@ -9918,9 +9924,18 @@ function renderIconPreview() {
   // v0.14.0：以「当前选中的图标」为准做实时预览（点左侧网格立刻看到两个尺寸的实际效果）
   const selected = iconById(choiceId);
   const path = selected && selected.path ? selected.path : "";
-  fillIconPreviewSlot($("icon-preview-list"), path);
-  fillIconPreviewSlot($("icon-preview-large"), path);
-  fillIconPreviewSlot($("icon-preview-sample-icon"), path);
+  ["icon-preview-list", "icon-preview-large", "icon-preview-sample-icon"].forEach(function (id) {
+    const node = $(id);
+    if (node) {
+      delete node.dataset.previewBroken;
+    }
+  });
+  const slotStates = [
+    fillIconPreviewSlot($("icon-preview-list"), path),
+    fillIconPreviewSlot($("icon-preview-large"), path),
+    fillIconPreviewSlot($("icon-preview-sample-icon"), path),
+  ];
+  const broken = slotStates.indexOf("broken") !== -1;
   /* v0.14.1 硬断言：点左侧任一图标后，右侧三个预览槽必须真的含 <img> 或 <svg>。
    * 历史 Bug 是槽里塞了纯文字「默认」，看起来就像预览坏了 —— 这里兜底补真实 SVG。 */
   ["icon-preview-list", "icon-preview-large", "icon-preview-sample-icon"].forEach(function (id) {
@@ -9935,10 +9950,16 @@ function renderIconPreview() {
   }
   const hint = $("icon-preview-hint");
   if (hint) {
-    if (selected) {
+    if (selected && broken) {
+      hint.textContent =
+        "这张图标文件已损坏或过小（1×1 占位图），已显示默认图形；请用下方「上传图标」换一张 ≥64×64 的图片";
+      hint.dataset.state = "is-broken";
+    } else if (selected) {
       hint.textContent = "已选中「" + (selected.name || "自定义") + "」图标，点「应用图标」保存到列表";
+      delete hint.dataset.state;
     } else {
       hint.textContent = "当前为系统默认图标，点左侧任一图标即可预览实际效果";
+      delete hint.dataset.state;
     }
   }
   // 下面保留「当前已应用」的说明，和预览面板互不冲突

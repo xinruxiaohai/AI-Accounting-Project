@@ -9129,6 +9129,12 @@ body.auth-locked {
   word-break: break-word;
 }
 
+/* 选中图标的文件本身损坏 / 过小（1×1 占位图）时，明确提示而不是静默显示默认图形 */
+.icon-preview-hint[data-state="is-broken"] {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 [data-theme="dark"] .icon-preview-panel {
   background: rgba(30, 41, 59, 0.55);
   border-color: rgba(148, 163, 184, 0.22);
