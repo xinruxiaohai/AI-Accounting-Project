@@ -536,7 +536,6 @@ body {
  *     既有 touch-target-v031 / touch-extra-v031 已覆盖的控件不重复写。
  * ========================================================================== */
 @media (max-width: 768px) {
-  .fab-action,
   .fab-chat-entry,
   .chart-subnav-item,
   .hero-icon-btn,
@@ -564,7 +563,6 @@ body {
   #notification-close {
     position: relative;
   }
-  .fab-action::after,
   .fab-chat-entry::after,
   .chart-subnav-item::after,
   .hero-icon-btn::after,

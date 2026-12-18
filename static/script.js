@@ -19448,6 +19448,25 @@ function mascotFanClamp(value, min, max) {
   return Math.min(Math.max(min, value), Math.max(min, max));
 }
 
+/** v0.16.34.5：手机档底部有 61px 固定 tab 栏，FAB 展开时四枚按钮必须避让，
+ *  否则 help 按钮 bottom≈812 会压在 tab 栏（top≈783）上。桌面档返回 0，几何零影响。 */
+function mascotFanBottomInset() {
+  if ((window.innerWidth || 0) > 768) {
+    return 0;
+  }
+  var tab = document.getElementById("mobile-tabbar");
+  if (!tab) {
+    return 0;
+  }
+  var cs = window.getComputedStyle(tab);
+  if (cs.display === "none" || cs.visibility === "hidden") {
+    return 0;
+  }
+  var r = tab.getBoundingClientRect();
+  // 只取 tab 栏侵入视口的高度；含安全区
+  return Math.max(0, Math.round(window.innerHeight - r.top));
+}
+
 /**
  * v0.16.12（F9）：按 v0.16.9 的固定偏移表排布，方向恒为「加号正左、问号左上、
  * 星星上偏左、截图正上」。位移随球径缩放；贴左/上边缘时整体镜像到右下。
@@ -19461,11 +19480,12 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const fan = MASCOT_FAN_OFFSETS[bp];
   const baseR = Math.max(Math.abs(fan.record[0]), Math.abs(fan.shot[1]));
   let button = mascotFanButtonSize(ballSide);
+  const bottomInset = mascotFanBottomInset(); // v0.16.34.5：手机档避开底部 tab 栏
 
   const leftRoom = ball.left - pad;
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
-  const downRoom = vh - (ball.top + ball.height) - pad;
+  const downRoom = vh - (ball.top + ball.height) - pad - bottomInset;
   // v0.16.27（Q1）：手机档按钮下限提到 44 后，原「相邻弦长 = 按钮 + 6」只够圆与圆相切，
   // 44px 的轴对齐方块（ai/shot 两颗几乎同一水平线）仍会横向压 2px —— A6b/H-5 要求
   // 四枚两两不相交。手机档把弦长余量从 6 提到 20（扇半径 ≈92→≈107），只影响 ≤768px，
@@ -19506,7 +19526,7 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const minCx = pad + button / 2;
   const maxCx = vw - pad - button / 2;
   const minCy = pad + button / 2;
-  const maxCy = vh - pad - button / 2;
+  const maxCy = vh - pad - bottomInset - button / 2;
   /* v0.16.27（Q1）：手机档改「整簇平移」夹边。
      逐个按钮夹边在贴右/贴下时会同时把 ai 与 shot 推到同一条边线上（44px 方块横向只剩 40px，
      实测重叠 2~4px），违反 A6b/H-5「四枚两两不相交」。整簇一起平移不改变四枚相对位置。
@@ -19551,8 +19571,8 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
     if (minX + sx < pad) {
       sx = pad - minX;
     }
-    if (maxY > vh - pad) {
-      sy = (vh - pad) - maxY;
+    if (maxY > vh - pad - bottomInset) {
+      sy = (vh - pad - bottomInset) - maxY;
     }
     if (minY + sy < pad) {
       sy = pad - minY;
