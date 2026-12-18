@@ -1,0 +1,106 @@
+/* ==========================================================================
+ * mobile-viz-v036.css — 首页「数据可视化」卡 · 手机端版式与文字层级优化
+ * --------------------------------------------------------------------------
+ * 只含 @media (max-width: 768px)，桌面端（>768px）零规则命中、几何不变。
+ * 配套 JS：static/mobile-viz-v036.js（只在手机端给 ECharts 图例/坐标轴字号做最小调整）。
+ *
+ * 改动范围（只针对 #home-charts-panel，不改 index.html / script.js / charts-v013.js）：
+ *   1) 卡片头：标题 17px / 700，副标题 12px / 1.5 行高，纵向排布 + 细分隔线，
+ *      与「本月支出分类」「近30天趋势」两级标题（13.5px / 650 + 品牌色竖条）形成清晰层级；
+ *   2) 图表区：画布高度 144px → 192px（图例 + 坐标轴有呼吸空间，不挤压折线）；
+ *   3) 面板底部给横滑圆点留出 18px，圆点与图表不再贴边；
+ *   4) prefers-reduced-motion：关闭该卡内过渡/动画（ECharts 动画由 JS 关）。
+ *
+ * 选择器一律带 #page-home #home-charts-panel，保证排在 mobile-layout-v025.css
+ * 之后加载时能压过其 144px !important / 12px !important。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* ---------- 卡片容器 ---------- */
+  #page-home #home-charts-panel {
+    /* 底部多留 6px 给横滑双圆点（::after 在 bottom:5px） */
+    padding: 14px 14px 18px !important;
+  }
+
+  /* ---------- 1) 卡片头：主标题 / 副标题两层 ---------- */
+  #page-home #home-charts-panel .panel-head {
+    /* 手机端固定纵向两行：390 下副标题本来会挤到第二行、360 下换行位置随机，
+       改成明确的两层，标题与副标题不再和 flex 换行抢位置 */
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: flex-start !important;
+    gap: 2px !important;
+    padding: 0 0 9px !important;
+    margin: 0 0 10px !important;
+    border-bottom: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+  }
+
+  #page-home #home-charts-panel .panel-title {
+    font-size: 17px !important;
+    line-height: 1.3 !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.01em;
+    color: var(--text-main, #1f2937);
+  }
+
+  #page-home #home-charts-panel .panel-sub {
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    color: var(--text-muted, #64748b);
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  /* ---------- 2) 两张图：卡片内边距 / 标题 / 画布高度 ---------- */
+  #page-home #home-charts-panel .charts-grid {
+    gap: 12px !important;
+    padding-bottom: 2px !important;
+  }
+
+  #page-home #home-charts-panel .charts-grid > .chart-box {
+    /* 旧规则在手机端把 padding 压到 8/10/6；这里收到 4/2/2，把宽度让给画布 */
+    padding: 4px 2px 2px !important;
+    min-height: 0 !important;
+  }
+
+  #page-home #home-charts-panel .chart-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 4px !important;
+    padding-left: 0 !important;
+    font-size: 13.5px !important;
+    line-height: 1.35 !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.01em;
+    color: var(--text-main, #1f2937) !important;
+    white-space: nowrap;
+  }
+
+  /* 标题左侧 3px 品牌色竖条：与面板标题拉开层级，同时保持轻量 */
+  #page-home #home-charts-panel .chart-title::before {
+    content: "";
+    flex: 0 0 auto;
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    background: var(--brand-blue, #2563eb);
+  }
+
+  #page-home #home-charts-panel .chart-canvas {
+    /* 144px 下趋势图图例(30px 顶部) + 坐标轴只剩 ~90px 绘图区；抬到 192px 后可读性明显改善 */
+    height: 192px !important;
+    min-height: 192px !important;
+  }
+}
+
+/* ---------- 4) 降低动效：尊重 prefers-reduced-motion ---------- */
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  #page-home #home-charts-panel,
+  #page-home #home-charts-panel * {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,48 @@
+/* ==========================================================================
+ * mobile-struct-v036.css — 手机端结构裁剪（仅 ≤768px；桌面 ≥769px 零变化）
+ *
+ * 目标：手机端顶栏 / 底栏 / 相册入口做减法，减少重复入口。
+ * 约束：
+ *   · 纯 CSS 隐藏，不删除任何 DOM 节点（JS 绑定与 data-* 逻辑保持可用）
+ *   · 全部规则写在 @media (max-width: 768px) 内
+ *   · 用 !important 压过 mobile-layout-v025.css 对同元素的 display 规则
+ *
+ * 1) 顶栏：隐藏主题切换 #theme-toggle、通知 #notification-btn
+ * 2) 顶栏：隐藏 + 记一笔 #add-record-btn、AI 快记 #ai-open-btn（手机走底栏记账键）
+ * 3) 底栏：隐藏「图表」tab（#page-charts 页面保留，桌面侧栏仍要用）
+ * 4) 相册：隐藏 #album-card 内的独立按钮 #open-album-btn（卡片整卡可点，
+ *    data-card-action="open-album-btn" 的 JS 逻辑不动）；
+ *    #home-hero-card 内的封面触发键（.zhz-cover-trigger / #zhz-cover-trigger）同口径隐藏
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* 1 + 2. 顶栏四个入口 */
+  #theme-toggle,
+  #notification-btn,
+  #add-record-btn,
+  #ai-open-btn {
+    display: none !important;
+  }
+
+  /* 3. 底栏「图表」tab：只隐藏按钮，不删 #page-charts 页面 */
+  #mobile-tabbar .mtab-item[data-page="charts"] {
+    display: none !important;
+  }
+
+  /* 3b. 隐藏后 5 列会留一个空槽：手机底栏改 4 等分（只在 ≤768px 生效） */
+  #mobile-tabbar {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+
+  /* 4. 相册卡片内的独立按钮；卡片本身仍可点（data-card-action="open-album-btn"） */
+  #album-card #open-album-btn {
+    display: none !important;
+  }
+
+  /* 4b. 首页主卡封面触发键（#home-hero-card 内 .zhz-cover-trigger / #zhz-cover-trigger） */
+  #page-home #home-hero-card .zhz-cover-trigger,
+  #page-home #home-hero-card #home-cover-btn,
+  #home-hero-card #zhz-cover-trigger {
+    display: none !important;
+  }
+}
