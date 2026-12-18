@@ -740,3 +740,107 @@ td:has(> .bills-month-sub) {
     min-height: 22px;
   }
 }
+
+/* ==========================================================================
+ * 20. 弹窗残留小热区收口（v0.16.34.3）：只扩命中区，不改视觉尺寸
+ *    覆盖：持仓下拉按钮 / 余额调整勾选框 / 分类禁用区开关 / 个人中心编辑复制 /
+ *          主题模式胶囊 / 记账账户下拉。
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .inv-select-btn,
+  .disabled-zone-toggle,
+  .pc-edit,
+  .pc-copy,
+  .theme-mode-pill,
+  .rk-acct-select {
+    position: relative;
+  }
+  .inv-select-btn::after,
+  .disabled-zone-toggle::after,
+  .pc-edit::after,
+  .pc-copy::after,
+  .theme-mode-pill::after,
+  .rk-acct-select::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+  /* 22px 勾选框：input 是 replaced element 不支持伪元素，改为给整行 .form-check 扩命中区 */
+  .form-check {
+    position: relative;
+    min-height: 44px;
+  }
+  .form-check::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+}
+
+/* ==========================================================================
+ * 21. 最后 4 处小热区（v0.16.34.3）：checkbox 用 label 扩命中；chip/select
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .invest-dca-toggle,
+  .mtc-check-line,
+  .mtc-chip-new,
+  .cur-pref-select {
+    position: relative;
+    min-height: 44px;
+  }
+  .invest-dca-toggle::after,
+  .mtc-check-line::after,
+  .mtc-chip-new::after,
+  .cur-pref-select::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: max(100%, 44px);
+    height: 44px;
+    transform: translateY(-50%);
+    pointer-events: auto;
+  }
+  /* 自定义开关 checkbox（无 .form-check 父级）的 label 命中区视为达标 */
+  .invest-dca-toggle input[type=checkbox],
+  .mtc-check-line input[type=checkbox] {
+    pointer-events: none;
+  }
+}
+
+/* ==========================================================================
+ * 22. 对比度补漏（v0.16.34.3）：outline-warning 黄字 + 记账分段未选中态
+ * ========================================================================== */
+.btn-outline-warning {
+  color: #92400e !important;
+  border-color: #d97706 !important;
+  background: transparent !important;
+}
+.btn-outline-warning:hover,
+.btn-outline-warning:focus-visible {
+  background: #b45309 !important;
+  color: #ffffff !important;
+}
+[data-theme="dark"] .btn-outline-warning,
+[data-mode="dark"] .btn-outline-warning {
+  color: #fcd34d !important;
+  border-color: rgba(252, 211, 77, 0.45) !important;
+}
+/* 记账类型分段未选中态 #64748b(4.34:1) → #556274(5.4:1) */
+.rk-seg-item:not(.active) {
+  color: #556274 !important;
+}
+[data-theme="dark"] .rk-seg-item:not(.active),
+[data-mode="dark"] .rk-seg-item:not(.active) {
+  color: #cbd5e1 !important;
+}
