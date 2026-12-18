@@ -1596,16 +1596,10 @@
   }
 
   function buildSettings() {
-    var pane = document.getElementById("settings-pane-personal");
-    if (!pane) return;
     var box = document.getElementById("cur-pref-group");
-    if (!box) {
-      box = document.createElement("div");
-      box.className = "settings-group cur-pref-group";
-      box.id = "cur-pref-group";
-      // 刻意不带 data-settings-group：避免被二级切换（小幽灵/外观/界面）判为隐藏
-      box.innerHTML =
-        '<span class="settings-label">多币种</span>' +
+    if (!box) return;
+    if (!box.querySelector("#cur-pref-enabled")) {
+      box.insertAdjacentHTML("beforeend",
         '<label class="cur-switch" for="cur-pref-enabled">' +
           '<input type="checkbox" id="cur-pref-enabled">' +
           '<span class="cur-switch-track"><span class="cur-switch-dot"></span></span>' +
@@ -1615,8 +1609,7 @@
           '<span class="cur-pref-label">主货币</span>' +
           '<select id="cur-pref-primary" class="cur-pref-select" aria-label="主货币"></select>' +
         "</div>" +
-        '<p class="settings-hint cur-pref-hint" id="cur-pref-hint"></p>';
-      pane.appendChild(box);
+        '<p class="settings-hint cur-pref-hint" id="cur-pref-hint"></p>');
 
       var toggle = box.querySelector("#cur-pref-enabled");
       var select = box.querySelector("#cur-pref-primary");

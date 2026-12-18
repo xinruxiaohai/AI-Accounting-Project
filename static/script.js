@@ -9689,7 +9689,7 @@ const ENTITY_ICON_FILES = {
   },
 };
 const CATEGORY_ICON_STYLE_KEY = "zhz_category_icon_style";
-const CATEGORY_ICON_STYLES = ["classic", "ink", "tech"];
+const CATEGORY_ICON_STYLES = ["classic", "ink", "tech", "line", "sticker"];
 
 function normalizeCategoryIconStyle(style) {
   return CATEGORY_ICON_STYLES.includes(style) ? style : "classic";
@@ -9882,10 +9882,14 @@ function setPreviewCategory(parentName, childName) {
   previewCatChild = childName || "";
   const select = $("icon-preview-category");
   if (select) {
-    const wanted = previewCatChild || previewCatParent;
-    select.value = [...select.options].some(function (option) {
-      return option.value === wanted;
-    }) ? wanted : "";
+    const parent = (state.categories || []).find(function (node) { return node.name === previewCatParent; });
+    const category = previewCatChild
+      ? parent?.children?.find(function (node) { return node.name === previewCatChild; })
+      : parent;
+    const index = Array.from(select.options).findIndex(function (option) {
+      return category && option.dataset.categoryId === String(category.id);
+    });
+    select.selectedIndex = index >= 0 ? index : 0;
   }
   renderPreviewCategoryGrid();
   renderIconPreview();
@@ -10193,7 +10197,7 @@ function renderIconPreview() {
   const choiceId = choice ? choice.value : "";
   // 左侧为待应用图标，右侧选择了分类时则展示该分类当前实际图标。
   const selected = iconById(choiceId);
-  const previewCategory = $("icon-preview-category")?.value || "";
+  const previewCategory = kind === "category" ? $("icon-preview-category")?.value || "" : "";
   const sampleKey = previewCategory || (kind === "category" && name)
     ? iconKeyOf("category", previewCategory || name)
     : "food";
@@ -10206,9 +10210,7 @@ function renderIconPreview() {
   const previewKind = previewCategory ? "category" : kind;
   const previewName = previewCategory || name;
   const previewSelect = $("icon-preview-category");
-  const previewOption = previewCategory && previewSelect
-    ? Array.prototype.find.call(previewSelect.options, function (option) { return option.value === previewCategory; })
-    : null;
+  const previewOption = previewCategory ? previewSelect?.selectedOptions[0] : null;
   const previewLabel = previewOption
     ? previewOption.textContent
     : targetSelect?.selectedOptions[0]?.textContent || previewName;
@@ -10229,18 +10231,12 @@ function renderIconPreview() {
       hint.textContent = "当前预览系统默认图标，点图标库中的图标可查看其他效果";
     }
   }
-  [
-    [$("icon-preview-list"), 30],
-    [$("icon-preview-large"), 64],
-    [$("icon-preview-sample-icon"), 22],
-  ].forEach(function ([slot, size]) {
-    const markup = !previewCategory && selected?.path
-      ? '<img src="' + escapeHtml(selected.path) + '" alt="">'
-      : previewName
-        ? entityIconHtml(previewKind, previewName, size, undefined, !previewCategory)
-        : fallback;
-    fillIconPreviewSlot(slot, markup, fallback, showBrokenHint);
-  });
+  const markup = !previewCategory && selected?.path
+    ? '<img src="' + escapeHtml(selected.path) + '" alt="">'
+    : previewName
+      ? entityIconHtml(previewKind, previewName, 52, undefined, !previewCategory)
+      : fallback;
+  fillIconPreviewSlot($("icon-preview-sample-icon"), markup, fallback, showBrokenHint);
   if (!previewCategory && selected && !selected.path) showBrokenHint();
   const sampleText = $("icon-preview-sample-text");
   if (sampleText) {
@@ -21996,7 +21992,7 @@ function mascotBindSettings() {
 /* ---------- v0.16.9（P8）：设置页二级切换 ---------- */
 
 const SETTINGS_SUBTAB_KEY = "zhz_settings_subtab_v1";
-const SETTINGS_SUBTABS = ["look", "layout", "icons", "mascot"];
+const SETTINGS_SUBTABS = ["look", "layout", "icons", "account-icons", "currency", "mascot"];
 
 function mascotReadSubtab() {
   let raw = "";
@@ -22028,6 +22024,22 @@ function mascotApplySubtab(name, options) {
   pane.querySelectorAll("[data-settings-group]").forEach(function (group) {
     group.hidden = group.getAttribute("data-settings-group") !== target;
   });
+  if (target === "icons" || target === "account-icons") {
+    const account = target === "account-icons";
+    const editor = $("settings-icon-editor");
+    const host = $(account ? "settings-account-icons" : "settings-category-icons");
+    if (editor && host && editor.parentElement !== host) {
+      host.append(editor);
+      $("icon-kind").value = account ? "account" : "category";
+      $("icon-target").replaceChildren();
+      $("icon-target-label").textContent = account ? "编辑账户" : "编辑分类";
+      editor.querySelectorAll("[data-category-icon-only]").forEach(function (group) {
+        group.hidden = account;
+      });
+      hidePreviewFlyout();
+      renderIconSettings();
+    }
+  }
   if (options.persist !== false) {
     try {
       localStorage.setItem(SETTINGS_SUBTAB_KEY, target);

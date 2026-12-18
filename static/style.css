@@ -21428,3 +21428,143 @@ body:is(
 body:has(#zhz-subpage-root.is-open .settings-page-dialog) #fab {
   visibility: hidden;
 }
+
+/* Each icon editor keeps the preview beside the controls, with the category
+   browser occupying the space above the library when it is available. */
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-picker-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+#settings-icon-editor [data-category-icon-only][hidden] {
+  display: none;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-picker-body {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "browser preview" "library preview";
+  align-items: start;
+  grid-template-rows: auto 1fr;
+  gap: 10px;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-account-icons .icon-picker-body {
+  grid-template-areas: "library preview";
+  grid-template-rows: auto;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-library {
+  grid-area: library;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-preview-side {
+  grid-area: preview;
+}
+#settings-icon-editor .icon-category-browser {
+  grid-area: browser;
+  min-width: 0;
+  margin: 0;
+}
+#settings-icon-editor .icon-category-browser > legend {
+  float: none;
+  width: auto;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-choice-grid:has(> :only-child) {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: auto;
+}
+#cur-pref-group > h2 {
+  font-size: inherit;
+}
+@media (max-width: 640px) {
+  :is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-picker-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "browser" "preview" "library";
+    grid-template-rows: auto;
+  }
+  :is(#settings-modal, #zhz-subpage-root) #settings-account-icons .icon-picker-body {
+    grid-template-areas: "library" "preview";
+  }
+  #settings-pane-personal .settings-subtabs {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-choice-grid > .icon-choice-tile:only-child {
+  flex-direction: row;
+  justify-content: flex-start;
+  min-height: 48px;
+  padding-inline: 8px 20px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-preview-panel {
+  align-self: stretch;
+  width: 100%;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor #preview-cat-grid {
+  max-height: 156px;
+}
+#settings-pane-personal > #cur-pref-group {
+  margin: 8px 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+@media (max-width: 640px) {
+  #settings-pane-personal .settings-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-picker-body {
+  grid-template-areas: "result themes" "result library";
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-preview-panel {
+  grid-area: result;
+  display: block;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-preview-side {
+  grid-area: themes;
+}
+:is(#settings-modal, #zhz-subpage-root) #settings-account-icons .icon-picker-body {
+  grid-template-areas: "library result";
+}
+#settings-account-icons .icon-preview-side {
+  display: none;
+}
+#settings-icon-editor .icon-live-result {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 9px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+#settings-icon-editor .icon-live-result > .icon-preview-thumb {
+  flex: 0 0 52px;
+  width: 52px;
+  height: 52px;
+}
+#settings-icon-editor .icon-live-copy {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#settings-icon-editor .category-icon-style-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+#settings-icon-editor .category-icon-style-card {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+#settings-icon-editor .category-icon-style-card input {
+  position: absolute;
+  inset: 3px auto auto 3px;
+  width: 11px;
+  height: 11px;
+}
+@media (max-width: 640px) {
+  :is(#settings-modal, #zhz-subpage-root) #settings-icon-editor .icon-picker-body {
+    grid-template-areas: "result" "themes" "library";
+  }
+  :is(#settings-modal, #zhz-subpage-root) #settings-account-icons .icon-picker-body {
+    grid-template-areas: "library" "result";
+  }
+}
