@@ -313,7 +313,10 @@
   }
 
   function sync() {
-    if (isPhone()) {
+    // 只在「手机 + 当前日历页」注入自定义顶栏；离开日历页立刻恢复全局 topbar。
+    var calPage = $id("page-calendar");
+    var onCalendar = !!(calPage && calPage.classList.contains("active"));
+    if (isPhone() && onCalendar) {
       inject();
       watch();
       window.requestAnimationFrame(function () { syncTitle(); reorder(); polishDetail(); });
@@ -329,6 +332,17 @@
   }
   if (mq && mq.addEventListener) mq.addEventListener("change", sync);
   else if (mq && mq.addListener) mq.addListener(sync);
+  // 切页后重新判定：监听所有 .page 的 active class 变化（script.js 的 switchPage 不触发 resize）
+  var _mcObs = new MutationObserver(function () {
+    var calPage = $id("page-calendar");
+    var onCalendar = !!(calPage && calPage.classList.contains("active"));
+    if (onCalendar !== !!document.body.classList.contains("mc-calendar-page")) {
+      window.requestAnimationFrame(sync);
+    }
+  });
+  document.querySelectorAll(".page").forEach(function (page) {
+    _mcObs.observe(page, { attributes: true, attributeFilter: ["class"] });
+  });
   window.addEventListener("resize", function () {
     window.requestAnimationFrame(function () { if (isPhone()) syncTitle(); });
   });

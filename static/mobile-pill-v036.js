@@ -16,7 +16,7 @@
 
   /* 底栏显示顺序可配置：首页固定第一，其余可通过
      window.__zhzPillV036.setTabOrder([...]) 或 <html data-pill-tab-order="..."> 调整。 */
-  var DEFAULT_TAB_ORDER = ["home", "calendar", "assets", "profile"];
+  var DEFAULT_TAB_ORDER = ["home", "calendar", "profile"];
 
   var ICONS = {
     search:
@@ -156,7 +156,6 @@
         allItems.push({ page: page, node: item });
       }
     );
-    var add = byId("mtab-add-record");
     var order = readTabOrder();
     var frag = document.createDocumentFragment();
 
@@ -165,30 +164,21 @@
       frag.appendChild(items.home);
       items.home.setAttribute("data-nav-key", "home");
     }
-    /* 前两个可配置项 + 中央记账键 + 其余 */
+    /* 其余可配置项（默认：日历 / 我的）。中央记账键 #mtab-add-record 不再插入底栏，
+       记账改由 FAB / 顶栏入口进入；其在手机端的隐藏由 mobile-pill-v036.css 负责。 */
     var rest = order.filter(function (k) {
       return k !== "home";
     });
-    rest.forEach(function (key, index) {
+    rest.forEach(function (key) {
       var item = items[key];
       if (!item) {
         return;
       }
       item.setAttribute("data-nav-key", key);
-      /* 记账键插在第 2 个可配置项之后，成为第 3 个可见网格子项
-         （2 tab + 记账键 + 2 tab），正好落进 56px 中央列、圆心对齐视口 50%。 */
-      if (index === 1 && add) {
-        frag.appendChild(add);
-      }
       frag.appendChild(item);
     });
-    /* 兜底：若可配置项不足 4，仍保证记账键入列 */
-    if (add && !frag.contains(add)) {
-      frag.appendChild(add);
-    }
-    /* 图表 tab 由 mobile-struct-v036.css 隐藏（display:none），节点仍在、仍需
-       data-nav-key 与确定性顺序。按「首页 / 可配置项 / 记账键 / 未列入项」排布，
-       隐藏的图表 tab 不会占可见网格列。 */
+    /* 未列入项（资产 / 图表）保留在 DOM 中并给出 data-nav-key，但由 CSS 在
+       手机端隐藏；桌面端（无 .zhz-tabbar）自然恢复，零变化。 */
     allItems.forEach(function (entry) {
       if (entry.node.parentNode !== frag && !frag.contains(entry.node)) {
         if (!entry.node.getAttribute("data-nav-key")) {
@@ -265,9 +255,15 @@
       if (!tabbar) {
         return [];
       }
-      return Array.prototype.map.call(tabbar.querySelectorAll(".mtab-item"), function (b) {
-        return b.getAttribute("data-nav-key");
+      var out = [];
+      Array.prototype.forEach.call(tabbar.querySelectorAll(".mtab-item"), function (b) {
+        var key = b.getAttribute("data-nav-key");
+        var cs = window.getComputedStyle ? window.getComputedStyle(b) : null;
+        if (key && (!cs || cs.display !== "none")) {
+          out.push(key);
+        }
       });
+      return out;
     },
     setTabOrder: function (arr) {
       if (!Array.isArray(arr)) {

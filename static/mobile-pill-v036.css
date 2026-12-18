@@ -125,8 +125,8 @@
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
-    /* 2 tab + 中央记账键 + 2 tab（图表 tab 由 mobile-struct 隐藏） */
-    grid-template-columns: repeat(2, minmax(0, 1fr)) 56px repeat(2, minmax(0, 1fr)) !important;
+    /* 3 等分列：首页 / 日历 / 我的（资产 tab 与中央记账键在手机端隐藏） */
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     align-items: center !important;
     gap: 2px !important;
   }
@@ -160,7 +160,8 @@
     background: rgba(248, 176, 56, 0.16) !important;
   }
 
-  /* 中央记账键：保留原节点与原点击逻辑，仅从悬浮 FAB 改为胶囊内网格项 */
+  /* 中央记账键历史样式：保留原文（含全部 !important），现由下方 display:none 规则隐藏，
+     记账入口改由 FAB（#fab-ball）或顶栏提供；节点与点击逻辑均不改动。 */
   #mobile-tabbar.zhz-tabbar #mtab-add-record,
   body.mascot-off #mobile-tabbar.zhz-tabbar #mtab-add-record,
   body.mascot-off:has(#fab.is-open) #mobile-tabbar.zhz-tabbar #mtab-add-record {
@@ -190,6 +191,22 @@
   #mobile-tabbar.zhz-tabbar #mtab-add-record svg {
     width: 24px !important;
     height: 24px !important;
+  }
+
+  /* 手机端隐藏资产 / 图表 tab 与中央记账键：记账入口改由 FAB（#fab-ball）或顶栏提供。
+     节点保留在 DOM、点击逻辑不变；这里只做 display:none，桌面端零变化。
+     图表 tab 同样由 mobile-struct-v036.css 隐藏；此处以更高特异性（1,3,0）确保
+     压过本文件上面的 .mtab-item{display:flex!important}（1,2,0），加载顺序不再影响。
+     下方隐藏规则放在历史样式之后，确保 display:none 生效。 */
+  #mobile-tabbar.zhz-tabbar .mtab-item[data-page="assets"],
+  #mobile-tabbar.zhz-tabbar .mtab-item[data-page="charts"] {
+    display: none !important;
+  }
+  /* 放在中央键历史样式之后（同特异性靠后者胜），确保手机上真正不可见 */
+  #mobile-tabbar.zhz-tabbar #mtab-add-record,
+  body.mascot-off #mobile-tabbar.zhz-tabbar #mtab-add-record,
+  body.mascot-off:has(#fab.is-open) #mobile-tabbar.zhz-tabbar #mtab-add-record {
+    display: none !important;
   }
 
   /* ============================ 3. 页内小工具条也胶囊化 ============================ */

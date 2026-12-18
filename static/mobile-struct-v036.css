@@ -45,4 +45,17 @@
   #home-hero-card #zhz-cover-trigger {
     display: none !important;
   }
+
+  /* 4c. 首页顶部「查看全部账单」快捷入口：手机端整条隐藏（保留 DOM，避免 JS 报错）。
+       「全部账单」在底栏账单 tab 与首页账单面板中仍可进入，不损失功能。 */
+  #home-bills-link {
+    display: none !important;
+  }
+
+  /* 4d. 右上角「编辑卡片」铅笔按钮：mutong-v0156.js 注入 #mtc-home-tools，
+       mobile-layout-v025.css 用 display:flex!important 显示它——这才是用户说的
+       「右上角编辑（铅笔）按钮」。手机端整条隐藏，保留 DOM/JS 绑定不动。 */
+  #page-home #mtc-home-tools {
+    display: none !important;
+  }
 }

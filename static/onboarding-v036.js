@@ -85,13 +85,29 @@
     if (!hasSkin(skin)) { skin = "classic"; }
     state.skin = skin;
     var mode = root.getAttribute("data-mode") === "dark" ? "dark" : "light";
+    /* ① 先把手选值写进 localStorage（真源）。
+       主题控制器 __zhzTheme.apply 内部会写 KEY_SKIN 并异步 PUT 服务端，
+       且 load 之后还有一次 pullServer() 可能用服务端的旧值回写 localStorage；
+       这里先落盘，后面再强制压回，保证手选值是最终态。 */
+    if (persist) { lsSet(KEY_SKIN, skin); }
     var ctl = window.__zhzTheme;
     if (ctl && typeof ctl.apply === "function") {
       /* 复用设置页同一个写入口：data-skin / data-mode / data-theme / 存储 / 服务端同步 */
       try { ctl.apply(skin, mode); } catch (error) { /* 回落手动写属性 */ }
     }
+    /* ② 控制器（或其异步拉取回调）可能改过 data-skin / KEY_SKIN，强制压回手选值 */
     if (root.getAttribute("data-skin") !== skin) { root.setAttribute("data-skin", skin); }
-    if (persist) { lsSet(KEY_SKIN, skin); }
+    if (persist) {
+      lsSet(KEY_SKIN, skin);
+      /* ③ 短窗口再压一次：覆盖 load 后迟到的 pullServer GET 回调（300ms 防抖 PUT 之后）。
+         用 state.skin 守卫，用户若在此期间又选了别的主题就不会被旧值顶回去。 */
+      var chosen = skin;
+      window.setTimeout(function () {
+        if (state.skin !== chosen) { return; }
+        lsSet(KEY_SKIN, chosen);
+        if (root.getAttribute("data-skin") !== chosen) { root.setAttribute("data-skin", chosen); }
+      }, 450);
+    }
   }
 
   function applyGlass(mode) {
@@ -416,6 +432,9 @@
     lsSet(KEY_GLASS, state.glass);
     lsSet(KEY_LAYOUT, state.layout);
     applySkin(state.skin, true);
+    /* 兜底：applySkin 已写 localStorage，这里再同步写一次，
+       确保即使控制器把写入延后，磁盘上也是用户手选的 skin。 */
+    lsSet(KEY_SKIN, state.skin);
     if (state.glass === "liquid") { root.setAttribute("data-glass", "liquid"); }
     else { root.removeAttribute("data-glass"); }
     root.setAttribute("data-layout", state.layout);

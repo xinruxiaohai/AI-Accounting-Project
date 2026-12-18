@@ -373,9 +373,19 @@
    * 3. 我的页 #page-profile —— 身份卡 / 网格 / 功能卡标题+副文案
    * ==================================================================== */
 
+  /* 功能卡恢复 2 列并排（用户明确要求「小卡片左右排列」）。
+     原版 style.css 为 repeat(2, minmax(0, 1fr))；改成 2 等分、gap 保持紧凑 6px，
+     与 mobile-compact-v036.css 的 html 前缀 6px 同口径（同为 !important，html 前缀胜出）。 */
   #page-profile .profile-grid {
-    grid-template-columns: minmax(0, 1fr) !important;
-    gap: 12px !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  html #page-profile .profile-grid {
+    gap: 6px !important;
+  }
+  /* 身份卡（账号信息）内容较宽，单独跨满 2 列，避免文案被压窄换行；
+     其余功能卡保持左右并排。 */
+  #page-profile .profile-grid > .panel.profile-card {
+    grid-column: 1 / -1 !important;
   }
   #page-profile .profile-grid > .panel {
     padding: 14px 16px !important;
