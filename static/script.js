@@ -1811,6 +1811,7 @@ function applyCategoryTree(tree) {
 
   renderCategoryTree();
   renderCategoryGrid();
+  renderPreviewCategoryGrid();
 }
 
 async function loadCategories() {
@@ -9870,6 +9871,147 @@ function setIconCategoryOptions(select, categories, placeholder) {
   if (index >= 0) select.selectedIndex = index;
 }
 
+/* ==================== 预览区分类选择（独立 id，不复用记账网格） ==================== */
+
+/** 预览选中的分类名；空串表示「跟随编辑对象」。一级/二级用 parent/child 二段存储。 */
+let previewCatParent = "";
+let previewCatChild = "";
+
+function setPreviewCategory(parentName, childName) {
+  previewCatParent = parentName || "";
+  previewCatChild = childName || "";
+  const select = $("icon-preview-category");
+  if (select) {
+    const wanted = previewCatChild || previewCatParent;
+    select.value = [...select.options].some(function (option) {
+      return option.value === wanted;
+    }) ? wanted : "";
+  }
+  renderPreviewCategoryGrid();
+  renderIconPreview();
+}
+
+/** 一级网格：默认只显示一级，有二级的右上角带数量角标；选中态按 parent/child 回溯。 */
+function renderPreviewCategoryGrid() {
+  const grid = $("preview-cat-grid");
+  if (!grid) return;
+  grid.innerHTML = (state.categories || []).map(function (top) {
+    const active = top.name === previewCatParent;
+    const childCount = (top.children || []).length;
+    return (
+      '<button type="button" class="cat-item preview-cat-item' +
+      (active ? " is-active" : "") +
+      '" data-preview-cat-id="' + escapeHtml(String(top.id)) +
+      '" data-preview-cat-name="' + escapeHtml(top.name) +
+      '" role="option" aria-selected="' + (active ? "true" : "false") +
+      '" title="' + escapeHtml(top.name) + '">' +
+      '<span class="cat-item-icon">' + entityIconHtml("category", top.name, 30) + "</span>" +
+      '<span class="cat-item-name">' + escapeHtml(top.name) + "</span>" +
+      (childCount ? '<span class="cat-item-more">' + childCount + "</span>" : "") +
+      "</button>"
+    );
+  }).join("");
+  updatePreviewCategoryHint();
+}
+
+function updatePreviewCategoryHint() {
+  const text = $("preview-cat-hint-text");
+  const follow = $("preview-cat-follow");
+  if (!text) return;
+  if (previewCatParent) {
+    text.textContent = "正在预览：" + previewCatParent + (previewCatChild ? " / " + previewCatChild : "（一级）");
+  } else {
+    text.textContent = "跟随编辑对象，点一级分类可切换";
+  }
+  follow?.classList.toggle("d-none", !previewCatParent);
+}
+
+function hidePreviewFlyout() {
+  const flyout = $("preview-cat-flyout");
+  if (flyout) {
+    flyout.classList.add("d-none");
+    flyout.removeAttribute("data-parent");
+  }
+}
+
+/** 点一级：展开二级浮层，同时立即预览一级图标（不细分）。 */
+function openPreviewFlyout(parentName, itemElement) {
+  const flyout = $("preview-cat-flyout");
+  const list = $("preview-cat-flyout-list");
+  const title = $("preview-cat-flyout-title");
+  const parent = (state.categories || []).find(function (top) { return top.name === parentName; });
+  if (!flyout || !list || !parent || !(parent.children || []).length) {
+    hidePreviewFlyout();
+    return;
+  }
+  if (title) title.textContent = parentName + " 的二级分类";
+  list.innerHTML = parent.children.map(function (child) {
+    return (
+      '<button type="button" class="cat-flyout-item' +
+      (child.name === previewCatChild ? " is-active" : "") +
+      '" data-preview-cat-child="' + escapeHtml(String(child.id)) +
+      '" data-preview-child-name="' + escapeHtml(child.name) + '">' +
+      '<span class="cat-flyout-icon">' + entityIconHtml("category", child.name, 22) + "</span>" +
+      '<span class="cat-flyout-name">' + escapeHtml(child.name) + "</span>" +
+      "</button>"
+    );
+  }).join("");
+  flyout.dataset.parent = parentName;
+  flyout.classList.remove("d-none");
+  // 小屏空间不足时浮层落到网格下方，避免 390px 下被裁切/横向溢出。
+  const picker = $("preview-cat-picker");
+  const below = picker && (picker.clientWidth - (itemElement.offsetLeft + itemElement.offsetWidth) < 210);
+  flyout.classList.toggle("is-below", !!below);
+  flyout.style.left = below
+    ? Math.max(0, Math.min(itemElement.offsetLeft, (picker?.clientWidth || 0) - 216)) + "px"
+    : Math.min(itemElement.offsetLeft + itemElement.offsetWidth + 8, (picker?.clientWidth || 0) - 216) + "px";
+  flyout.style.top = below
+    ? itemElement.offsetTop + itemElement.offsetHeight + 6 + "px"
+    : Math.max(0, itemElement.offsetTop - 4) + "px";
+}
+
+function selectPreviewParent(parentName, itemElement) {
+  // 默认只预览一级；有二级再展开浮层供选择，不选二级就保持一级。
+  setPreviewCategory(parentName, "");
+  openPreviewFlyout(parentName, itemElement || $("preview-cat-grid")?.querySelector(".is-active"));
+}
+
+function selectPreviewChild(childName) {
+  setPreviewCategory(previewCatParent, childName);
+  hidePreviewFlyout();
+}
+
+function bindPreviewCategoryPicker() {
+  const grid = $("preview-cat-grid");
+  if (!grid || grid.dataset.bound === "1") return;
+  grid.dataset.bound = "1";
+  grid.addEventListener("click", function (event) {
+    const item = event.target.closest("[data-preview-cat-id]");
+    if (!item) return;
+    selectPreviewParent(item.getAttribute("data-preview-cat-name"), item);
+  });
+  const list = $("preview-cat-flyout-list");
+  list?.addEventListener("click", function (event) {
+    const item = event.target.closest("[data-preview-child-name]");
+    if (!item) return;
+    selectPreviewChild(item.getAttribute("data-preview-child-name"));
+  });
+  $("preview-cat-flyout-skip")?.addEventListener("click", function () {
+    setPreviewCategory(previewCatParent, "");
+    hidePreviewFlyout();
+  });
+  $("preview-cat-follow")?.addEventListener("click", function () {
+    setPreviewCategory("", "");
+    hidePreviewFlyout();
+  });
+  document.addEventListener("click", function (event) {
+    const picker = $("preview-cat-picker");
+    if (picker && document.documentElement.contains(event.target) && !picker.contains(event.target)) {
+      hidePreviewFlyout();
+    }
+  });
+}
+
 function renderIconSettings() {
   const categories = categoryIconOptions();
   const preview = $("icon-preview-category");
@@ -10063,8 +10205,12 @@ function renderIconPreview() {
   });
   const previewKind = previewCategory ? "category" : kind;
   const previewName = previewCategory || name;
-  const previewLabel = previewCategory
-    ? $("icon-preview-category").selectedOptions[0].textContent
+  const previewSelect = $("icon-preview-category");
+  const previewOption = previewCategory && previewSelect
+    ? Array.prototype.find.call(previewSelect.options, function (option) { return option.value === previewCategory; })
+    : null;
+  const previewLabel = previewOption
+    ? previewOption.textContent
     : targetSelect?.selectedOptions[0]?.textContent || previewName;
   const fallback = previewName ? iconVectorSvg(iconKeyOf(previewKind, previewName)) : ICON_PREVIEW_FALLBACK_SVG;
   const hint = $("icon-preview-hint");
@@ -10200,6 +10346,7 @@ function bindIconSettings() {
   }
   $("icon-kind").addEventListener("change", renderIconSettings);
   $("icon-preview-category")?.addEventListener("change", renderIconPreview);
+  bindPreviewCategoryPicker();
   $("icon-target").addEventListener("change", function () {
     syncIconChoiceToApplied();
     renderIconChoiceGrid();
@@ -15417,8 +15564,15 @@ function bubbleFinish(bubble, config) {
     element.classList.add("is-clickable");
   }
   bubble.ready = true;
-  // v0.17（A1）：非幽灵气泡完成才算新消息；错误态与 mascotSay 系气泡不计
-  if (!config.error && config.source !== "mascot" && bubble.kind && bubble.kind !== "mascot") {
+  // v0.17（A1）/阶段2：非幽灵气泡完成才算新消息，且只有"用户当时没看到"才挂未读。
+  // 错误态、mascotSay 系、以及前台可见/正在操作的场景都不计（前台 toast/气泡当场可见）。
+  if (
+    !config.error &&
+    config.source !== "mascot" &&
+    bubble.kind &&
+    bubble.kind !== "mascot" &&
+    mascotMessageUnseen()
+  ) {
     mascotBumpChatUnread(1);
   }
   bubbleStartCountdown(bubble, BUBBLE_FADE_MS);
@@ -17771,7 +17925,9 @@ const mascotState = {
   announceAt: 0, // 不同手势连续播报的全局节流
   chatReturnFocus: null, // 打开聊天前的焦点，关闭时归还
   chatHistoryRendered: false, // 持久化历史是否已在本次会话渲染过
-  chatUnread: 0, // v0.17（A1）：会话内未读计数，不写 localStorage
+  chatUnread: 0, // v0.17（A1）：未读总数（= away + panelClosed 的派生值），不写 localStorage
+  chatUnreadAway: 0, // 阶段2：后台/失焦期间产生，回到页面（visible+focus）才清
+  chatUnreadPanelClosed: 0, // 阶段2：前台面板关闭期间产生，只有 mascotOpenChat() 才清
   chatHintShown: false, // 本次会话是否已闪过首次呼吸
   chatHintTimer: 0, // 3s 延迟Timer
   chatHintHideTimer: 0, // 2.4s 自动收光环Timer
@@ -18234,9 +18390,12 @@ function mascotRenderSay(text, options) {
     return;
   }
   bubbleFinish(bubble, { title: options.title || "账小幽", message: text, source: "mascot" });
-  // v0.17（A1）：只有主动问候算未读；抚摸/操作反馈的 mascotSay 不挂
+  // 阶段2：切页问候/节点关怀的气泡是当场渲染给用户看的（前台可见即已看到），
+  // 不再挂未读红点；仅在后台/失焦时才算"没看到"的未读。抚摸/操作反馈照旧不挂。
   if (options.type === "greet") {
-    mascotBumpChatUnread(1);
+    if (mascotMessageUnseen()) {
+      mascotBumpChatUnread(1);
+    }
     mascotArmGreetFade(bubble);
   }
 }
@@ -19819,6 +19978,14 @@ function mascotInitGesture() {
   if (fineP) {
     ball.addEventListener("contextmenu", mascotFabContextMenu);
   }
+  // 阶段2：用户从后台/失焦回到页面 → 之前"没看到"累积的未读视为已看到，清掉红点。
+  // 只绑 visibilitychange（不绑全局 pointerdown），避免用户在前台操作时把"面板关闭期间到达的真未读"误清。
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") {
+      mascotClearChatUnreadIfSeen();
+    }
+  });
+  window.addEventListener("focus", mascotClearChatUnreadIfSeen);
   // 记录最近一次触摸时间：供 mouseenter 抑制"触摸后合成的 hover 预开"（手机/触摸屏）
   document.addEventListener(
     "pointerdown",
@@ -20130,6 +20297,16 @@ function mascotSetChatBusy(busy) {
 
 /* ---------- v0.17（A1）：聊天未读角标（会话内，不持久化） ---------- */
 
+/**
+ * 阶段2：判断"消息产生时用户是否确实没看到"。
+ * 规则：页面在后台 / 窗口失焦 → 没看到（挂红点）；
+ *       前台可见且有焦点 → 消息/气泡当场可见，算已看到（不挂红点）。
+ * 切页问候、节点关怀都走 mascotRenderSay 的 greet，气泡当场渲染出来，前台时一律算已看到。
+ */
+function mascotMessageUnseen() {
+  return document.visibilityState === "hidden" || !document.hasFocus();
+}
+
 function mascotRenderChatUnread() {
   const el = $("fab-chat-unread");
   if (!el) {
@@ -20147,15 +20324,51 @@ function mascotRenderChatUnread() {
   }
 }
 
-function mascotBumpChatUnread(n = 1) {
-  mascotState.chatUnread += Math.max(1, n | 0);
+/**
+ * 阶段2：按"用户当时看没看到"把未读归入两个独立来源，避免回前台全清丢真未读：
+ *   - away：后台/失焦期间产生（用户没看到）→ 回到页面 visible+focus 时清；
+ *   - panelClosed：前台、聊天面板关闭时产生（如回复/截图结果到达）→ 仅开聊天面板时清。
+ * 两个来源互不串清；chatUnread 始终是二者之和。
+ * @param {number} n 数量
+ * @param {string} [source] 显式来源 'away' | 'panelClosed'；省略则按当前可见性自动归属
+ */
+function mascotBumpChatUnread(n = 1, source) {
+  const count = Math.max(1, n | 0);
+  const bucket =
+    source === "away" || source === "panelClosed"
+      ? source
+      : mascotMessageUnseen()
+        ? "away"
+        : "panelClosed";
+  if (bucket === "away") {
+    mascotState.chatUnreadAway += count;
+  } else {
+    mascotState.chatUnreadPanelClosed += count;
+  }
+  mascotState.chatUnread = mascotState.chatUnreadAway + mascotState.chatUnreadPanelClosed;
   if (!mascotIsChatOpen()) {
     mascotRenderChatUnread();
   }
 }
 
+/** 打开聊天面板：清空全部未读（两个来源） */
 function mascotClearChatUnread() {
   mascotState.chatUnread = 0;
+  mascotState.chatUnreadAway = 0;
+  mascotState.chatUnreadPanelClosed = 0;
+  mascotRenderChatUnread();
+}
+
+/** 阶段2：用户回到页面且确实看到了内容 → 只清"后台/失焦期间产生"的未读，保留前台面板关闭期间的真未读 */
+function mascotClearChatUnreadIfSeen() {
+  if (mascotState.chatUnreadAway <= 0) {
+    return;
+  }
+  if (document.visibilityState !== "visible" || !document.hasFocus()) {
+    return;
+  }
+  mascotState.chatUnreadAway = 0;
+  mascotState.chatUnread = mascotState.chatUnreadAway + mascotState.chatUnreadPanelClosed;
   mascotRenderChatUnread();
 }
 
@@ -21125,9 +21338,9 @@ async function mascotSendChat() {
       mascotState.chatHistory = mascotState.chatHistory.slice(-16);
     }
     mascotSaveChatHistory();
-    // v0.17（A1）：面板已关时回复才到达，补一次未读
+    // v0.17（A1）/阶段2：面板已关时回复才到达，补一次未读（显式归 panelClosed 桶，仅开聊天清）
     if (!mascotIsChatOpen()) {
-      mascotBumpChatUnread(1);
+      mascotBumpChatUnread(1, "panelClosed");
     }
   }
 }
@@ -21343,9 +21556,9 @@ async function mascotRecordShotOne(file, index, total, controller) {
       mascotState.chatHistory = mascotState.chatHistory.slice(-16);
     }
     mascotSaveChatHistory();
-    // v0.17（A1）：截图记账成功但面板已关时，算一条未读
+    // v0.17（A1）/阶段2：截图记账成功但面板已关时，算一条未读（显式归 panelClosed 桶）
     if (!mascotIsChatOpen()) {
-      mascotBumpChatUnread(1);
+      mascotBumpChatUnread(1, "panelClosed");
     }
     if (typeof resetPaging === "function") {
       resetPaging();

@@ -17826,18 +17826,21 @@ body.mascot-off #fab .fab-chat-entry {
 /* v0.17（A1）：未读角标是独立 <i>，不是 <span>，避开上面的视觉隐藏规则 */
 .fab-chat-unread {
   position: absolute;
-  top: -4px;
-  right: -4px;
+  /* 角标随吉祥物本体等比缩放：以球体 = --mascot-w + 8 为自变量。
+     默认 72px 球时 top/right:-4px、直径 12px、字号 8px（与改动前一致），
+     大尺寸时一起长大；clamp 保证不小于原尺寸、不过分膨胀。 */
+  top: clamp(-8px, calc((var(--mascot-w, 64px) + 8px) * -0.0556), -4px);
+  right: clamp(-8px, calc((var(--mascot-w, 64px) + 8px) * -0.0556), -4px);
   display: grid;
   place-items: center;
-  min-width: 12px;
-  height: 12px;
+  min-width: clamp(12px, calc((var(--mascot-w, 64px) + 8px) * 0.1667), 22px);
+  height: clamp(12px, calc((var(--mascot-w, 64px) + 8px) * 0.1667), 22px);
   padding: 0 2px;
   border: 1px solid var(--surface);
   border-radius: 999px;
   background: var(--danger, #ef4444);
   color: #fff;
-  font: 700 8px/1 sans-serif;
+  font: 700 clamp(8px, calc((var(--mascot-w, 64px) + 8px) * 0.111), 13px)/1 sans-serif;
   font-style: normal;
   pointer-events: none;
   z-index: 3;
@@ -20865,16 +20868,18 @@ html[data-mode="dark"] #page-assets .assets-hero:not(.zhz-cover-applied) {
   border-radius: 50%;
 }
 
-/* 聊天徽标 18px → 20px（+11.1%），图标 11px → 12px；位置仍走原来那条 --mascot-w 的 calc，
-   只沿「贴着球右上肩」的方向长大 1px，不另外挪位置。 */
+/* 聊天徽标随吉祥物本体等比缩放。
+   基准：默认 --mascot-w≈64px、球体=--mascot-w+8=72px 时徽标 20px（比例 0.28）、图标 12px（比例 0.168），
+   与改动前的 20/12px 视觉完全一致；球变大时徽标/图标按比例一起长大，位置仍走 17777-17778 那条
+   --mascot-w 的 calc（贴球右上肩），不另外挪位置。clamp 只兜住可读性/可点性下限与过大上限。 */
 .fab-chat-entry {
-  width: 20px !important;
-  height: 20px !important;
+  width: clamp(18px, calc((var(--mascot-w, 64px) + 8px) * 0.28), 40px) !important;
+  height: clamp(18px, calc((var(--mascot-w, 64px) + 8px) * 0.28), 40px) !important;
 }
 
 .fab-chat-entry svg {
-  width: 12px !important;
-  height: 12px !important;
+  width: clamp(10px, calc((var(--mascot-w, 64px) + 8px) * 0.168), 24px) !important;
+  height: clamp(10px, calc((var(--mascot-w, 64px) + 8px) * 0.168), 24px) !important;
 }
 
 /* 手机端（阈值与 script.js 的 innerWidth<=768 一致，不用 767.98 以免 768 整宽落到桌面档）：
@@ -21322,10 +21327,83 @@ body:is(
     grid-column: 1;
     grid-row: 1;
   }
-  :is(#settings-modal, #zhz-subpage-root) .icon-picker-body > .icon-preview-panel {
+  :is(#settings-modal, #zhz-subpage-root) .icon-picker-body > .icon-preview-side {
     grid-column: 2;
     grid-row: 1;
   }
+}
+
+/* 预览区：分类选择器（一级网格 / 二级浮层）紧挨预览显示窗，同处右侧一列。 */
+:is(#settings-modal, #zhz-subpage-root) .icon-preview-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-picker {
+  position: relative;
+  min-width: 0;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
+  gap: 6px;
+  padding: 2px 0 4px;
+  max-height: 228px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-grid .preview-cat-item {
+  min-height: 70px;
+  padding: 8px 3px 6px;
+  gap: 4px;
+  font-size: 11.5px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-grid .preview-cat-item .cat-item-icon .entity-badge {
+  --badge-size: 32px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-flyout {
+  width: min(216px, calc(100vw - 48px));
+  max-width: 100%;
+}
+
+:is(#settings-modal, #zhz-subpage-root) #preview-cat-flyout .cat-flyout-list {
+  max-height: 192px;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .preview-cat-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 4px 0 6px;
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+:is(#settings-modal, #zhz-subpage-root) .preview-cat-hint #preview-cat-hint-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .preview-cat-hint .preview-cat-follow {
+  flex: none;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+:is(#settings-modal, #zhz-subpage-root) .preview-cat-hint .preview-cat-follow:hover {
+  text-decoration: underline;
 }
 
 #settings-pane-personal .category-icon-styles {
