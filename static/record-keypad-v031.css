@@ -1071,3 +1071,28 @@
     filter: brightness(0.92);
   }
 }
+
+/* The built-in keyboard and header own fixed rows. Only the form body scrolls. */
+@media (max-width: 768px) {
+  #record-modal:has(#record-keypad:not([hidden])) .modal-content {
+    max-block-size: 100dvh;
+  }
+  #record-modal:has(#record-keypad:not([hidden])) .modal-header {
+    flex: 0 0 auto;
+    position: relative;
+  }
+  #record-modal:has(#record-keypad:not([hidden])) .modal-body {
+    flex: 1 1 0;
+    position: relative;
+    isolation: isolate;
+    overflow-x: hidden;
+  }
+  #record-modal #category-col {
+    position: relative;
+    min-inline-size: 0;
+  }
+  #record-modal #amount-col .input-group-text {
+    position: static;
+    flex: 0 0 auto;
+  }
+}

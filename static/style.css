@@ -21250,3 +21250,103 @@ body:is(
     max-width: 100%;
   }
 }
+
+/* Compare the selected category across the three system icon styles. */
+.category-icon-styles {
+  min-inline-size: 0;
+}
+.category-icon-styles > legend {
+  float: none;
+  width: auto;
+  margin-bottom: 4px;
+  font-size: inherit;
+}
+.category-icon-style-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.category-icon-style-card {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 7px 6px;
+  min-width: 0;
+  min-height: 58px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.category-icon-style-card:has(:checked) {
+  border-color: var(--brand-blue);
+  background: var(--surface);
+}
+.category-icon-style-card:has(:focus-visible) {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+.category-icon-style-card input {
+  grid-row: 2;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--brand-blue);
+}
+.category-style-picker {
+  max-width: 24rem;
+}
+.category-style-hint {
+  margin: 4px 0 7px;
+}
+.category-icon-style-sample {
+  grid-column: 1 / -1;
+  width: clamp(36px, 10vw, 48px);
+  height: auto;
+  aspect-ratio: 1;
+  justify-self: center;
+}
+.category-icon-style-name {
+  font-size: 13px;
+  font-weight: 650;
+}
+.entity-badge > img[data-category-icon] {
+  width: 88%;
+  height: 88%;
+}
+
+@media (min-width: 641px) {
+  :is(#settings-modal, #zhz-subpage-root) .icon-picker-body > .icon-library {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  :is(#settings-modal, #zhz-subpage-root) .icon-picker-body > .icon-preview-panel {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+
+#settings-pane-personal .category-icon-styles {
+  margin-block-end: 10px;
+}
+
+/* Keep the two icon samples at their stated sizes with less surrounding space. */
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-panel {
+  gap: 6px;
+}
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-slot {
+  gap: 2px;
+  padding-block: 4px;
+}
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-frame {
+  height: 64px;
+}
+:is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-sample {
+  padding-top: 5px;
+}
+/* The floating mascot belongs to the page beneath full-screen settings. */
+body:has(#zhz-subpage-root.is-open .settings-page-dialog) #fab {
+  visibility: hidden;
+}

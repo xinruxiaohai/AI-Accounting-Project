@@ -154,3 +154,21 @@
     pointer-events: auto;
   }
 }
+
+/* Adjacent targets can share the grid gap. Leave the outer grid inside its card. */
+@media (max-width: 390px) {
+  #calendar-grid {
+    margin-inline: -4px;
+  }
+  #calendar-grid button.cal-cell {
+    position: relative;
+    overflow: visible;
+  }
+  #calendar-grid button.cal-cell::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: min(0px, calc((100% - 44px) / 2));
+    inline-size: max(100%, 44px);
+  }
+}

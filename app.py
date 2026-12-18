@@ -2854,18 +2854,43 @@ def _import_amount(value):
     """把「¥1,234.50」「1,234.50」这类金额统一成两位小数。"""
     if value is None:
         return None
+    # pandas 空单元格是 NaN：float("nan") 不抛错但会写出非法金额，先挡掉
+    try:
+        if math.isnan(float(value)):
+            return None
+    except (TypeError, ValueError):
+        pass
     text = str(value).replace("¥", "").replace("￥", "").replace(",", "").strip()
     if not text or text in ("-", "/", "--"):
         return None
     try:
-        return round(abs(float(text)), 2)
+        result = round(abs(float(text)), 2)
+        return result if math.isfinite(result) else None
     except (TypeError, ValueError):
         return None
 
 
+def _import_text(value):
+    """把 pandas 单元格安全转成字符串：None / NaN / NaT 一律当空串。
+
+    pandas 读 CSV 时缺值单元格是 float('nan')，它是 truthy，
+    老写法 `str(value or "")` 会得到字符串 "nan" 写进账目备注——
+    生产库曾有 876 条 note='nan' 的脏数据。这里统一挡掉。
+    """
+    if value is None:
+        return ""
+    try:
+        if math.isnan(float(value)):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    text = str(value).strip()
+    return "" if text.lower() in ("nan", "nat", "none", "null") else text
+
+
 def _import_date(value):
     """只保留日期部分（YYYY-MM-DD）；解析不了返回 None。"""
-    text = str(value or "").strip()
+    text = _import_text(value)
     if not text:
         return None
     text = text.replace("/", "-").replace(".", "-").replace("年", "-").replace("月", "-").replace("日", "")
@@ -2882,7 +2907,7 @@ def _import_type(value):
 
     预览接口返回的是已归一化的 expense / income，确认时原样再传回来，也要认。
     """
-    text = str(value or "").strip()
+    text = _import_text(value)
     if text in ("expense", "income"):
         return text
     if "收入" in text:
@@ -2907,7 +2932,7 @@ def _import_category(merchant, note):
 
 def _import_account(pay_text, accounts):
     """按「支付方式 / 收付款方式」匹配用户自己的账户，匹配不到就用第 1 个账户。"""
-    text = str(pay_text or "")
+    text = _import_text(pay_text)
     for name in sorted(accounts, key=len, reverse=True):
         if name and name in text:
             return name
@@ -2983,9 +3008,9 @@ def import_parse():
         amount = _import_amount(row.get(amount_column))
         date = _import_date(row.get(time_column))
         record_type = _import_type(row.get(type_column) if type_column else "")
-        status = str(row.get(status_column) or "") if status_column else ""
-        merchant = str(row.get(merchant_column) or "").strip() if merchant_column else ""
-        note = str(row.get(note_column) or "").strip() if note_column else ""
+        status = _import_text(row.get(status_column)) if status_column else ""
+        merchant = _import_text(row.get(merchant_column)) if merchant_column else ""
+        note = _import_text(row.get(note_column)) if note_column else ""
 
         invalid = (
             amount is None
@@ -5692,6 +5717,34 @@ _INVEST_KLINE_CACHE_MAX = 256
 _INVEST_QUOTE_MAX_CODES = 20
 _invest_kline_cache = {}
 _invest_kline_cache_lock = threading.Lock()
+# v0.16.34.6：批量报价短缓存（30s）——行情 30s 内不会变，避免切页反复等东财 4s 超时
+_INVEST_QUOTE_TTL_SECONDS = 30
+_INVEST_QUOTE_CACHE_MAX = 128
+_invest_quote_cache = {}
+_invest_quote_cache_lock = threading.Lock()
+
+
+def _quote_cache_get(key):
+    now = time.time()
+    with _invest_quote_cache_lock:
+        entry = _invest_quote_cache.get(key)
+        if not entry:
+            return None
+        if now - entry["at"] > _INVEST_QUOTE_TTL_SECONDS:
+            _invest_quote_cache.pop(key, None)
+            return None
+        return entry["payload"]
+
+
+def _quote_cache_put(key, payload):
+    with _invest_quote_cache_lock:
+        if len(_invest_quote_cache) >= _INVEST_QUOTE_CACHE_MAX:
+            overflow = _INVEST_QUOTE_CACHE_MAX // 4
+            for old_key, _ in sorted(
+                _invest_quote_cache.items(), key=lambda kv: kv[1]["at"]
+            )[: max(1, overflow)]:
+                _invest_quote_cache.pop(old_key, None)
+        _invest_quote_cache[key] = {"at": time.time(), "payload": payload}
 
 
 def _invest_time_text():
@@ -5723,14 +5776,27 @@ def _invest_kline_cache_put(key, payload):
 
 def _invest_fetch_quotes(codes):
     """批量取行情：东财优先，异常/空结果降级本地参考价，返回 (quotes, degraded, notice)。"""
+    # v0.16.34.6：报价短缓存（30s）。投资页频繁切换/刷新时不再每次等东财 4s 超时。
+    # key 用排序后的代码元组，顺序不同但标的相同也算命中；降级结果也缓存，
+    # 避免上游故障时对同一批代码反复打 4s 超时请求。
+    cache_key = tuple(sorted(set(codes)))
+    cached = _quote_cache_get(cache_key)
+    if cached is not None:
+        return cached
     try:
         quotes = invest_eastmoney.fetch_quote_batch(codes)
     except Exception as exc:  # noqa: BLE001 - 上游异常一律降级，不许冒泡成 500
         app.logger.warning("[行情] 东方财富报价失败，降级本地参考价: %s", exc)
-        return invest_mock.quote_batch(codes), True, "行情服务暂时不可用，当前为本地参考价，仅供界面预览"
+        result = (invest_mock.quote_batch(codes), True, "行情服务暂时不可用，当前为本地参考价，仅供界面预览")
+        _quote_cache_put(cache_key, result)
+        return result
     if not quotes:
-        return invest_mock.quote_batch(codes), True, "东方财富未返回报价，当前为本地参考价，仅供界面预览"
-    return quotes, False, None
+        result = (invest_mock.quote_batch(codes), True, "东方财富未返回报价，当前为本地参考价，仅供界面预览")
+        _quote_cache_put(cache_key, result)
+        return result
+    result = (quotes, False, None)
+    _quote_cache_put(cache_key, result)
+    return result
 
 
 @app.route("/api/invest/kline", methods=["GET"])
@@ -7681,7 +7747,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.34.5"
+APP_VERSION_FALLBACK = "v0.16.34.6"
 
 
 def detect_version():

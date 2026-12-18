@@ -9687,11 +9687,72 @@ const ENTITY_ICON_FILES = {
     show: "show", cloud: "cloud",
   },
 };
-function iconSrcOf(kind, key) {
+const CATEGORY_ICON_STYLE_KEY = "zhz_category_icon_style";
+const CATEGORY_ICON_STYLES = ["classic", "ink", "tech"];
+
+function normalizeCategoryIconStyle(style) {
+  return CATEGORY_ICON_STYLES.includes(style) ? style : "classic";
+}
+
+let categoryIconStyle = "classic";
+try {
+  categoryIconStyle = normalizeCategoryIconStyle(localStorage.getItem(CATEGORY_ICON_STYLE_KEY));
+} catch (error) {
+  // Storage can be blocked in embedded or private sessions.
+}
+
+function iconSrcOf(kind, key, style = categoryIconStyle) {
   const map = ENTITY_ICON_FILES[kind];
   const file = map && map[key];
-  return file ? "/static/icons/entity/" + kind + "/" + file + ".svg" : null;
+  if (!file) return null;
+  const folder = kind === "category" && style ? normalizeCategoryIconStyle(style) + "/" : "";
+  return "/static/icons/entity/" + kind + "/" + folder + file + ".svg";
 }
+
+function categoryIconData(kind, key) {
+  return kind === "category" ? ' data-category-icon="' + key + '"' : "";
+}
+
+function restoreOriginalCategoryIcon(img) {
+  const original = iconSrcOf("category", img.dataset.categoryIcon, "");
+  if (!original || img.getAttribute("src") === original) return false;
+  img.src = original;
+  return true;
+}
+
+function bindCategoryIconStyles() {
+  const cards = $("category-icon-styles");
+  if (!cards) return;
+  const choices = cards.querySelectorAll('input[name="category-icon-style"]');
+  choices.forEach(function (input) {
+    input.checked = input.value === categoryIconStyle;
+  });
+  $("settings-open-icons")?.addEventListener("click", function () {
+    const tab = $("settings-subtab-icons");
+    tab?.click();
+    tab?.focus();
+  });
+  cards.addEventListener("change", function (event) {
+    if (event.target.name !== "category-icon-style" || !event.target.checked) return;
+    categoryIconStyle = normalizeCategoryIconStyle(event.target.value);
+    try {
+      localStorage.setItem(CATEGORY_ICON_STYLE_KEY, categoryIconStyle);
+    } catch (error) {
+      // The active style still applies to this session.
+    }
+    document.querySelectorAll("img[data-category-icon]:not([data-preview-style])").forEach(function (img) {
+      img.src = iconSrcOf("category", img.dataset.categoryIcon);
+    });
+    renderIconPreview();
+  });
+}
+
+document.addEventListener("error", function (event) {
+  const img = event.target;
+  if (img instanceof HTMLImageElement && img.dataset.categoryIcon && restoreOriginalCategoryIcon(img)) {
+    event.stopPropagation();
+  }
+}, true);
 
 function iconKeyOf(kind, name) {
   const text = String(name || "");
@@ -9737,7 +9798,7 @@ function entityIconHtml(kind, name, size, variant, useDefault) {
   const inner = hasImage
     ? '<img src="' + escapeHtml(icon.path) + '" alt="" loading="lazy">'
     : hasLogo
-      ? '<img src="' + escapeHtml(localSrc) + '" alt="" loading="lazy">'
+      ? '<img src="' + escapeHtml(localSrc) + '" alt="" loading="lazy"' + categoryIconData(kind, key) + '>'
       : iconVectorSvg(key);                 // 文件缺失时内联兜底，防白屏
   return '<span class="entity-badge' + (solid ? " is-solid" : "") +
     (hasImage ? " has-image" : "") + (hasLogo ? " has-logo" : "") + (hasLogo && tiny ? " is-tiny" : "") +
@@ -9755,7 +9816,8 @@ function iconImgHtml(kind, name, size) {
   const key = iconKeyOf(kind, name);
   const localSrc = iconSrcOf(kind, key);
   if (localSrc) {
-    return '<img class="entity-icon" src="' + escapeHtml(localSrc) + '" alt="" style="width:' + px +
+    return '<img class="entity-icon" src="' + escapeHtml(localSrc) + '" alt=""' +
+      categoryIconData(kind, key) + ' style="width:' + px +
       "px;height:" + px + 'px;object-fit:contain">';
   }
   return '<svg class="entity-icon" viewBox="0 0 24 24" width="' + px + '" height="' + px +
@@ -9779,34 +9841,39 @@ async function loadIconLibrary() {
   renderIconSettings();
 }
 
-function iconTargetNames() {
-  const kind = $("icon-kind").value;
-  if (kind === "account") {
-    return (state.accounts || []).map(function (item) {
-      return item.name;
-    });
-  }
-  return (state.categories || []).map(function (item) {
-    return item.name;
+function categoryIconOptions() {
+  return (state.categories || []).flatMap(function (parent) {
+    return [
+      { id: parent.id, name: parent.name, label: parent.name },
+      ...(parent.children || []).map(function (child) {
+        return { id: child.id, name: child.name, label: parent.name + " / " + child.name };
+      }),
+    ];
   });
 }
 
-function syncIconPreviewCategories() {
-  const select = $("icon-preview-category");
-  if (!select) return;
-  const current = select.value;
-  const names = new Set((state.categories || []).map(function (item) {
-    return item.name;
-  }).filter(Boolean));
-  select.replaceChildren(new Option("跟随左侧图标选择", ""));
-  names.forEach(function (name) {
-    select.add(new Option(name, name));
+function setIconCategoryOptions(select, categories, placeholder) {
+  const previous = select.selectedOptions[0];
+  const options = categories.map(function (category) {
+    const option = new Option(category.label, category.name);
+    option.dataset.categoryId = String(category.id);
+    return option;
   });
-  if (names.has(current)) select.value = current;
+  if (placeholder) options.unshift(new Option(placeholder, ""));
+  select.replaceChildren(...options);
+  if (!previous) return;
+  const index = options.findIndex(function (option) {
+    return previous.dataset.categoryId
+      ? option.dataset.categoryId === previous.dataset.categoryId
+      : option.value === previous.value;
+  });
+  if (index >= 0) select.selectedIndex = index;
 }
 
 function renderIconSettings() {
-  syncIconPreviewCategories();
+  const categories = categoryIconOptions();
+  const preview = $("icon-preview-category");
+  if (preview) setIconCategoryOptions(preview, categories, "跟随编辑对象");
   const target = $("icon-target");
   const choice = $("icon-choice");
   if (!target || !choice) {
@@ -9818,19 +9885,22 @@ function renderIconSettings() {
     return '<option value="' + escapeHtml(String(icon.id)) + '">' + escapeHtml(icon.name) + (icon.is_system ? "（系统）" : "") + "</option>";
   }).join("");
   choice.value = iconById(keepChoice) ? keepChoice : "";
-  const names = iconTargetNames();
-  // v0.13.1：分类/账户还没加载完时不要清空下拉，否则「对象」会变成一个空白框
-  if (!names.length) {
+  const accounts = $("icon-kind").value === "account" ? state.accounts || [] : null;
+  const options = accounts || categories;
+  // Keep the last populated list while account or category data is arriving.
+  if (!options.length) {
     renderIconChoiceGrid();
     renderIconPreview();
     return;
   }
-  const keepTarget = target.value;
-  target.innerHTML = names.map(function (name) {
-    return '<option value="' + escapeHtml(name) + '">' + escapeHtml(name) + "</option>";
-  }).join("");
-  if (keepTarget && names.indexOf(keepTarget) >= 0) {
-    target.value = keepTarget;
+  if (accounts) {
+    const previous = target.value;
+    target.replaceChildren(...accounts.map(function (account) {
+      return new Option(account.name, account.name);
+    }));
+    if (accounts.some(function (account) { return account.name === previous; })) target.value = previous;
+  } else {
+    setIconCategoryOptions(target, categories);
   }
   // v0.14.0：默认把「当前对象已应用的图标」选上，预览面板才和左侧列表一致
   syncIconChoiceToApplied();
@@ -9982,8 +10052,20 @@ function renderIconPreview() {
   // 左侧为待应用图标，右侧选择了分类时则展示该分类当前实际图标。
   const selected = iconById(choiceId);
   const previewCategory = $("icon-preview-category")?.value || "";
+  const sampleKey = previewCategory || (kind === "category" && name)
+    ? iconKeyOf("category", previewCategory || name)
+    : "food";
+  $("category-icon-styles")?.querySelectorAll("[data-preview-style]").forEach(function (img) {
+    const src = iconSrcOf("category", sampleKey, img.dataset.previewStyle);
+    if (img.dataset.categoryIcon === sampleKey) return;
+    img.dataset.categoryIcon = sampleKey;
+    img.src = src;
+  });
   const previewKind = previewCategory ? "category" : kind;
   const previewName = previewCategory || name;
+  const previewLabel = previewCategory
+    ? $("icon-preview-category").selectedOptions[0].textContent
+    : targetSelect?.selectedOptions[0]?.textContent || previewName;
   const fallback = previewName ? iconVectorSvg(iconKeyOf(previewKind, previewName)) : ICON_PREVIEW_FALLBACK_SVG;
   const hint = $("icon-preview-hint");
   function showBrokenHint() {
@@ -9994,11 +10076,11 @@ function renderIconPreview() {
   if (hint) {
     delete hint.dataset.state;
     if (previewCategory) {
-      hint.textContent = "正在预览「" + previewCategory + "」当前使用的图标";
+      hint.textContent = "正在预览「" + previewLabel + "」当前使用的图标";
     } else if (selected) {
       hint.textContent = "已选中「" + (selected.name || "自定义") + "」图标，点「应用图标」保存到列表";
     } else {
-      hint.textContent = "当前预览系统默认图标，点左侧图标可查看其他效果";
+      hint.textContent = "当前预览系统默认图标，点图标库中的图标可查看其他效果";
     }
   }
   [
@@ -10016,7 +10098,7 @@ function renderIconPreview() {
   if (!previewCategory && selected && !selected.path) showBrokenHint();
   const sampleText = $("icon-preview-sample-text");
   if (sampleText) {
-    sampleText.textContent = previewName || (kind === "account" ? "示例账户" : "示例分类");
+    sampleText.textContent = previewLabel || (kind === "account" ? "示例账户" : "示例分类");
   }
   // 下面保留「当前已应用」的说明，和预览面板互不冲突
   const box = $("icon-preview");
@@ -10024,15 +10106,18 @@ function renderIconPreview() {
     return;
   }
   const applied = iconFor(kind, name);
+  const hasSharedName = kind === "category" && Array.from(targetSelect?.options || [])
+    .filter(function (option) { return option.value === name; }).length > 1;
+  const sharedNameHint = hasSharedName ? '<span class="settings-hint">同名分类共用自定义图标</span>' : "";
   if (applied && applied.path) {
     box.innerHTML =
       '<span class="icon-preview-thumb"><img src="' + escapeHtml(applied.path) + '" alt="">' +
       ICON_FALLBACK_SVG +
-      "</span><span>" + escapeHtml(name) + " 正在使用自定义图标</span>";
+      "</span><span>" + escapeHtml(name) + " 正在使用自定义图标</span>" + sharedNameHint;
     guardIconImage(box.querySelector("img"));
     return;
   }
-  box.innerHTML = '<span class="settings-hint">' + escapeHtml(name || "未选择") + " 正在使用系统默认图标</span>";
+  box.innerHTML = '<span class="settings-hint">' + escapeHtml(name || "未选择") + " 正在使用系统默认图标</span>" + sharedNameHint;
 }
 
 function iconError(message) {
@@ -13969,6 +14054,7 @@ async function init() {
   // v0.16：账小幽（气泡人设 / 聊天面板 / 抚摸 / 拖拽 / 四套表情）
   initMascot();
   bindDebtModalButtons();
+  bindCategoryIconStyles();
   bindIconSettings();
   // v0.14.0：帮助与反馈（设置弹窗第三个 Tab）的交互绑定
   bindHelpUi();
@@ -21697,7 +21783,7 @@ function mascotBindSettings() {
 /* ---------- v0.16.9（P8）：设置页二级切换 ---------- */
 
 const SETTINGS_SUBTAB_KEY = "zhz_settings_subtab_v1";
-const SETTINGS_SUBTABS = ["look", "layout", "mascot"];
+const SETTINGS_SUBTABS = ["look", "layout", "icons", "mascot"];
 
 function mascotReadSubtab() {
   let raw = "";
@@ -21718,6 +21804,8 @@ function mascotApplySubtab(name, options) {
   if (!pane) {
     return;
   }
+  const previous = pane.querySelector('[data-settings-subtab][aria-selected="true"]');
+  if (previous?.dataset.settingsSubtab !== target) pane.scrollTop = 0;
   pane.querySelectorAll("[data-settings-subtab]").forEach(function (chip) {
     const on = chip.getAttribute("data-settings-subtab") === target;
     chip.classList.toggle("is-active", on);

@@ -1709,3 +1709,14 @@ body[data-mode="dark"] #page-profile .profile-grid > .panel:not(.zhz-cover-appli
   background-image: none !important;
   border-color: rgba(226, 232, 240, 0.1) !important;
 }
+
+/* Keep monthly amounts clear of the floating chat badge while the tree scrolls. */
+@media (max-width: 768px) {
+  #page-bills .bills-tree-month-sub {
+    margin-inline-end: clamp(22px, calc(var(--mascot-w, 64px) / 2 - 4px), 56px);
+    min-inline-size: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: end;
+  }
+}
