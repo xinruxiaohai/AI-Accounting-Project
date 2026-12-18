@@ -5717,7 +5717,7 @@ _INVEST_KLINE_CACHE_MAX = 256
 _INVEST_QUOTE_MAX_CODES = 20
 _invest_kline_cache = {}
 _invest_kline_cache_lock = threading.Lock()
-# v0.16.34.8：批量报价短缓存（30s）——行情 30s 内不会变，避免切页反复等东财 4s 超时
+# v0.16.34.9：批量报价短缓存（30s）——行情 30s 内不会变，避免切页反复等东财 4s 超时
 _INVEST_QUOTE_TTL_SECONDS = 30
 _INVEST_QUOTE_CACHE_MAX = 128
 _invest_quote_cache = {}
@@ -5776,7 +5776,7 @@ def _invest_kline_cache_put(key, payload):
 
 def _invest_fetch_quotes(codes):
     """批量取行情：东财优先，异常/空结果降级本地参考价，返回 (quotes, degraded, notice)。"""
-    # v0.16.34.8：报价短缓存（30s）。投资页频繁切换/刷新时不再每次等东财 4s 超时。
+    # v0.16.34.9：报价短缓存（30s）。投资页频繁切换/刷新时不再每次等东财 4s 超时。
     # key 用排序后的代码元组，顺序不同但标的相同也算命中；降级结果也缓存，
     # 避免上游故障时对同一批代码反复打 4s 超时请求。
     cache_key = tuple(sorted(set(codes)))
@@ -7747,7 +7747,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.34.8"
+APP_VERSION_FALLBACK = "v0.16.34.9"
 
 
 def detect_version():
