@@ -642,3 +642,101 @@ td:has(> .bills-month-sub) {
 [data-mode="dark"] td:has(> .bills-month-sub) {
   color: #9aa9bd;
 }
+
+/* ==========================================================================
+ * 18. 补漏：账单年月树行 + 分页按钮 44 命中区（≤768）
+ * ========================================================================== */
+@media (max-width: 768px) {
+  .feed-year,
+  .feed-month,
+  .feed-day,
+  .pager-btn {
+    position: relative;
+  }
+  .feed-year::after,
+  .feed-month::after,
+  .feed-day::after,
+  .pager-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+}
+
+/* ==========================================================================
+ * 19. 弹窗内统一（v0.16.34.2）：对比度 + 手机热区
+ * ========================================================================== */
+/* 「退出登录」橙底白字只有 2.26:1 → 压深到橙-700 档（白字 ≈5.5:1） */
+.profile-logout {
+  background: linear-gradient(135deg, #c2410c, #9a3412) !important;
+  border-color: #c2410c !important;
+  color: #ffffff !important;
+}
+.profile-logout:hover {
+  filter: brightness(1.06);
+}
+
+@media (max-width: 768px) {
+  .modal .btn,
+  .app-modal .btn,
+  .btn-close {
+    position: relative;
+  }
+  .modal .btn::after,
+  .app-modal .btn::after,
+  .btn-close::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+  .modal .form-select,
+  .modal .form-control,
+  .app-modal .form-select,
+  .app-modal .form-control {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .app-modal-close,
+  .settings-tab,
+  .debt-filter-chip,
+  .cat-op,
+  .cat-del,
+  .settings-forgot-link {
+    position: relative;
+  }
+  .app-modal-close::after,
+  .settings-tab::after,
+  .debt-filter-chip::after,
+  .cat-op::after,
+  .cat-del::after,
+  .settings-forgot-link::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+  .modal input:not([type="checkbox"]):not([type="radio"]),
+  .app-modal input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 44px;
+  }
+  .form-check-input {
+    min-width: 22px;
+    min-height: 22px;
+  }
+}
