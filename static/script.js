@@ -9722,9 +9722,9 @@ function iconVectorSvg(key) {
  * 账单/账户列表统一图标：圆形底 + 矢量图标；用户自定义图标优先显示为图片。
  * variant="solid" 用于账户列表（品牌色圆底 + 白色图标），默认是浅色圆底。
  */
-function entityIconHtml(kind, name, size, variant) {
+function entityIconHtml(kind, name, size, variant, useDefault) {
   const px = Math.max(18, Number(size) || 38);
-  const icon = iconFor(kind, name);          // 用户上传图（最高优先级，保持不变）
+  const icon = useDefault ? null : iconFor(kind, name); // 系统默认预览时跳过已应用的自定义图标
   const key = iconKeyOf(kind, name);
   const tone = iconToneOf(kind, key);
   const solid = variant === "solid";
@@ -9870,13 +9870,14 @@ function isDegenerateIcon(img) {
 }
 
 /** 给图标缩略图挂退化保护：坏了/占位图就显示占位图形，绝不放大成纯色块 */
-function guardIconImage(img) {
+function guardIconImage(img, onDegrade) {
   if (!img) {
     return;
   }
   const degrade = function () {
     img.classList.add("is-degenerate");
     img.setAttribute("aria-hidden", "true");
+    if (onDegrade) onDegrade();
   };
   const verify = function () {
     if (isDegenerateIcon(img)) {
@@ -9947,41 +9948,16 @@ function iconById(iconId) {
   return null;
 }
 
-/** v0.14.0：把预览槽填成「该图标实际长相」；空值渲染真实的系统默认 SVG，而不是「默认」两个字 */
-function fillIconPreviewSlot(slot, path) {
-  if (!slot) {
-    return "empty";
-  }
-  if (!path) {
-    // 修复：原来只塞文字「默认」，预览区看起来像坏了；现在直接显示真实默认图形
-    slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
-    return "empty";
-  }
-  slot.innerHTML = '<img src="' + escapeHtml(path) + '" alt="">';
+/** 渲染单个预览槽，图片损坏时只替换仍属于本轮选项的节点。 */
+function fillIconPreviewSlot(slot, markup, fallback, onDegrade) {
+  if (!slot) return;
+  slot.innerHTML = markup;
   const img = slot.querySelector("img");
-  guardIconImage(img);
-  if (!img) {
-    return "empty";
-  }
-  // 保留 guardIconImage 的退化判定：裂图 / 1×1 占位图时预览槽直接换成默认图形，
-  // 避免预览区只剩一块空白（原实现依赖 .icon-choice-thumb 的 CSS，预览槽不生效）
-  const fallbackIfDegenerate = function () {
-    if (img.parentNode === slot && img.classList.contains("is-degenerate")) {
-      slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
-      // 明确告知「这张图标文件本身无效」，而不是静默显示成默认文件夹
-      slot.dataset.previewBroken = "1";
-    }
-  };
-  if (img.complete) {
-    fallbackIfDegenerate();
-  } else {
-    img.addEventListener("load", fallbackIfDegenerate, { once: true });
-    img.addEventListener("error", fallbackIfDegenerate, { once: true });
-  }
-  if (img.classList.contains("is-degenerate")) {
-    return "broken";
-  }
-  return "ok";
+  guardIconImage(img, function () {
+    if (!slot.contains(img)) return;
+    slot.innerHTML = fallback;
+    onDegrade();
+  });
 }
 
 /** 选中对象变化时，把「已应用图标」同步到 #icon-choice，避免预览还是上一个对象的图标 */
@@ -10003,58 +9979,44 @@ function renderIconPreview() {
   const kind = kindSelect ? kindSelect.value : "category";
   const name = targetSelect ? targetSelect.value : "";
   const choiceId = choice ? choice.value : "";
-  // v0.14.0：以「当前选中的图标」为准做实时预览（点左侧网格立刻看到两个尺寸的实际效果）
+  // 左侧为待应用图标，右侧选择了分类时则展示该分类当前实际图标。
   const selected = iconById(choiceId);
-  const path = selected && selected.path ? selected.path : "";
-  ["icon-preview-list", "icon-preview-large", "icon-preview-sample-icon"].forEach(function (id) {
-    const node = $(id);
-    if (node) {
-      delete node.dataset.previewBroken;
-    }
-  });
   const previewCategory = $("icon-preview-category")?.value || "";
-  const previewSlots = [
+  const previewKind = previewCategory ? "category" : kind;
+  const previewName = previewCategory || name;
+  const fallback = previewName ? iconVectorSvg(iconKeyOf(previewKind, previewName)) : ICON_PREVIEW_FALLBACK_SVG;
+  const hint = $("icon-preview-hint");
+  function showBrokenHint() {
+    if (!hint) return;
+    hint.textContent = "图标无法显示，已预览该对象的系统默认图标";
+    hint.dataset.state = "is-broken";
+  }
+  if (hint) {
+    delete hint.dataset.state;
+    if (previewCategory) {
+      hint.textContent = "正在预览「" + previewCategory + "」当前使用的图标";
+    } else if (selected) {
+      hint.textContent = "已选中「" + (selected.name || "自定义") + "」图标，点「应用图标」保存到列表";
+    } else {
+      hint.textContent = "当前预览系统默认图标，点左侧图标可查看其他效果";
+    }
+  }
+  [
     [$("icon-preview-list"), 30],
     [$("icon-preview-large"), 64],
     [$("icon-preview-sample-icon"), 22],
-  ];
-  const slotStates = previewSlots.map(function (entry) {
-    const [slot, size] = entry;
-    if (previewCategory && slot) {
-      slot.innerHTML = entityIconHtml("category", previewCategory, size);
-      return "ok";
-    }
-    return fillIconPreviewSlot(slot, path);
+  ].forEach(function ([slot, size]) {
+    const markup = !previewCategory && selected?.path
+      ? '<img src="' + escapeHtml(selected.path) + '" alt="">'
+      : previewName
+        ? entityIconHtml(previewKind, previewName, size, undefined, !previewCategory)
+        : fallback;
+    fillIconPreviewSlot(slot, markup, fallback, showBrokenHint);
   });
-  const broken = slotStates.indexOf("broken") !== -1;
-  /* v0.14.1 硬断言：点左侧任一图标后，右侧三个预览槽必须真的含 <img> 或 <svg>。
-   * 历史 Bug 是槽里塞了纯文字「默认」，看起来就像预览坏了 —— 这里兜底补真实 SVG。 */
-  ["icon-preview-list", "icon-preview-large", "icon-preview-sample-icon"].forEach(function (id) {
-    const slot = $(id);
-    if (slot && !slot.querySelector("img, svg")) {
-      slot.innerHTML = ICON_PREVIEW_FALLBACK_SVG;
-    }
-  });
+  if (!previewCategory && selected && !selected.path) showBrokenHint();
   const sampleText = $("icon-preview-sample-text");
   if (sampleText) {
-    sampleText.textContent = previewCategory || name || (kind === "account" ? "示例账户" : "示例分类");
-  }
-  const hint = $("icon-preview-hint");
-  if (hint) {
-    if (previewCategory) {
-      hint.textContent = "正在预览「" + previewCategory + "」当前使用的图标";
-      delete hint.dataset.state;
-    } else if (selected && broken) {
-      hint.textContent =
-        "这张图标文件已损坏或过小（1×1 占位图），已显示默认图形；请用下方「上传图标」换一张 ≥64×64 的图片";
-      hint.dataset.state = "is-broken";
-    } else if (selected) {
-      hint.textContent = "已选中「" + (selected.name || "自定义") + "」图标，点「应用图标」保存到列表";
-      delete hint.dataset.state;
-    } else {
-      hint.textContent = "当前为系统默认图标，点左侧任一图标即可预览实际效果";
-      delete hint.dataset.state;
-    }
+    sampleText.textContent = previewName || (kind === "account" ? "示例账户" : "示例分类");
   }
   // 下面保留「当前已应用」的说明，和预览面板互不冲突
   const box = $("icon-preview");

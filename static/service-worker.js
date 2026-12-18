@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.34.3";
+const CACHE_NAME = "ai-accounting-v0.16.34.4";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.34.3";
+const ASSET_VERSION = "0.16.34.4";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -128,7 +128,7 @@ const PRECACHE_URLS = [
   "/static/fab-stack-v031.js?v=" + ASSET_VERSION,
   "/static/account-page-v031.css?v=" + ASSET_VERSION,
   "/static/account-page-v031.js?v=" + ASSET_VERSION,
-  // v0.16.34.3：商业级 UI 统一层（最后加载的增量覆盖层）
+  // v0.16.34.4：商业级 UI 统一层（最后加载的增量覆盖层）
   "/static/ui-v032.css?v=" + ASSET_VERSION
   // 体积权衡（B4 实测）：/static/three.min.js = 669,884 B（≈654 KiB），是本批唯一的重量级；
   // 与 mascot3d.js（19,924 B）合计 689,808 B ≈ 674 KiB，占「本批资源总量」的 68%。
