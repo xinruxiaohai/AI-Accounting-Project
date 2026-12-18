@@ -1,0 +1,543 @@
+/* ==========================================================================
+ * mobile-calendar-v036.css — 手机端「日历页」按用户截图重构（仅 ≤768px）
+ * --------------------------------------------------------------------------
+ * 硬约束：
+ *   · 全部可见规则关在 @media (max-width: 768px) 内，桌面 1440 零规则命中；
+ *   · 不改 templates/index.html / static/script.js；DOM 增量由
+ *     static/mobile-calendar-v036.js 负责（顶栏 / 下拉 / 今日「今」徽标 / 文案）；
+ *   · 保留既有功能：点日期看明细、切月/切年、农历、热力底色、选中态；
+ *   · 不删任何既有 !important，仅在同权重或更高权重处追加覆盖。
+ *
+ * 目标结构（自上而下）：
+ *   1) 自定义顶栏 .mc-topbar：左圆形头像 / 中「2026年12月」+ 下拉 / 右两圆角按钮
+ *   2) 月历卡 #home-calendar-panel：周日表头、大日期在上、农历在下、今日绿圆「今」
+ *   3) 卡底 .cal-footer：左 ⋮ / 右 月结余 + 日均支出 + 小图标
+ *   4) 当日明细卡 #home-day-panel：黄竖条标题 + 空态插画文案
+ *   5) #mobile-tabbar 底栏不碰（另 worker 负责）
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* ======================================================================
+   * 0. 顶栏接管：日历页隐藏全局 .topbar，改用 .mc-topbar（JS 注入 + body 类同步）
+   * ==================================================================== */
+  body.mc-calendar-page .topbar {
+    display: none !important;
+  }
+
+  html #page-calendar.page.active {
+    /* 顶栏贴顶、内容自然滚动；底部仍给底栏留安全区 */
+    padding: 0 12px calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* 原页面级标题（日历 / 点日期查看当天账单）由新顶栏取代 */
+  #page-calendar .calendar-page-head {
+    display: none !important;
+  }
+
+  /* ----------------------------------------------------------------------
+   * 1. 自定义顶栏
+   * -------------------------------------------------------------------- */
+  .mc-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    margin: 0 -12px 12px;
+    padding: 6px 12px;
+    background: var(--surface, #ffffff);
+    border-bottom: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+  }
+
+  [data-theme="dark"] .mc-topbar {
+    background: var(--surface, #1e293b);
+  }
+
+  .mc-round {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+    border-radius: 50%;
+    background: var(--surface-2, var(--surface, #ffffff));
+    color: var(--text-main, #1f2937);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* 左：头像圆钮 */
+  .mc-avatar {
+    border-color: transparent;
+    background: linear-gradient(135deg, #2E7D32, #66a869);
+    color: #fff;
+  }
+
+  .mc-avatar .mc-avatar-letter {
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  /* 中：2026年12月 + 下拉箭头（热区 ≥44） */
+  .mc-title-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--text-main, #1f2937);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  .mc-title-text {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mc-caret {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 14px;
+    transition: transform 0.18s ease;
+  }
+
+  .mc-title-wrap[aria-expanded="true"] .mc-caret {
+    transform: rotate(180deg);
+  }
+
+  /* 右：两个圆角按钮（日历 / 饼图） */
+  .mc-actions {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mc-round.mc-act {
+    border-radius: 14px;
+  }
+
+  .mc-act svg {
+    width: 21px;
+    height: 21px;
+  }
+
+  .mc-act.mc-cal-on {
+    background: var(--brand-blue, #2563eb);
+    color: #fff;
+    border-color: transparent;
+  }
+
+  /* 月份/年份下拉面板 */
+  .mc-menu {
+    position: absolute;
+    top: calc(100% - 2px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 70;
+    width: min(320px, calc(100vw - 24px));
+    padding: 10px;
+    border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+    border-radius: 14px;
+    background: var(--surface, #ffffff);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  }
+
+  [data-theme="dark"] .mc-menu {
+    background: var(--surface, #1e293b);
+  }
+
+  .mc-menu[hidden] {
+    display: none !important;
+  }
+
+  .mc-menu-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mc-menu-btn {
+    flex: 0 0 auto;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+    border-radius: 10px;
+    background: var(--surface-2, var(--surface, #ffffff));
+    color: var(--text-main, #1f2937);
+    font-size: 18px;
+    line-height: 1;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .mc-menu-label {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: center;
+    font-size: 14px;
+    font-weight: 650;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mc-menu-toggle {
+    width: 100%;
+    min-height: 44px;
+    margin-top: 8px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--brand-blue, #2563eb);
+    color: #fff;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  /* ======================================================================
+   * 2. 月历卡
+   * ==================================================================== */
+  #page-calendar #home-calendar-panel {
+    display: block !important;
+    margin: 0 0 12px;
+    padding: 12px 10px 6px;
+    border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+    border-radius: 18px;
+    background: var(--surface, #ffffff);
+    overflow: hidden;
+  }
+
+  [data-theme="dark"] #page-calendar #home-calendar-panel {
+    background: var(--surface, #1e293b);
+  }
+
+  /* 旧工具栏 / 图例由新顶栏与下拉取代；DOM 保留供 click 回退调用 */
+  #page-calendar #home-calendar-panel .calendar-head,
+  #page-calendar #home-calendar-panel .calendar-tools {
+    display: none !important;
+  }
+
+  /* 星期表头：日一二三四五六（周日最左）。DOM 为一…日，用 order 重排 */
+  #page-calendar #home-calendar-panel .calendar-week {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    margin: 0 0 6px !important;
+    padding: 0 !important;
+  }
+
+  #page-calendar #home-calendar-panel .calendar-week span {
+    padding: 2px 0 !important;
+    text-align: center !important;
+    font-size: 12px !important;
+    font-weight: 600 !important;
+    color: var(--text-muted, #64748b) !important;
+  }
+
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(7) { order: 1; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(1) { order: 2; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(2) { order: 3; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(3) { order: 4; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(4) { order: 5; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(5) { order: 6; }
+  #page-calendar #home-calendar-panel .calendar-week span:nth-child(6) { order: 7; }
+
+  /* 网格：周日列在左（JS 重排单元格），格宽 7 等分不溢出 */
+  #page-calendar #home-calendar-panel .calendar-wrap {
+    padding: 0 !important;
+  }
+
+  #page-calendar #home-calendar-panel .calendar-grid {
+    display: grid !important;
+    grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    gap: 4px !important;
+    margin: 0 !important;
+  }
+
+  /* 单格：大日期在上、农历在下；高度留出两行 + 今日徽标 */
+  #page-calendar #home-calendar-panel .cal-cell {
+    min-height: 60px !important;
+    padding: 5px 1px 4px !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 2px !important;
+    border-radius: 12px !important;
+  }
+
+  #page-calendar #home-calendar-panel .cal-cell.is-empty {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  /* 日期数字：大号、居中、正方形盒解除（覆盖 30×30 !important） */
+  #page-calendar #home-calendar-panel .cal-cell .cal-day {
+    width: auto !important;
+    height: auto !important;
+    min-width: 24px;
+    line-height: 1.15 !important;
+    display: inline-block !important;
+    align-self: center !important;
+    text-align: center !important;
+    font-size: 20px !important;
+    font-weight: 700 !important;
+    color: var(--text-main, #1f2937) !important;
+    background: transparent !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  /* 周末灰 */
+  #page-calendar #home-calendar-panel .cal-cell.is-weekend .cal-day {
+    color: var(--text-dim, #94a3b8) !important;
+  }
+
+  /* 今日：数字恢复正文色，绿圆「今」由 ::before 承载，农历让位 */
+  #page-calendar #home-calendar-panel .cal-cell.is-today .cal-day {
+    color: var(--text-main, #1f2937) !important;
+  }
+
+  #page-calendar #home-calendar-panel .cal-cell.is-today::before {
+    content: "今";
+    position: absolute;
+    left: 50%;
+    bottom: 3px;
+    transform: translateX(-50%);
+    z-index: 2;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #2E7D32;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 19px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  /* 农历 / 节气：改回常规流、居中显示在日期下方（覆盖 v026 的绝对定位 !important） */
+  #page-calendar #home-calendar-panel .cal-cell .zhz-lunar,
+  #page-calendar #home-calendar-panel .cal-cell .zhz-lunar.is-side,
+  #page-calendar #home-calendar-panel .cal-cell .zhz-lunar.is-below {
+    position: static !important;
+    left: auto !important;
+    right: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    display: block !important;
+    width: 100%;
+    max-width: 100%;
+    margin: 0 !important;
+    line-height: 12px !important;
+    text-align: center !important;
+    font-size: 10px !important;
+  }
+
+  #page-calendar #home-calendar-panel .cal-cell.is-today .zhz-lunar {
+    visibility: hidden !important;
+  }
+
+  /* 金额三行在手机端保持隐藏（保留热力底色 / 选中态即可） */
+  #page-calendar #home-calendar-panel .cal-figures {
+    display: none !important;
+  }
+
+  /* 选中态：保留品牌蓝描边，圆角与新格一致 */
+  #page-calendar #home-calendar-panel .cal-cell.is-selected {
+    border-color: var(--brand-blue, #2563eb) !important;
+    box-shadow: inset 0 0 0 2px rgba(37, 99, 235, 0.55) !important;
+  }
+
+  /* 年视图：保持两列汇总，不随月格重排影响 */
+  #page-calendar #home-calendar-panel .calendar-year {
+    padding: 0 !important;
+  }
+
+  /* ======================================================================
+   * 3. 卡底：左 ⋮ / 右「月结余 ¥x 日均支出 ¥x」+ 小图标
+   * ==================================================================== */
+  #page-calendar #home-calendar-panel .cal-footer {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    min-height: 48px;
+    margin-top: 4px;
+    padding: 6px 2px 2px !important;
+    border-top: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+  }
+
+  /* 左 ⋮（44 热区圆钮） */
+  #page-calendar #home-calendar-panel .cal-footer::before {
+    content: "⋮";
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    line-height: 44px;
+    text-align: center;
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-muted, #64748b);
+    border-radius: 50%;
+  }
+
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-main {
+    display: inline-flex !important;
+    align-items: baseline !important;
+    gap: 5px !important;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-label {
+    font-size: 12px !important;
+    color: var(--text-muted, #64748b) !important;
+  }
+
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-net {
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    color: var(--text-main, #1f2937) !important;
+  }
+
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-sub {
+    display: inline-flex !important;
+    align-items: baseline !important;
+    flex-wrap: nowrap !important;
+    gap: 0 !important;
+    margin: 0 0 0 2px !important;
+    font-size: 12px !important;
+    color: var(--text-muted, #64748b) !important;
+    white-space: nowrap;
+  }
+
+  /* 范围 / 分隔点 / 收支小计：卡底只留月结余 + 日均支出 */
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-dot,
+  #page-calendar #home-calendar-panel .cal-footer #cal-stat-income,
+  #page-calendar #home-calendar-panel .cal-footer #cal-stat-expense {
+    display: none !important;
+  }
+
+  /* 右端小图标 */
+  #page-calendar #home-calendar-panel .cal-footer::after {
+    content: "";
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin-left: auto;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 3v9l6 4'/%3E%3C/svg%3E") center / contain no-repeat;
+  }
+
+  /* ======================================================================
+   * 4. 当日明细卡：黄色小竖条标题 + 空态插画文案
+   * ==================================================================== */
+  #page-calendar #home-day-panel {
+    display: block !important;
+    margin: 0 0 12px;
+    padding: 12px 14px 6px;
+    border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+    border-radius: 18px;
+    background: var(--surface, #ffffff);
+  }
+
+  [data-theme="dark"] #page-calendar #home-day-panel {
+    background: var(--surface, #1e293b);
+  }
+
+  #page-calendar #home-day-panel .panel-head {
+    display: flex !important;
+    align-items: center !important;
+    gap: 8px !important;
+    padding: 0 0 8px !important;
+    margin: 0 0 4px !important;
+    border-bottom: 1px solid var(--line, rgba(148, 163, 184, 0.24));
+  }
+
+  #page-calendar #home-day-panel .panel-title {
+    display: inline-flex !important;
+    align-items: center !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    color: var(--text-main, #1f2937) !important;
+  }
+
+  /* 黄色小竖条 */
+  #page-calendar #home-day-panel .panel-title::before {
+    content: "";
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 3px;
+    height: 15px;
+    margin-right: 8px;
+    border-radius: 2px;
+    background: #F5A623;
+  }
+
+  #page-calendar #home-day-panel .panel-sub {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-muted, #64748b);
+  }
+
+  #page-calendar #home-day-panel .bill-feed-sm {
+    padding: 4px 0 6px !important;
+  }
+
+  /* 空态：插画 + 引导文案（文案由 JS 覆写） */
+  #page-calendar #home-day-panel .feed-empty {
+    padding: 22px 12px !important;
+    text-align: center !important;
+  }
+
+  #page-calendar #home-day-panel .feed-empty .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #page-calendar #home-day-panel .feed-empty .empty-icon {
+    width: 56px;
+    height: 56px;
+    color: var(--text-dim, #94a3b8);
+  }
+
+  #page-calendar #home-day-panel .feed-empty .empty-title {
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    color: var(--text-muted, #64748b) !important;
+  }
+
+  /* 原 hint 行已被 JS 合并进标题，隐藏避免重复 */
+  #page-calendar #home-day-panel .feed-empty .empty-text {
+    display: none !important;
+  }
+
+  /* 降动效 */
+  @media (prefers-reduced-motion: reduce) {
+    .mc-caret { transition: none !important; }
+  }
+}

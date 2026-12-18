@@ -1,0 +1,188 @@
+/* ==========================================================================
+ * mobile-glass-v036.css — 手机端「液态玻璃」（顶栏 / 底栏 / 胶囊 / 小工具条）
+ * --------------------------------------------------------------------------
+ * 双模式（只作用于 ≤768px；桌面 ≥769px 零规则命中、几何与观感零变化）：
+ *   · 默认（<html> 无 data-glass 属性）  = 经典不透明（本文件不写入任何规则，
+ *     完全沿用 style.css / mobile-layout-v025.css / ui-v032.css 的既有外观）
+ *   · html[data-glass="liquid"]         = 液态玻璃：
+ *       backdrop-filter blur + saturate、半透明背景（alpha < 0.9）、细描边、柔光阴影
+ *
+ * 作用对象：
+ *   · 顶栏            .topbar
+ *   · 底栏            #mobile-tabbar（= .mobile-tabbar）
+ *   · 胶囊容器        .mobile-glass-pill（worker-pill 注入类）、
+ *                     .calendar-tools / .bills-filter-toggle / .topbar-search 等可 pill 化工具条
+ *   · 深浅主题        [data-theme="dark"] 与 [data-mode="dark"] 双钩子都覆盖
+ *
+ * 可访问性：
+ *   · 半透明底上文字统一提升到 ≥4.5:1（浅色用深墨 #1F2937，深色用亮字 #F1F5F9）
+ *   · 所有可点胶囊 min-height ≥44px（触摸热区）
+ *   · prefers-reduced-motion：移除过渡 / 动画，blur 保留（静态毛玻璃不属于运动）
+ *
+ * 注意：main-control 会把本 link 放在所有 CSS 之后，故同权重下自然胜出；为压过
+ *       mobile-layout-v025.css 里 #mobile-tabbar 的 !important，这里同样带 !important。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* ======================================================================
+   * 1. 液态玻璃模式（html[data-glass="liquid"]）—— 亮色 / 默认主题
+   *    半透明底色 alpha 0.62（<0.9），backdrop blur 22px，文字 #1F2937 对比充足
+   * ==================================================================== */
+  html[data-glass="liquid"] .topbar {
+    background: rgba(255, 255, 255, 0.62) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(180%) !important;
+    backdrop-filter: blur(22px) saturate(180%) !important;
+    color: #1F2937 !important;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.4) !important;
+    box-shadow: 0 10px 26px -20px rgba(15, 23, 42, 0.4) !important;
+  }
+  html[data-glass="liquid"] .topbar .topbar-title,
+  html[data-glass="liquid"] .topbar .icon-btn,
+  html[data-glass="liquid"] .topbar .search-icon {
+    color: #1F2937 !important;
+  }
+
+  html[data-glass="liquid"] #mobile-tabbar {
+    background: rgba(255, 255, 255, 0.62) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+    backdrop-filter: blur(24px) saturate(180%) !important;
+    border-top: 1px solid rgba(148, 163, 184, 0.4) !important;
+    box-shadow: 0 -12px 30px -20px rgba(15, 23, 42, 0.4) !important;
+  }
+  html[data-glass="liquid"] #mobile-tabbar .mtab-item {
+    color: #1F2937 !important;   /* 未选中态：深墨字，≥4.5:1 */
+    min-height: 48px !important; /* 触摸热区 ≥44px */
+  }
+  html[data-glass="liquid"] #mobile-tabbar .mtab-item.active {
+    color: #8A4E00 !important;   /* 选中态：深琥珀，深于品牌橙，≥4.5:1 */
+    background: rgba(248, 176, 56, 0.22) !important;
+    font-weight: 600 !important;
+  }
+  /* 中央橙色记账键：不透明高对比按钮，仅把外圈光环换成半透明玻璃色 */
+  html[data-glass="liquid"] #mobile-tabbar #mtab-add-record {
+    box-shadow: 0 8px 20px rgba(248, 176, 56, 0.45),
+                0 0 0 4px rgba(255, 255, 255, 0.62) !important;
+  }
+
+  /* ======================================================================
+   * 2. 胶囊容器 —— worker-pill 注入类 + 页面内小工具条 / 统计条
+   *    默认（无 data-glass）完全不命中；liquid 下半透明 + blur + 圆角胶囊
+   * ==================================================================== */
+  html[data-glass="liquid"] .mobile-glass-pill,
+  html[data-glass="liquid"] .calendar-tools,
+  html[data-glass="liquid"] .panel-tools,
+  html[data-glass="liquid"] .bills-filter-toggle,
+  html[data-glass="liquid"] .topbar-search {
+    background: rgba(255, 255, 255, 0.58) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(170%) !important;
+    backdrop-filter: blur(16px) saturate(170%) !important;
+    -webkit-border-radius: 999px !important;
+    border-radius: 999px !important;
+    color: #1F2937 !important;
+    border: 1px solid rgba(148, 163, 184, 0.38) !important;
+    box-shadow: 0 6px 18px -12px rgba(15, 23, 42, 0.35) !important;
+  }
+  /* 可点击胶囊最小热区 ≥44px */
+  html[data-glass="liquid"] .mobile-glass-pill,
+  html[data-glass="liquid"] button.mobile-glass-pill,
+  html[data-glass="liquid"] body .bills-filter-toggle,
+  html[data-glass="liquid"] body #bills-filter-panel .bills-filter-toggle,
+  html[data-glass="liquid"] body .calendar-tools .btn {
+    min-height: 44px !important;
+  }
+  /* 胶囊内文字/图标统一深墨，保证 ≥4.5:1 */
+  html[data-glass="liquid"] .mobile-glass-pill,
+  html[data-glass="liquid"] .mobile-glass-pill *,
+  html[data-glass="liquid"] .calendar-tools,
+  html[data-glass="liquid"] .calendar-tools *,
+  html[data-glass="liquid"] .bills-filter-toggle,
+  html[data-glass="liquid"] .bills-filter-toggle *,
+  html[data-glass="liquid"] .topbar-search,
+  html[data-glass="liquid"] .topbar-search * {
+    color: #1F2937 !important;
+  }
+
+  /* ======================================================================
+   * 3. 深色主题（[data-theme="dark"] / [data-mode="dark"] 双钩子）
+   *    半透明深色底 alpha 0.62（<0.9），文字 #F1F5F9 亮字，≥4.5:1
+   * ==================================================================== */
+  html[data-glass="liquid"][data-theme="dark"] .topbar,
+  html[data-glass="liquid"][data-mode="dark"] .topbar {
+    background: rgba(19, 28, 43, 0.62) !important;
+    border-bottom-color: rgba(226, 232, 240, 0.22) !important;
+    color: #F1F5F9 !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] .topbar .topbar-title,
+  html[data-glass="liquid"][data-theme="dark"] .topbar .icon-btn,
+  html[data-glass="liquid"][data-theme="dark"] .topbar .search-icon,
+  html[data-glass="liquid"][data-mode="dark"] .topbar .topbar-title,
+  html[data-glass="liquid"][data-mode="dark"] .topbar .icon-btn,
+  html[data-glass="liquid"][data-mode="dark"] .topbar .search-icon {
+    color: #F1F5F9 !important;
+  }
+
+  html[data-glass="liquid"][data-theme="dark"] #mobile-tabbar,
+  html[data-glass="liquid"][data-mode="dark"] #mobile-tabbar {
+    background: rgba(19, 28, 43, 0.62) !important;
+    border-top-color: rgba(226, 232, 240, 0.22) !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] #mobile-tabbar .mtab-item,
+  html[data-glass="liquid"][data-mode="dark"] #mobile-tabbar .mtab-item {
+    color: #F1F5F9 !important;   /* 未选中态：亮字，对深色玻璃 ≥4.5:1 */
+  }
+  html[data-glass="liquid"][data-theme="dark"] #mobile-tabbar .mtab-item.active,
+  html[data-glass="liquid"][data-mode="dark"] #mobile-tabbar .mtab-item.active {
+    color: #FFC35A !important;   /* 选中态：亮琥珀，≥4.5:1 */
+    background: rgba(248, 176, 56, 0.20) !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] #mobile-tabbar #mtab-add-record,
+  html[data-glass="liquid"][data-mode="dark"] #mobile-tabbar #mtab-add-record {
+    box-shadow: 0 8px 20px rgba(248, 176, 56, 0.45),
+                0 0 0 4px rgba(19, 28, 43, 0.62) !important;
+  }
+
+  /* 深色胶囊 */
+  html[data-glass="liquid"][data-theme="dark"] .mobile-glass-pill,
+  html[data-glass="liquid"][data-theme="dark"] .calendar-tools,
+  html[data-glass="liquid"][data-theme="dark"] .panel-tools,
+  html[data-glass="liquid"][data-theme="dark"] .bills-filter-toggle,
+  html[data-glass="liquid"][data-theme="dark"] .topbar-search,
+  html[data-glass="liquid"][data-mode="dark"] .mobile-glass-pill,
+  html[data-glass="liquid"][data-mode="dark"] .calendar-tools,
+  html[data-glass="liquid"][data-mode="dark"] .panel-tools,
+  html[data-glass="liquid"][data-mode="dark"] .bills-filter-toggle,
+  html[data-glass="liquid"][data-mode="dark"] .topbar-search {
+    background: rgba(30, 41, 59, 0.62) !important;
+    border-color: rgba(226, 232, 240, 0.22) !important;
+    color: #F1F5F9 !important;
+    box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.5) !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] .mobile-glass-pill *,
+  html[data-glass="liquid"][data-theme="dark"] .calendar-tools *,
+  html[data-glass="liquid"][data-theme="dark"] .bills-filter-toggle *,
+  html[data-glass="liquid"][data-theme="dark"] .topbar-search *,
+  html[data-glass="liquid"][data-mode="dark"] .mobile-glass-pill *,
+  html[data-glass="liquid"][data-mode="dark"] .calendar-tools *,
+  html[data-glass="liquid"][data-mode="dark"] .bills-filter-toggle *,
+  html[data-glass="liquid"][data-mode="dark"] .topbar-search * {
+    color: #F1F5F9 !important;
+  }
+}
+
+/* ==========================================================================
+ * 4. prefers-reduced-motion：关闭过渡 / 动画（blur 保留为静态毛玻璃，不涉及运动）
+ * ========================================================================== */
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  html[data-glass="liquid"] .topbar,
+  html[data-glass="liquid"] #mobile-tabbar,
+  html[data-glass="liquid"] .mobile-glass-pill,
+  html[data-glass="liquid"] .calendar-tools,
+  html[data-glass="liquid"] .panel-tools,
+  html[data-glass="liquid"] .bills-filter-toggle,
+  html[data-glass="liquid"] .topbar-search {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

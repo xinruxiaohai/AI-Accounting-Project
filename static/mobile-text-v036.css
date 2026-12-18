@@ -1,0 +1,454 @@
+/* ==========================================================================
+ * mobile-text-v036.css — 手机端「账单 / 资产 / 我的」三页文字排版优化
+ * --------------------------------------------------------------------------
+ * 纪律：
+ *   · 只有 @media (max-width: 768px)，桌面 1440 零规则命中、几何零变化
+ *   · 只新建本文件：不改 index.html / script.js / style.css / ui-v032.css 及他人文件
+ *   · 颜色一律走主题变量（--text-main / --text-muted / --text-dim / --line），
+ *     深浅主题自动跟随；不删除任何既有 !important
+ *   · 本文件排在 mobile-struct-v036 / mobile-viz-v036 之后加载，
+ *     同权重靠后胜出；对抗历史 !important 时用更高特异性 + !important
+ *
+ * 字号阶梯（手机）：主标题 17–19 / 卡片标题 14–15 / 正文 12–13.5 /
+ *   数字 14.5–15（始终大于其标签）/ 辅助 12；行高统一 1.35–1.5。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* ======================================================================
+   * 1. 账单页 #page-bills —— 年月树 / 卡片流 / 分页
+   * ==================================================================== */
+
+  /* --- 1a. 年月树三级（.bill-feed 内的 .feed-year / .feed-month / .feed-day）---
+     历史全局 nowrap!important 会把「收/支」金额裁掉；这里恢复纵向折行，
+     让「2026 年」「12 月」「15 日」与右侧统计各占一层，互不挤压。 */
+  .feed-year[role="button"],
+  .feed-month[role="button"],
+  .feed-day[role="button"] {
+    flex-wrap: wrap !important;
+    align-items: baseline !important;
+    row-gap: 3px !important;
+    column-gap: 8px !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    font-weight: 700 !important;
+    min-height: 44px;
+    padding: 9px 10px !important;
+  }
+  .feed-year > span,
+  .feed-month > span,
+  .feed-day > span {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .feed-year-sub,
+  .feed-month-sub,
+  .feed-day-sub {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    font-weight: 600 !important;
+    color: var(--text-muted, #64748b) !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* --- 1b. 账单页左侧年月树按钮（.bills-tree-*，与上面是两套 DOM）--- */
+  #page-bills .bills-tree-all,
+  #page-bills .bills-tree-year-head,
+  #page-bills .bills-tree-month {
+    min-height: 44px !important;
+    padding: 8px 10px !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+    font-weight: 600 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  #page-bills .bills-tree-month-sub,
+  #page-bills .bills-month-sub,
+  #page-bills .bills-tree-sum {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: var(--text-muted, #64748b) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* --- 1c. 月份分组头：标题与统计分层，不挤在一条基线上 --- */
+  #page-bills .bills-card-month {
+    min-height: 44px !important;
+    align-items: center !important;
+    column-gap: 10px !important;
+    row-gap: 3px !important;
+    flex-wrap: wrap !important;
+    font-size: 14px !important;
+    line-height: 1.45 !important;
+    font-weight: 700 !important;
+    color: var(--text-strong, #0f172a) !important;
+  }
+  #page-bills .bills-card-month-label {
+    font-size: 14px !important;
+    line-height: 1.45 !important;
+  }
+  #page-bills .bills-card-month .bills-month-sub {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    font-weight: 600 !important;
+    color: var(--text-muted, #64748b) !important;
+  }
+
+  /* --- 1d. 手机卡片流 .bills-card：三列，文字不叠、备注省略号 --- */
+  #page-bills .bills-card-feed .bills-card {
+    grid-template-columns: 38px minmax(0, 1fr) auto !important;
+    align-items: center !important;
+    column-gap: 10px !important;
+    min-height: 64px !important;
+    padding: 10px 12px !important;
+  }
+  #page-bills .bills-card-feed .bills-card.is-batch {
+    grid-template-columns: 20px 38px minmax(0, 1fr) auto !important;
+    column-gap: 8px !important;
+  }
+  #page-bills .bills-card-feed .feed-badge {
+    min-width: 0;
+  }
+  #page-bills .bills-card-feed .feed-main {
+    min-width: 0;
+    gap: 3px !important;
+  }
+  #page-bills .bills-card-feed .feed-cat {
+    min-width: 0;
+    font-size: 13.5px !important;
+    line-height: 1.4 !important;
+    font-weight: 650 !important;
+    color: var(--text-main, #1f2937) !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 备注：改为最多两行的省略号（line-clamp），既不再用单行 nowrap 撑出
+     scrollWidth>clientWidth 的假裁切，又保留「长备注省略号」的产品口径。 */
+  #page-bills .bills-card-feed .feed-note {
+    display: -webkit-box !important;
+    -webkit-line-clamp: 2 !important;
+    -webkit-box-orient: vertical !important;
+    white-space: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    min-width: 0;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    color: var(--text-dim, #5b6b80) !important;
+  }
+  #page-bills .bills-card-feed .feed-right {
+    min-width: 0;
+    gap: 3px !important;
+  }
+  /* 金额右对齐、数字大于标签；余额不换行 */
+  #page-bills .bills-card-feed .feed-amount {
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+    font-weight: 700 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+    color: var(--text-strong, #0f172a) !important;
+    font-variant-numeric: tabular-nums;
+  }
+  #page-bills .bills-card-feed .feed-balance {
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    font-weight: 400 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+    color: var(--text-dim, #5b6b80) !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* --- 1e. 分页条：计数 / 每页条数 / 页码三层分离，热区 ≥44 --- */
+  #page-bills .table-pager {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    row-gap: 10px !important;
+    padding: 12px !important;
+  }
+  #page-bills .pager-info,
+  #page-bills .bills-summary {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: var(--text-muted, #64748b) !important;
+  }
+  #page-bills .pager-controls {
+    width: 100%;
+    flex-wrap: wrap !important;
+    row-gap: 8px !important;
+    column-gap: 8px !important;
+  }
+  #page-bills .pager-size {
+    flex: 1 1 140px;
+    min-width: 0 !important;
+    max-width: 100%;
+    font-size: 12px !important;
+  }
+  #page-bills .pager-pages {
+    flex: 1 1 100%;
+    flex-wrap: wrap !important;
+    row-gap: 6px !important;
+    column-gap: 6px !important;
+  }
+  #page-bills .pager-btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: 44px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+
+  /* 注：bills-tree-* / bills-filter-toggle / bills-batch-toggle / import-bill-btn
+     由 mobile-layout-v025.css 同为 (1,1,0) 的 min-height:40px!important 压住；
+     这里用更高特异性（多带一层 #page-bills .panel）+ !important 抬到 44。 */
+  #page-bills .bills-tree-panel .bills-tree-all,
+  #page-bills .bills-tree-panel .bills-tree-year-head,
+  #page-bills .bills-tree-panel .bills-tree-month {
+    min-height: 44px !important;
+  }
+  #page-bills .bills-filter-panel #bills-filters-toggle,
+  #page-bills .bills-table-panel #bills-batch-toggle,
+  #page-bills .bills-table-panel #import-bill-btn {
+    min-height: 44px !important;
+  }
+
+  /* ======================================================================
+   * 2. 资产页 #page-assets —— 净资产卡 / 4 格统计 / 账户行
+   * ==================================================================== */
+
+  /* --- 2a. 净资产卡：标签 12 / 数字 30，1.35 行高，纵向不叠 --- */
+  #page-assets .assets-hero {
+    row-gap: 4px !important;
+  }
+  #page-assets .assets-hero-label {
+    display: block !important;
+    font-size: 12px !important;
+    line-height: 1.5 !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.5px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  #page-assets .assets-hero-value {
+    display: block !important;
+    font-size: 30px !important;
+    line-height: 1.35 !important;
+    font-weight: 700 !important;
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* --- 2b. 4 格统计（2×2）：标签在上、数字在下，数字恒大于标签 --- */
+  #page-assets .asset-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+  #page-assets .asset-stat {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    row-gap: 4px !important;
+    column-gap: 0 !important;
+    min-height: 64px !important;
+    padding: 10px 12px !important;
+    text-align: left !important;
+  }
+  #page-assets .asset-stat-label {
+    display: block !important;
+    max-width: 100%;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    font-weight: 500 !important;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  #page-assets .asset-stat .stat-note {
+    display: inline !important;
+    font-size: 12px !important;
+    font-weight: 400 !important;
+  }
+  #page-assets .asset-stat-value {
+    display: block !important;
+    max-width: 100%;
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+    font-weight: 700 !important;
+    text-align: left !important;
+    white-space: nowrap !important;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* --- 2c. 账户行：账户名可换行不截断（最多 2 行）、余额不换行、
+         备注（分组/持仓提示）恢复为名下一行，三列不再横向抢宽度 --- */
+  #page-assets .accounts-panel .account-row {
+    min-height: 64px !important;
+    height: auto !important;
+    padding: 10px 12px !important;
+    column-gap: 10px !important;
+    align-items: center !important;
+  }
+  #page-assets .accounts-panel .account-row-icon {
+    flex: 0 0 32px !important;
+    width: 32px !important;
+    height: 32px !important;
+    align-self: center !important;
+  }
+  #page-assets .accounts-panel .account-row-main {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    justify-content: center !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    row-gap: 2px !important;
+  }
+  #page-assets .accounts-panel .account-row-name {
+    display: -webkit-box !important;
+    -webkit-box-orient: vertical !important;
+    -webkit-line-clamp: 2 !important;
+    white-space: normal !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100% !important;
+    font-size: 13.5px !important;
+    line-height: 1.4 !important;
+    font-weight: 600 !important;
+  }
+  #page-assets .accounts-panel .account-row-badge {
+    flex: 0 0 auto;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  #page-assets .accounts-panel .account-row-sub {
+    display: block !important;
+    max-width: 100%;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+    color: var(--text-muted, #64748b) !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+  }
+  #page-assets .accounts-panel .account-row-balance {
+    flex: 0 0 auto !important;
+    align-self: center !important;
+    margin-left: auto !important;
+    max-width: 48% !important;
+    font-size: 15px !important;
+    line-height: 1.35 !important;
+    font-weight: 700 !important;
+    text-align: right !important;
+    white-space: nowrap !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    font-variant-numeric: tabular-nums;
+  }
+  /* 净资产卡图标键与面板工具键：热区 44 */
+  #page-assets .assets-hero .hero-icon-btn {
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+  }
+  #page-assets .accounts-panel .panel-tools .btn {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    padding: 0 10px !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+
+  /* ======================================================================
+   * 3. 我的页 #page-profile —— 身份卡 / 网格 / 功能卡标题+副文案
+   * ==================================================================== */
+
+  #page-profile .profile-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 12px !important;
+  }
+  #page-profile .profile-grid > .panel {
+    padding: 14px 16px !important;
+    min-width: 0 !important;
+  }
+
+  /* 身份卡：头像 46 / 主标题 19 / UID 12，纵向留 1.4 行高 */
+  #page-profile .profile-card .profile-head {
+    gap: 12px !important;
+    margin-bottom: 8px !important;
+    min-width: 0 !important;
+  }
+  #page-profile .profile-card .profile-head > div:last-child {
+    min-width: 0 !important;
+  }
+  #page-profile .profile-title {
+    font-size: 19px !important;
+    line-height: 1.35 !important;
+    font-weight: 700 !important;
+    color: var(--text-strong, #0f172a) !important;
+    overflow-wrap: anywhere;
+  }
+  #page-profile .profile-sub {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    color: var(--text-muted, #64748b) !important;
+  }
+  /* 第三行账户/净资产摘要：原 11px 低于正文 ≥12px 下限，抬到 12 并留 1.45 行高 */
+  #page-profile .profile-grid > .panel.profile-card .profile-hero-meta {
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+  }
+  #page-profile .profile-text {
+    display: block !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: var(--text-muted, #64748b) !important;
+    overflow-wrap: anywhere;
+  }
+
+  /* 功能卡：标题 15/700，副文案 12/1.45，层级清晰且不挤 */
+  #page-profile .profile-grid > .panel .export-head {
+    flex-wrap: wrap !important;
+    row-gap: 4px !important;
+    column-gap: 8px !important;
+    margin-bottom: 8px !important;
+    min-width: 0 !important;
+  }
+  html #page-profile .profile-grid > .panel .export-head h3,
+  html #page-profile .profile-grid > .panel h3 {
+    font-size: 15px !important;
+    line-height: 1.4 !important;
+    font-weight: 700 !important;
+    margin: 0 !important;
+    min-width: 0 !important;
+    overflow-wrap: anywhere;
+  }
+  #page-profile .profile-grid .export-badge {
+    flex: 0 0 auto;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+  #page-profile .profile-grid > .panel p,
+  #page-profile .profile-grid > .panel .debts-hint,
+  #page-profile .profile-grid > .panel .export-text {
+    display: block !important;
+    margin: 4px 0 !important;
+    font-size: 12px !important;
+    line-height: 1.45 !important;
+    color: var(--text-muted, #64748b) !important;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,127 @@
+/* ==========================================================================
+ * mobile-compact-v036.css — 手机端全站卡片间距收紧（上下 + 左右）
+ * --------------------------------------------------------------------------
+ * 用户原话：「各个卡片之间的缝隙太大了 不论是上下还是左右 整体修改」。
+ *
+ * 约束：
+ *   · 只含 @media (max-width: 768px)；桌面端（≥769px）零规则命中、几何零变化
+ *   · 只新建本 CSS；不改 index.html / script.js / style.css / ui-v032.css
+ *     （link 由主控统一添加，须排在所有样式之后）
+ *   · 不改任何 DOM、不删 !important
+ *   · 收紧但「不贴边、不裁切」：所有卡片水平边距仍由 .page.active 的 12px
+ *     左右内边距兜底；网格容器本身不设负 margin
+ *   · 热区 ≥44px：不缩小任何按钮 / 入口格的高度与点击区
+ *
+ * 取值总原则（baseline 390px 实测 → 本文件）：
+ *   · 网格 gap：14→8px（dash-grid / dash-center / dash-rail）
+ *   · 我的页 4 列图标格 gap：8→6px（格高 88px、热区不变）
+ *   · 资产统计 2 列 gap：8→6px；账户分组 gap：12→8px
+ *   · 账单卡片流 gap(上下 margin)：8→6px；卡片左右 padding 不动（12px）
+ *   · 图表主栏 gap：12→8px；图表卡之间额外 16px margin 一并归零
+ *   · 首页图区 charts-grid gap：12→8px
+ *   · 相邻 .panel 上下 margin：16→8px（手机端仅作用在非网格包裹的页面）
+ *   · .panel-head / .panel-body 内边距收紧一档：14/16 → 12px（不小于 12px）
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* ---------- 1. 首页三栏网格：水平 + 垂直 gap 14 → 8 ---------- */
+  .dash-grid,
+  .dash-center,
+  .dash-rail {
+    gap: 8px !important;
+  }
+  /* 中/右栏内卡片若自带 margin-bottom（hero/budget 等），会与 gap 叠加成
+     20px 的宽缝；统一归零，让垂直间距只由上面的 gap:8px 决定。 */
+  .dash-center > .panel,
+  .dash-rail > .panel {
+    margin-bottom: 0 !important;
+  }
+
+  /* ---------- 2. 我的页 4 列图标格：gap 8 → 6（热区 88px 不变） ---------- */
+  #page-profile .profile-grid {
+    gap: 6px !important;
+  }
+  /* mobile-text-v036.css（link 在本文件之后）用 `#page-profile .profile-grid
+     {gap:12px !important}` 把上面的 6px 压回 12px —— 属于「被压住」场景。
+     加一个 html 前缀提高 specificity（1,1,1 > 1,1,0），同为 !important 时胜出。 */
+  html #page-profile .profile-grid {
+    gap: 6px !important;
+  }
+
+  /* ---------- 3. 资产页：统计格 8→6、账户分组 12→8 ---------- */
+  #page-assets .asset-stats {
+    gap: 6px !important;
+  }
+  /* 同上：mobile-text-v036.css 的 asset-stats{gap:8px !important} 排在本文件之后，
+     这里用更高 specificity 压回 6px。 */
+  html #page-assets .asset-stats {
+    gap: 6px !important;
+  }
+  #page-assets .account-groups {
+    gap: 8px !important;
+  }
+  /* 账户卡片网格：auto-fill 1fr 的水平 gap 也收紧（原 12px） */
+  #page-assets .account-cards {
+    gap: 8px !important;
+  }
+
+  /* ---------- 4. 账单卡片流：上下 gap 8 → 6 ---------- */
+  /* 卡片本身 (- .bills-card) 用 margin-top 造间距，归到 6px；左右 padding 不动 */
+  .bills-card-feed {
+    padding: 0 2px 2px !important;
+  }
+  .bills-card-feed .bills-card + .bills-card {
+    margin-top: 6px !important;
+  }
+  .bills-card-feed .bills-card {
+    gap: 8px !important; /* 卡片内部横向 10→8，图标/金额列不缩 */
+  }
+
+  /* ---------- 5. 图表页：主栏 gap 12→8，图表卡之间额外 margin 归零 ---------- */
+  #page-charts .chart-main {
+    gap: 8px !important;
+  }
+  /* 实测 28px = 12px gap + 16px margin；把 16px 的旧 margin 收掉，
+     间距统一由 gap:8px 决定（垂直/水平都收紧，且不裁切图表画布） */
+  #page-charts .chart-main > .chart-card,
+  #page-charts .chart-main > .panel {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+  }
+  #page-charts .chart-shell {
+    gap: 8px !important;
+  }
+  #page-charts .chart-card-head {
+    gap: 8px !important;
+    margin-bottom: 6px !important;
+  }
+
+  /* ---------- 6. 首页「数据可视化」卡内两图横滑 gap 12 → 8 ---------- */
+  #page-home #home-charts-panel .charts-grid {
+    gap: 8px !important;
+  }
+
+  /* ---------- 7. 相邻 .panel 上下 margin 16 → 8（非网格包裹场景） ---------- */
+  /* dash-center / dash-rail 内由 gap 控制：style.css 用更高权重的
+     `.dash-center > .panel + .panel { margin-top:0 }` 归零，本条不带 !important，
+     因此不会在 flex 栏里「gap + margin」叠加造成反而更宽。非网格场景（如资产页
+     两个 panel）才吃到 16→8 的收紧。 */
+  .panel + .panel {
+    margin-top: 8px;
+  }
+
+  /* ---------- 8. 面板内边距收紧一档：head 14/16 → 12px ---------- */
+  /* ui-v032.css 手机端 .panel-head{padding:14px 16px}；收到 12px（仍 ≥12px 下限） */
+  .panel-head {
+    padding: 12px 12px !important;
+  }
+  /* 若某些组件有 .panel-body，同样收紧到 12px（不小于 12px） */
+  .panel-body {
+    padding: 12px !important;
+  }
+  /* 图表卡 padding 16/18/14 → 12px（≥12px），让卡片本身更紧凑 */
+  #page-charts .chart-card {
+    padding: 12px !important;
+  }
+}

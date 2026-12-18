@@ -1,0 +1,250 @@
+/* ==========================================================================
+ * mobile-pill-v036.css — 手机端顶栏 / 底栏「胶囊」皮肤（仅 ≤768px；桌面零变化）
+ * 配套 JS：static/mobile-pill-v036.js（只由 JS 注入胶囊节点与 data-nav-key）
+ *
+ * 红线：本文件只新增规则，不改任何既有文件、不删除任何 !important。
+ * 两种模式：
+ *   · 经典（html 无 data-glass="liquid"）：实底、清晰、不透明（alpha = 1）
+ *   · 液态玻璃（html[data-glass="liquid"]）：半透明（alpha < 0.9）+ backdrop-filter blur
+ * 外观只在 max-width:768px 内生效；桌面 ≥769px 一条规则都不命中。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* ============================ 1. 顶栏胶囊 ============================ */
+  .topbar {
+    position: sticky !important;
+    top: calc(8px + env(safe-area-inset-top, 0px)) !important;
+    z-index: 110 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 10px !important;
+    width: auto !important;
+    min-height: 52px !important;
+    height: auto !important;
+    margin: 8px 10px 0 !important;
+    padding: 5px 6px 5px 14px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 20px !important;
+    background: var(--surface) !important; /* 经典：完全不透明 */
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12) !important;
+    overflow: visible !important;
+  }
+
+  /* 顶栏只保留「标题 + 右侧胶囊」：头像 / 旧动作组 / 搜索框（手机已收成浮层）收起 */
+  .topbar #topbar-avatar,
+  .topbar .topbar-actions,
+  .topbar .topbar-search {
+    display: none !important;
+  }
+
+  /* 左侧：当前页标题 ›（箭头用 ::after，不新增 DOM、不改 script.js 写入的 title 文本） */
+  .topbar #page-title {
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex: 0 1 auto !important;
+    min-width: 0 !important;
+    margin: 0 !important;
+    font-size: 16px !important;
+    font-weight: 700 !important;
+    line-height: 1.2 !important;
+    color: var(--text-main) !important;
+    overflow: visible !important;
+    white-space: nowrap !important;
+    text-overflow: clip !important;
+  }
+  .topbar #page-title::after {
+    content: "›";
+    font-family: inherit;
+    font-size: 20px;
+    font-weight: 400;
+    line-height: 1;
+    color: var(--text-muted, #64748b);
+    transform: translateY(-1px);
+  }
+
+  /* 右侧三按钮胶囊（JS 注入 .zhz-topbar-pill） */
+  .zhz-topbar-pill {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    padding: 4px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 16px !important;
+    background: var(--surface-2) !important; /* 经典：#f8fafc / #182233，完全不透明 */
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .zhz-topbar-pill button {
+    display: grid !important;
+    place-items: center !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 12px !important;
+    background: transparent !important;
+    color: var(--text-main) !important;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+  .zhz-topbar-pill button svg {
+    width: 21px !important;
+    height: 21px !important;
+    display: block;
+  }
+  .zhz-topbar-pill button:active {
+    background: var(--brand-soft) !important;
+    color: var(--brand-blue) !important;
+  }
+  .zhz-topbar-pill button:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+
+  /* ============================ 2. 底栏胶囊 ============================ */
+  #mobile-tabbar.zhz-tabbar {
+    left: 10px !important;
+    right: 10px !important;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+    width: auto !important;
+    min-height: 60px !important;
+    padding: 5px 6px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 24px !important;
+    background: var(--surface) !important; /* 经典：完全不透明 */
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: 0 12px 30px rgba(15, 23, 42, 0.16) !important;
+    /* 2 tab + 中央记账键 + 2 tab（图表 tab 由 mobile-struct 隐藏） */
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 56px repeat(2, minmax(0, 1fr)) !important;
+    align-items: center !important;
+    gap: 2px !important;
+  }
+  #mobile-tabbar.zhz-tabbar .mtab-item {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    min-height: 48px !important;
+    padding: 4px 2px !important;
+    border-radius: 14px !important;
+    color: #6B5B3E !important;
+    font-size: 11px !important;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+  [data-theme="dark"] #mobile-tabbar.zhz-tabbar .mtab-item {
+    color: var(--text-muted) !important;
+  }
+  #mobile-tabbar.zhz-tabbar .mtab-item svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+  #mobile-tabbar.zhz-tabbar .mtab-item.active {
+    color: #A85F00 !important;
+    background: rgba(248, 176, 56, 0.14) !important;
+    font-weight: 600 !important;
+  }
+  [data-theme="dark"] #mobile-tabbar.zhz-tabbar .mtab-item.active {
+    color: #F8B038 !important;
+    background: rgba(248, 176, 56, 0.16) !important;
+  }
+
+  /* 中央记账键：保留原节点与原点击逻辑，仅从悬浮 FAB 改为胶囊内网格项 */
+  #mobile-tabbar.zhz-tabbar #mtab-add-record,
+  body.mascot-off #mobile-tabbar.zhz-tabbar #mtab-add-record,
+  body.mascot-off:has(#fab.is-open) #mobile-tabbar.zhz-tabbar #mtab-add-record {
+    position: relative !important;
+    right: auto !important;
+    left: auto !important;
+    top: auto !important;
+    bottom: auto !important;
+    display: grid !important;
+    place-items: center !important;
+    justify-self: center !important;
+    align-self: center !important;
+    width: 48px !important;
+    height: 48px !important;
+    min-width: 48px !important;
+    min-height: 48px !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    transform: none !important;
+    border-radius: 50% !important;
+    background: #F8B038 !important;
+    background-image: none !important;
+    color: #221F1A !important;
+    box-shadow: 0 6px 16px rgba(248, 176, 56, 0.45) !important;
+    z-index: 1 !important;
+  }
+  #mobile-tabbar.zhz-tabbar #mtab-add-record svg {
+    width: 24px !important;
+    height: 24px !important;
+  }
+
+  /* ============================ 3. 页内小工具条也胶囊化 ============================ */
+  #page-calendar .calendar-tools,
+  #bills-filter-panel .bills-filter-toggle {
+    border: 1px solid var(--line) !important;
+    border-radius: 14px !important;
+    background: var(--surface-2) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /* ============================ 4. 液态玻璃模式 ============================ */
+  /* 用 "html[data-glass=liquid] body …" 提高特异性，确保压过 onboarding-v036.css
+     里同名的 html[data-glass="liquid"] .topbar / #mobile-tabbar 规则。 */
+  html[data-glass="liquid"] body .topbar,
+  html[data-glass="liquid"] body #mobile-tabbar.zhz-tabbar,
+  html[data-glass="liquid"] body .zhz-topbar-pill,
+  html[data-glass="liquid"] body #page-calendar .calendar-tools,
+  html[data-glass="liquid"] body #bills-filter-panel .bills-filter-toggle {
+    background: rgba(255, 255, 255, 0.58) !important; /* alpha 0.58 < 0.9 */
+    -webkit-backdrop-filter: blur(18px) saturate(170%) !important;
+    backdrop-filter: blur(18px) saturate(170%) !important;
+    border-color: rgba(255, 255, 255, 0.5) !important;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] body .topbar,
+  html[data-glass="liquid"][data-theme="dark"] body #mobile-tabbar.zhz-tabbar,
+  html[data-glass="liquid"][data-theme="dark"] body .zhz-topbar-pill,
+  html[data-glass="liquid"][data-theme="dark"] body #page-calendar .calendar-tools,
+  html[data-glass="liquid"][data-theme="dark"] body #bills-filter-panel .bills-filter-toggle {
+    background: rgba(19, 28, 43, 0.58) !important; /* alpha 0.58 < 0.9 */
+    border-color: rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  }
+  /* 液态玻璃下激活项仍保持足够对比度 */
+  html[data-glass="liquid"] body #mobile-tabbar.zhz-tabbar .mtab-item.active {
+    background: rgba(248, 176, 56, 0.22) !important;
+    color: #8A4E00 !important;
+  }
+  html[data-glass="liquid"][data-theme="dark"] body #mobile-tabbar.zhz-tabbar .mtab-item.active {
+    color: #FFC864 !important;
+    background: rgba(248, 176, 56, 0.24) !important;
+  }
+}
+
+/* ============================ 5. 降低动效 ============================ */
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  .topbar,
+  .zhz-topbar-pill,
+  .zhz-topbar-pill button,
+  #mobile-tabbar.zhz-tabbar,
+  #mobile-tabbar.zhz-tabbar .mtab-item {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
