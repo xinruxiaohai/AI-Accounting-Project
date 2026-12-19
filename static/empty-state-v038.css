@@ -1,0 +1,104 @@
+/* ==================================================================
+ * v0.16.38 · 无账单 / 无内容 空态插画（新 3D 小幽灵）
+ * 图片：/static/images/b9b78463-5ba8-48ed-a722-cce15036896d.png（1254×1254）
+ *  ★ 原图下半部分自带一个「记一笔」按钮的**图形**（y 828~1072，占图高 66%~85%），
+ *    那是图片不是真按钮。这里用容器裁切只取上半部插画（幽灵 + 「还没有账单」），
+ *    真按钮由 JS 注入 <button>，点击真实打开记账弹窗。
+ *  只新增覆盖，不改 script.js / style.css / ui-v032.css / 其他文件。
+ * ================================================================== */
+
+/* ---------- 1. 空态容器统一：图 + 文案 + 真按钮 ---------- */
+.zhz-empty {
+  display: flex !important;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 16px 18px;
+  text-align: center;
+  background: transparent !important;
+}
+
+/* 插画：裁掉原图下方的假按钮区域（保留上方 0~64%），再等比缩放 */
+.zhz-empty__art {
+  width: 132px;
+  height: 126px; /* 624×595 裁图比例 1.049 */
+  background-image: url("/static/images/zhz-empty-mascot.png");
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-position: 50% 50%; /* 裁好的插画（已去掉图内假按钮）居中 */
+  border-radius: 14px;
+  flex: 0 0 auto;
+  pointer-events: none;
+}
+@media (max-width: 480px) {
+  .zhz-empty__art {
+    width: 108px;
+    height: 103px;
+  }
+}
+
+/* 文案：按场景由 JS 写入 */
+.zhz-empty__text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted, #64748b);
+  max-width: 260px;
+}
+@media (max-width: 480px) {
+  .zhz-empty__text {
+    font-size: 12px;
+  }
+}
+
+/* 真实「记一笔」按钮（不是图片里的假按钮） */
+.zhz-empty__cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  margin-top: 2px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--brand-blue, #2563eb);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 6px 14px -6px color-mix(in srgb, var(--brand-blue, #2563eb) 70%, transparent);
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+@media (max-width: 768px) {
+  /* 手机触控热区 ≥44 */
+  .zhz-empty__cta {
+    min-height: 44px;
+    font-size: 14px;
+  }
+}
+.zhz-empty__cta:hover {
+  filter: brightness(1.06);
+}
+.zhz-empty__cta:active {
+  transform: scale(0.97);
+}
+.zhz-empty__cta:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb);
+  outline-offset: 2px;
+}
+
+/* 深色主题：图是浅底插画，加一层柔和圆底承接，避免白方块 */
+[data-theme="dark"] .zhz-empty__art,
+[data-mode="dark"] .zhz-empty__art {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zhz-empty__cta {
+    transition: none;
+  }
+}
