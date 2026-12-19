@@ -842,3 +842,9 @@ td:has(> .bills-month-sub) {
 [data-mode="dark"] .rk-seg-item:not(.active) {
   color: #cbd5e1 !important;
 }
+
+/* 首页「查看全部账单」按钮在手机与桌面都隐藏；账单入口走侧栏/顶栏胶囊 */
+.home-bills-shortcut,
+#home-bills-link {
+  display: none !important;
+}
