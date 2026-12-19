@@ -1,8 +1,9 @@
 /* Shared desktop modal frame. Only the content scrolls when a window is short. */
 @media (min-width: 769px) {
   :root {
-    --zhz-dialog-width: min(945px, calc(100vw - 32px), calc((100dvh - 32px) * 945 / 612));
-    --zhz-dialog-height: calc(var(--zhz-dialog-width) * 612 / 945);
+    /* v0.16.37：所有桌面弹窗等比放大一倍（945×612 → 1890×1224，比例不变） */
+    --zhz-dialog-width: min(1890px, calc(100vw - 32px), calc((100dvh - 32px) * 1890 / 1224));
+    --zhz-dialog-height: calc(var(--zhz-dialog-width) * 1224 / 1890);
   }
 
   html body :is(#record-modal, .modal[id]) > .modal-dialog {

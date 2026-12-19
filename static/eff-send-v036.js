@@ -103,7 +103,22 @@
     // 代理点按：原按钮 display:none 后不可点，转而在视觉按钮上触发原按钮的 click
     btn.addEventListener('click', fire);
 
-    // 回车键提交（原 textarea 的 keydown 由 script.js 自己处理，这里只补视觉）
+    // 回车键提交：script.js 的 textarea keydown 已经会调 mascotSendChat() 真正发消息，
+    // 这里只补纸飞机动画（playOnly，不再 host.click()，否则会重复发一条）。
+    if (host.id === 'mascot-chat-send') {
+      const input = document.getElementById('mascot-chat-input');
+      if (input) {
+        input.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' || e.shiftKey || e.isComposing || busy) return;
+          // script.js 在 keydown 里同步发消息；下一帧播动画，视觉与消息一致
+          setTimeout(() => {
+            if (busy) return;
+            busy = true;
+            play(wrap, () => { busy = false; });
+          }, 0);
+        });
+      }
+    }
     instances.push({ host, wrap, opts, fire });
   }
 

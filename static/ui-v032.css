@@ -1378,3 +1378,16 @@ body #global-marquee {
     height: 36px !important;
   }
 }
+
+/* 顶栏页面标题文字隐藏（用户要求：顶部不要「首页」这些文字） */
+html body #app .topbar #page-title {
+  display: none !important;
+}
+/* 侧栏品牌 logo 与文字垂直居中对齐 */
+.sidebar-brand {
+  align-items: center !important;
+}
+.sidebar-brand .brand-logo {
+  margin-top: 0 !important;
+}
+
