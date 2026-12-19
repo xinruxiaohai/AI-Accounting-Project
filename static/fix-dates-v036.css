@@ -1,0 +1,64 @@
+/* v0.16.34.14（日期统一滚轮选择器 + 中文日期显示）
+   只新增覆盖文件，不改 eff-wheel-v036.* / script.js / style.css / ui-v032.css / schedule-v024.js。
+   1) 把页面里所有可见的 input[type=date] 包装成「只读中文展示 + 隐藏原生 date」结构；
+      点击展示层复用 window.__effWheelV036.open(id) 弹出三列滚轮，确认后写回 YYYY-MM-DD 并派发 change。
+   2) 原生 date 的 yyyy/mm/日 占位被隐藏，展示层用「年 / 月 / 日」占位与「YYYY年M月D日」值。
+   3) 对编辑提醒弹窗做 DOM 兜底：文本节点恰好为 undefined 的清空，输入值 undefined 的清空。 */
+.fix-date-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+
+.fix-date-wrap > .fix-date-view {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.fix-date-wrap > .fix-date-view::placeholder {
+  color: var(--text-dim, var(--text-muted, #94a3b8));
+  opacity: 1;
+}
+
+.fix-date-wrap > input[type="date"] {
+  position: absolute !important;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0;
+  padding: 0 !important;
+  border: 0 !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  z-index: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+/* 日历小图标（纯装饰，不新增交互元素） */
+.fix-date-wrap::after {
+  content: "";
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  margin-top: -7px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  color: var(--text-dim, var(--text-muted, #94a3b8));
+  opacity: .55;
+  pointer-events: none;
+  z-index: 2;
+  background:
+    linear-gradient(to bottom, transparent 3px, currentColor 3px, currentColor 4.5px, transparent 4.5px) left 1px top 3px / 100% 7px no-repeat;
+}
+
+.fix-date-wrap > .fix-date-view { padding-right: 32px !important; }
+
+/* 滚轮标题从「筛选日期」改为通用文案（由新 JS 在打开时写入，这里只做兜底样式） */
+.eff-wheel-layer .wh-cap { letter-spacing: .02em; }

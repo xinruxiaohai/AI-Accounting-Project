@@ -1,0 +1,134 @@
+/* eff-chat-v036：聊天气泡（Chat Bubbles）特效层
+   改写自 dsh-design-studio/assets/motion/m-chat.html 的 <style data-comp>，
+   原创适配到「智汇账」吉祥物对话面板：只新增覆盖规则，不改 script.js / style.css。
+   颜色全部换成本项目变量：--surface / --text-main / --text-muted / --line / --brand-blue / --color-success。 */
+
+/* 本项目成功色令牌（对方头像用）；如后续主样式补了同名变量则以主样式为准 */
+:root {
+  --color-success: #16a34a;
+}
+
+/* 聊天气泡：原创聊天框，支持自动演出和点击发送。
+   读 --color-surface / --color-text / --color-muted / --color-line / --color-primary / --color-success */
+#mascot-chat.mascot-chat {
+  --eff-chat-surface: var(--surface, #fff);
+  --eff-chat-text: var(--text-main, #141413);
+  --eff-chat-muted: var(--text-muted, #76756f);
+  --eff-chat-line: var(--line, rgba(20, 20, 19, .1));
+  --eff-chat-primary: var(--brand-blue, #0a84ff);
+  --eff-chat-success: var(--color-success, #16a34a);
+  font-family: var(--font-sans, system-ui);
+  color: var(--eff-chat-text);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 消息区（源码 .ch-log）：极浅的色调底，气泡全部贴底排列；
+   面板本身沿用 style.css 的尺寸与滚动，不强行改成 276×172。 */
+#mascot-chat .mascot-chat-body {
+  background: color-mix(in srgb, var(--eff-chat-text) 2.5%, var(--eff-chat-surface));
+}
+
+/* 每条消息行（源码 .ch-row）：入场弹簧上浮，左/右不同 transform-origin */
+#mascot-chat .mascot-msg {
+  transform-origin: left bottom;
+  animation: m-chat-in .36s cubic-bezier(.25, 1.35, .45, 1) both;
+}
+#mascot-chat .mascot-msg.is-user {
+  transform-origin: right bottom;
+}
+
+/* 头像（源码 .ch-av）：24px 实心圆，对方薄荷绿 / 我方品牌蓝 */
+#mascot-chat .mascot-msg-avatar {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  overflow: hidden;
+}
+#mascot-chat .mascot-msg.is-bot .mascot-msg-avatar {
+  background: var(--eff-chat-success);
+}
+#mascot-chat .mascot-msg.is-user .mascot-msg-avatar {
+  background: var(--eff-chat-primary);
+}
+
+/* 气泡本体（源码 .ch-bbl）：浅底描边、13px 圆角、尾巴在左下 */
+#mascot-chat .mascot-msg-bubble {
+  max-width: 186px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 13px 13px 13px 4px;
+  font-size: 12px;
+  line-height: 16px;
+  background: var(--eff-chat-surface);
+  box-shadow: 0 0 0 .5px var(--eff-chat-line), 0 2px 6px -2px rgba(0, 0, 0, .1);
+  color: var(--eff-chat-text);
+}
+
+/* 我方气泡（源码 .ch-row.is-me .ch-bbl）：--brand-blue 白字，尾巴在右下 */
+#mascot-chat .mascot-msg.is-user .mascot-msg-bubble {
+  border-radius: 13px 13px 4px 13px;
+  color: #fff;
+  background: var(--eff-chat-primary);
+  box-shadow: 0 3px 10px -4px color-mix(in srgb, var(--eff-chat-primary) 65%, transparent);
+}
+
+/* 对方打字三点（源码 .ch-dots i）：错峰跳动，1.1s 循环 */
+#mascot-chat .mascot-typing {
+  height: 16px;
+  padding: 0 2px;
+}
+#mascot-chat .mascot-typing i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--eff-chat-muted);
+  animation: m-chat-dot 1.1s ease-in-out infinite;
+}
+#mascot-chat .mascot-typing i:nth-child(2) {
+  animation-delay: .16s;
+}
+#mascot-chat .mascot-typing i:nth-child(3) {
+  animation-delay: .32s;
+}
+
+/* 底部输入条（源码 .ch-bar / .ch-in / .ch-send）：胶囊输入框 + 发送按钮 */
+#mascot-chat .mascot-chat-foot {
+  box-sizing: border-box;
+  min-height: 38px;
+  background: var(--eff-chat-surface);
+  border-top: .5px solid var(--eff-chat-line);
+}
+#mascot-chat .mascot-chat-input {
+  min-height: 26px;
+  padding: 4px 10px;
+  line-height: 18px;
+  border: 0;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--eff-chat-text) 6%, transparent);
+  color: var(--eff-chat-text);
+}
+#mascot-chat .mascot-chat-input:focus {
+  box-shadow: inset 0 0 0 1.2px var(--eff-chat-primary);
+}
+#mascot-chat .mascot-chat-send {
+  border-radius: 13px;
+  color: #fff;
+  background: var(--eff-chat-primary);
+}
+#mascot-chat .mascot-chat-send:active {
+  transform: scale(.92);
+}
+
+@keyframes m-chat-in {
+  from { opacity: 0; transform: translateY(8px) scale(.86); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes m-chat-dot {
+  0%, 70%, 100% { transform: translateY(0); opacity: .4; }
+  35%           { transform: translateY(-3.5px); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mascot-chat * { animation: none !important; transition: none !important; }
+}

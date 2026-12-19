@@ -1887,3 +1887,91 @@
     animation: none !important;
   }
 }
+
+@media (min-width: 769px) {
+  #page-assets .accounts-panel > .panel-head {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  #page-assets .accounts-panel > .panel-head .panel-title,
+  #page-assets .accounts-panel > .panel-head button {
+    white-space: nowrap;
+  }
+  #page-assets .accounts-panel > .panel-head .panel-tools {
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  #page-assets .acc-bills-head {
+    padding: 10px 14px;
+    font-weight: 650;
+  }
+  #page-assets #account-records .acc-month-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 4px 10px;
+    padding: 10px 12px;
+  }
+  #page-assets #account-records .acc-month-title,
+  #page-assets #account-records .acc-month-sums {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  #page-assets #account-records .acc-month-sums {
+    grid-column: 1;
+    font-size: 12px;
+  }
+  #page-assets #account-records .acc-month-range {
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+  #page-assets #account-records .acc-month-chev {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    align-self: center;
+    width: 8px;
+    height: 8px;
+    border: solid var(--text-muted);
+    border-width: 0 1px 1px 0;
+    transform: rotate(45deg);
+  }
+  #page-assets #account-records .acc-month.is-open .acc-month-chev {
+    transform: rotate(225deg);
+  }
+  #page-assets #account-records .feed-row.acc-txn {
+    display: grid;
+    grid-template-columns: max-content auto minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+  }
+  #page-assets #account-records .acc-date-block,
+  #page-assets #account-records .acc-txn-main,
+  #page-assets #account-records .acc-txn-right {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    gap: 3px;
+  }
+  #page-assets #account-records .acc-date-block { align-items: center; }
+  #page-assets #account-records .acc-txn-right { text-align: end; white-space: nowrap; }
+  #page-assets #account-records .acc-txn-right .feed-amount { white-space: nowrap; }
+  #page-assets #account-records :is(.acc-txn-meta, .acc-txn-bal, .acc-date-block i) {
+    color: var(--text-muted);
+    font-size: 11px;
+    font-style: normal;
+  }
+  #page-assets #account-records :is(.acc-txn-cat, .acc-txn-meta) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

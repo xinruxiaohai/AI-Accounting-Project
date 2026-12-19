@@ -1755,9 +1755,10 @@
       syncBarVisibility();
       if (!isMobile()) {
         closeSheet("viewport");
+        var head = doc.querySelector(".acc-bills-head");
+        if (head) head.hidden = true;
       }
-      if (isMobile() && window.renderAccountRecords &&
-          window.renderAccountRecords.__zhzAccountPage === 1) {
+      if (window.renderAccountRecords && window.renderAccountRecords.__zhzAccountPage === 1) {
         try {
           window.renderAccountRecords();
         } catch (error) {

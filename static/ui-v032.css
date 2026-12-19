@@ -848,3 +848,533 @@ td:has(> .bills-month-sub) {
 #home-bills-link {
   display: none !important;
 }
+
+/* Quick actions have accessible names without persistent visual labels. */
+html body #fab .fab-action-label,
+html body #fab .fab-action::after,
+html body #fab #fab-ball::after {
+  display: none !important;
+}
+html body #fab.is-open .fab-action {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--brand-blue-ink);
+  box-shadow: 0 5px 14px rgba(15, 23, 42, .14);
+}
+html body #fab.is-open .fab-action:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+.tooltip.zhz-tooltip {
+  --bs-tooltip-bg: var(--text-strong);
+  --bs-tooltip-color: var(--surface);
+  --bs-tooltip-opacity: 1;
+  --bs-tooltip-max-width: 220px;
+  pointer-events: none;
+}
+.zhz-tooltip .tooltip-inner {
+  padding: 7px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, .17);
+}
+
+html body #app .topbar #topbar-avatar {
+  display: inline-grid !important;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  border-radius: 50%;
+  padding: 2px;
+}
+html body #app .topbar #topbar-avatar :is(.brand-avatar, .brand-avatar-img) {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+html body #app .topbar #page-title {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+html body #page-home :is(#home-records-panel, #home-calendar-link) {
+  display: none !important;
+}
+html body #home-day-panel #zhz-sched-day {
+  margin: 0 0 10px;
+  padding: 0 0 10px;
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+html body #page-profile .profile-grid {
+  grid-auto-rows: minmax(52px, auto) !important;
+  gap: 8px !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):not(.profile-card) {
+  min-height: 52px !important;
+  height: auto !important;
+  padding: 8px 11px !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  flex-direction: row !important;
+  gap: 8px !important;
+  text-align: start !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 12px !important;
+  background: var(--surface) !important;
+  box-shadow: none !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):hover {
+  border-color: var(--brand-blue) !important;
+  background: var(--brand-soft) !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card)::before {
+  flex: 0 0 23px !important;
+  width: 23px !important;
+  height: 23px !important;
+  margin: 0 !important;
+  background-size: contain !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card) :is(.export-head,.panel-head) {
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card) :is(.export-text,.export-badge,.debts-hint,.panel-sub,.zhz-cover-trigger) {
+  display: none !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card) h3 {
+  font-size: 13px !important;
+  line-height: 1.3 !important;
+  margin: 0 !important;
+}
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card) > :is(.export-actions,.profile-actions,.debt-actions):last-child {
+  margin: 0 0 0 auto !important;
+}
+@media (min-width: 769px) {
+  html body #page-profile .profile-grid > .profile-card {
+    grid-column: 1 / -1;
+  }
+}
+
+#bills-period-toggle { display: none; }
+@media (max-width: 768px) {
+  html body #page-bills .bills-layout {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 6px !important;
+    grid-template-areas: "controls" "period" "list";
+  }
+  html body #page-bills .bills-main { display: contents !important; }
+  html body #page-bills #bills-filter-panel {
+    grid-area: controls;
+    display: grid !important;
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+    justify-content: start;
+    gap: 6px 8px;
+    padding: 8px !important;
+  }
+  html body #page-bills #bills-period-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  html body #page-bills :is(#bills-filters-body, #bills-summary, #mtc-tag-filter-hint) {
+    grid-column: 1 / -1;
+    margin: 0 !important;
+  }
+  html body #page-bills #bills-filter-panel:not(.is-filter-open) #bills-filters-body {
+    display: none !important;
+  }
+  html body #page-bills #bills-filter-panel.is-filter-open #bills-filters-body {
+    display: block !important;
+  }
+  html body #page-bills #bills-period-panel {
+    grid-area: period;
+    display: none !important;
+    margin: 0 !important;
+  }
+  html body #page-bills:has(#bills-period-toggle[aria-expanded="true"]) #bills-period-panel {
+    display: flex !important;
+  }
+  html body #page-bills .bills-table-panel { grid-area: list; }
+  html body #page-bills #bills-filters-body .bills-filters {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  html body #page-bills #bills-search {
+    grid-column: 1 / -1;
+  }
+  html body #page-bills #bills-filters-body .bills-filters > * { min-width: 0; }
+  html body #page-bills #bills-reset-btn { min-height: 44px; }
+}
+
+html body #page-profile #invest-return-card :is(.irr-main,.irr-sub) { display: none !important; }
+
+body:has(#fab.is-open) [data-bubble-kind="mascot"] { visibility: hidden; }
+
+/* ==========================================================================
+ * 18. 设计检查对比度修复（2026-12-19）
+ * 问题：预算卡次级文字 #64748B 在 #F3F6FE 上只有 4.41:1（<4.5:1）；
+ *       手机「正在加载账单…」#5F7E70 配 #FCFCFC 4.35:1、
+ *       notice-date #5F7E70 配 #F0F9F5 4.16:1。
+ * 方案：浅色把文字压深（预算卡 #556173≈5.8:1 / 绿系 #4A6B5B≈5.8:1），
+ *       深色显式给足亮色（沿用深主题 --text-muted/--text-dim 光明度）。
+ *  specificity：html[data-theme] ... 全链 !important 覆盖 mobile-layout-v025.css
+ *       （含 [data-theme="dark"] + !important 与内联皮肤变量），不删任何旧规则。
+ * ========================================================================== */
+
+/* --- 18a 预算卡：预算标签 / 环形小字 / 分类预算标题 / 剩余 / 预算按钮 --- */
+html:not([data-theme="dark"]) #home-budget-card .budget-ring-text span,
+html:not([data-theme="dark"]) #home-budget-card .budget-label,
+html:not([data-theme="dark"]) #home-budget-card .mtc-block-title,
+html:not([data-theme="dark"]) #mtc-budget-remain span,
+html:not([data-theme="dark"]) #mtc-budget-extra .mtc-block-title,
+html:not([data-theme="dark"]) #mtc-budget-btn {
+  color: #556173 !important;
+}
+/* 手机 ≤768px：mobile-layout-v025.css 用 #6B5B3E/#4A4132 + !important，
+   这里用同等长度的 html body 前缀压过它（同权重后加载胜出）。 */
+@media (max-width: 768px) {
+  html:not([data-theme="dark"]) body #home-budget-card .budget-ring-text span,
+  html:not([data-theme="dark"]) body #home-budget-card .budget-main > .budget-label:nth-child(1),
+  html:not([data-theme="dark"]) body #home-budget-card .budget-main > .budget-label:nth-child(4),
+  html:not([data-theme="dark"]) body #home-budget-card .budget-sub > .budget-label:nth-child(1),
+  html:not([data-theme="dark"]) body #home-budget-card .budget-sub > .budget-label:nth-child(4),
+  html:not([data-theme="dark"]) body #home-budget-card #mtc-budget-remain > span:first-child {
+    color: #556173 !important;
+  }
+  /* 预算设置按钮：手机收成 40×40 图标（文字 text-indent 移出），
+     桌面按钮文字色由通用规则覆盖，图标 stroke 由内联 SVG 控制。 */
+  html:not([data-theme="dark"]) body #home-budget-card #mtc-budget-btn {
+    color: #556173 !important;
+  }
+}
+/* 深色：显式浅色，压过 mobile-layout-v025.css 的 [data-theme="dark"] !important */
+html[data-theme="dark"] #home-budget-card .budget-ring-text span,
+html[data-theme="dark"] #home-budget-card .budget-label,
+html[data-theme="dark"] #home-budget-card .mtc-block-title,
+html[data-theme="dark"] #mtc-budget-remain span,
+html[data-theme="dark"] #mtc-budget-extra .mtc-block-title,
+html[data-theme="dark"] #mtc-budget-btn {
+  color: #C7D2E0 !important;
+}
+@media (max-width: 768px) {
+  html[data-theme="dark"] body #home-budget-card .budget-ring-text span,
+  html[data-theme="dark"] body #home-budget-card .budget-main > .budget-label:nth-child(1),
+  html[data-theme="dark"] body #home-budget-card .budget-main > .budget-label:nth-child(4),
+  html[data-theme="dark"] body #home-budget-card #mtc-budget-remain > span:first-child {
+    color: #C7D2E0 !important;
+  }
+  html[data-theme="dark"] body #home-budget-card .budget-sub > .budget-label:nth-child(1),
+  html[data-theme="dark"] body #home-budget-card .budget-sub > .budget-label:nth-child(4) {
+    color: #D6E0ED !important;
+  }
+  html[data-theme="dark"] body #home-budget-card #mtc-budget-btn {
+    color: #C7D2E0 !important;
+  }
+}
+
+/* --- 18b 绿系辅助文字：empty-cell（正在加载账单）/ notice-date --- */
+html:not([data-theme="dark"]) #recent-groups > p.empty-cell,
+html:not([data-theme="dark"]) .notice-item .notice-date {
+  color: #4A6B5B !important;
+}
+html[data-theme="dark"] #recent-groups > p.empty-cell,
+html[data-theme="dark"] .notice-item .notice-date {
+  color: #9FB8AC !important;
+}
+
+/* ==========================================================================
+ * 23. 设计检查通用壳修复（v0.16.34 · 仅追加覆盖，不删旧规则/!important）
+ *     · page-title：允许内容撑开容器，不再被 1×1 + clip-path 裁断；
+ *     · global-marquee：手机端整体下移到 y≥56，避开灵动岛（y11–45）；
+ *       文案 scrollWidth==clientWidth，属滚动跑马灯，不是裁断，track 宽度不动；
+ *     · fab-chat-entry / auth-forgot-btn：透明伪元素扩命中区到 ≥44×44，视觉尺寸不变；
+ *     · fab-chat-entry 内隐藏文案明确 display:none（可访问名由 aria-label 提供）；
+ *     · fab-shot-file 1×1 是隐藏 file input，本身不可点，假阳性，不改。
+ * ========================================================================== */
+html body #app .topbar #page-title {
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  max-width: none;
+  clip-path: none !important;
+  overflow: visible !important;
+  white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  html body #global-marquee {
+    top: 56px !important;
+  }
+}
+
+/* 聊天入口必须保持 absolute（top/right 的 --mascot-w calc 才生效贴球右上肩）；
+   之前误设为 relative 导致按钮跑到吉祥物头顶正中间挡住它。命中区用 ::after 扩，不依赖 relative。 */
+html body #fab-chat-entry {
+  position: absolute !important;
+}
+html body #fab-chat-entry > span {
+  display: none !important;
+}
+html body #fab-chat-entry::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 44px);
+  height: max(100%, 44px);
+  transform: translate(-50%, -50%);
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  animation: none !important;
+  box-shadow: none !important;
+}
+
+@media (max-width: 768px) {
+  html body .auth-forgot button#auth-forgot-btn {
+    position: relative;
+  }
+  html body .auth-forgot button#auth-forgot-btn::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
+}
+
+/* ==========================================================================
+ * 24. 设计检查修复：首页字号收敛（7 档）+ auth 热区（v0.16.34 · 仅追加）
+ * --------------------------------------------------------------------------
+ * 字号阶梯（首页 / 顶栏 / 侧栏 / 底栏 / 吉祥物气泡）：
+ *   12 / 13 / 14 / 16 / 18 / 22 / 32 —— 全部经 --ui-fs-* 变量引用；
+ *   .ob-*（首次引导层）不在本段范围，由 onboarding-v036.css 独立收敛。
+ * 热区：::after 透明扩区，不改视觉尺寸；桌面 forgot ≥24×24，手机 tabs ≥44×44。
+ * 说明：本文件先于 v036 系列加载，故本段用 html body 前缀 + !important 压过后加载规则。
+ * ========================================================================== */
+:root {
+  --ui-fs-12: 12px;
+  --ui-fs-13: 13px;
+  --ui-fs-14: 14px;
+  --ui-fs-16: 16px;
+  --ui-fs-18: 18px;
+  --ui-fs-22: 22px;
+  --ui-fs-32: 32px;
+}
+
+/* ---- 24.1 顶栏 / 侧栏 / 底栏 / 吉祥物气泡 ---- */
+html body .topbar h1#page-title {
+  font-size: var(--ui-fs-18) !important;
+}
+@media (max-width: 768px) {
+  html body .topbar h1#page-title {
+    font-size: var(--ui-fs-16) !important;
+  }
+}
+html body .sidebar .nav-item span {
+  font-size: var(--ui-fs-13) !important;
+}
+html body .sidebar .sidebar-version {
+  font-size: var(--ui-fs-12) !important;
+}
+html body .brand-avatar {
+  font-size: var(--ui-fs-16) !important;
+}
+html body #mobile-tabbar .mtab-item span {
+  font-size: var(--ui-fs-12) !important;
+}
+html body .bubble-typed {
+  font-size: var(--ui-fs-12) !important;
+}
+html body .bubble-title {
+  font-size: var(--ui-fs-13) !important;
+}
+
+/* ---- 24.2 首页：主卡 / 面板标题 / 图表 / 洞察 / 预算 / 账单 / 日历 / 日程 ---- */
+/* 主卡：金额 32，币种 22，说明与收支 13 */
+html body #page-home #home-hero-card .hero-number,
+html body #page-home #home-hero-card #hero-expense {
+  font-size: var(--ui-fs-32) !important;
+}
+html body #page-home #home-hero-card .hero-currency {
+  font-size: var(--ui-fs-22) !important;
+}
+html body #page-home #home-hero-card .hero-meta {
+  font-size: var(--ui-fs-13) !important;
+}
+html body #page-home #home-hero-card .hero-caption {
+  font-size: var(--ui-fs-13) !important;
+}
+
+/* 面板标题：16（压过 #home-charts-panel 的 17px !important） */
+html body #page-home .panel-title,
+html body #page-home #home-charts-panel .panel-title,
+html body #page-home #home-recent-panel .panel-title,
+html body #page-home #home-insight-card .panel-title {
+  font-size: var(--ui-fs-16) !important;
+}
+html body #page-home #home-insight-card #home-insight-title {
+  font-size: var(--ui-fs-18) !important;
+}
+html body #page-home .home-insight-switch button {
+  font-size: var(--ui-fs-12) !important;
+}
+html body #page-home .chart-title,
+html body #page-home #home-charts-panel .chart-title {
+  font-size: var(--ui-fs-14) !important;
+}
+
+/* 预算卡 */
+html body #home-budget-card .budget-ring-text span {
+  font-size: var(--ui-fs-12) !important;
+}
+html body #home-budget-card .budget-ring-text strong {
+  font-size: var(--ui-fs-18) !important;
+}
+html body #home-budget-card .budget-main .budget-label,
+html body #home-budget-card .budget-main .budget-slash {
+  font-size: var(--ui-fs-12) !important;
+}
+html body #home-budget-card #mtc-budget-remain strong {
+  font-size: var(--ui-fs-16) !important;
+}
+html body #page-home .mtc-mini,
+html body #page-home .mtc-hint {
+  font-size: var(--ui-fs-12) !important;
+}
+html body .v017-daily-advice,
+html body .v017-persona {
+  font-size: var(--ui-fs-12) !important;
+}
+
+/* 近 7 天账单 */
+html body #page-home .recent-day em {
+  font-size: var(--ui-fs-12) !important;
+}
+/* 首页账单流（#recent-groups 展开后的年/月/日分组与明细，滚出首屏也保持 7 档） */
+html body #page-home .feed-month {
+  font-size: var(--ui-fs-16) !important;
+}
+html body #page-home .feed-cat {
+  font-size: var(--ui-fs-14) !important;
+}
+html body #page-home .feed-amount {
+  font-size: var(--ui-fs-13) !important;
+}
+html body #page-home .feed-note,
+html body #page-home .feed-balance,
+html body #page-home .feed-year-sub,
+html body #page-home .feed-month-sub,
+html body #page-home .feed-day-sub {
+  font-size: var(--ui-fs-12) !important;
+}
+
+/* 首页日历卡：农历/收支持平 12，日期 13，标题 16，月结余 18 */
+html body #page-home #home-calendar-panel .zhz-lunar {
+  font-size: var(--ui-fs-12) !important;
+}
+html body #page-home #home-calendar-panel .cal-day {
+  font-size: var(--ui-fs-13) !important;
+}
+html body #page-home #home-calendar-panel .cal-figures,
+html body #page-home #home-calendar-panel .cal-fig-label {
+  font-size: var(--ui-fs-12) !important;
+}
+html body #page-home #home-calendar-panel #calendar-title {
+  font-size: var(--ui-fs-16) !important;
+}
+html body #page-home #home-calendar-panel .cal-footer-net {
+  font-size: var(--ui-fs-18) !important;
+}
+
+/* 今日日程 */
+html body #page-home .zhz-sched-dayhead,
+html body #page-home .zhz-sched-dayhead span {
+  font-size: var(--ui-fs-13) !important;
+}
+
+/* ---- 24.3 auth 热区（透明伪元素扩区，视觉不变） ---- */
+/* 忘记密码：桌面 65×24（≥24×24）；手机由下方媒体查询给 44×44 */
+html body .auth-gate .auth-forgot button#auth-forgot-btn {
+  position: relative;
+}
+html body .auth-gate .auth-forgot button#auth-forgot-btn::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, 24px);
+  height: max(100%, 24px);
+  transform: translate(-50%, -50%);
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+}
+@media (max-width: 768px) {
+  html body .auth-gate .auth-forgot button#auth-forgot-btn::after {
+    width: 44px;
+    height: 44px;
+  }
+}
+/* 登录 / 注册 tabs：手机 ≥44×44（桌面 37px 高已 ≥24，无需扩） */
+@media (max-width: 768px) {
+  html body #auth-gate .auth-tabs button {
+    position: relative;
+  }
+  html body #auth-gate .auth-tabs button::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 50%;
+    height: 44px;
+    transform: translateY(-50%);
+    background: transparent;
+    border: 0;
+    pointer-events: auto;
+  }
+}
+
+/* 首页「编辑卡片/收起编辑」开关（#mtc-home-tools，mutong-v0156.js 注入）在手机与桌面都隐藏。
+   卡片显示/排序改由设置页管理；这里只隐藏入口，保留 DOM/JS 绑定避免报错。 */
+#mtc-home-tools,
+#page-home #mtc-home-tools {
+  display: none !important;
+}
+
+/* 顶部维护跑马灯（#global-marquee）整体隐藏：用户要求关闭该提示。
+   不删 DOM/JS，保留数据逻辑，仅视觉隐藏。 */
+#global-marquee,
+body #global-marquee {
+  display: none !important;
+}
+
+/* 顶栏头像按钮：桌面端隐藏（用户要求），手机端左上角要显示头像。
+   个人中心仍可从侧栏头像与「我的」页进入；这里只隐藏桌面顶栏入口，保留 DOM/JS 绑定。 */
+@media (min-width: 769px) {
+  html body #app .topbar #topbar-avatar {
+    display: none !important;
+  }
+}
+/* 手机端顶栏左上角恢复显示头像 */
+@media (max-width: 768px) {
+  html body #app .topbar #topbar-avatar {
+    display: grid !important;
+    width: 36px !important;
+    height: 36px !important;
+  }
+}

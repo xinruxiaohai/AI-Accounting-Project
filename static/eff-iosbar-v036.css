@@ -1,0 +1,229 @@
+/* ==========================================================================
+ * eff-iosbar-v036.css — 手机底部「iOS 液态底栏（Liquid Pill）」
+ * 配套 JS：static/eff-iosbar-v036.js
+ *
+ * 改写自 dsh-design-studio/assets/motion/ios-pill-tabbar.html 的 <style data-comp>
+ * 本体（只取 data-comp 样式，未取 meta / .stage-fit / data-stage / 演示用 pt-feed）。
+ * 颜色与文案换成本项目变量与产品文案；只作用于 ≤768px，桌面 1440 零规则命中。
+ * 红线：只新增规则，不改任何既有文件，不删除任何旧 !important。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+
+  /* 液态底栏（原创）：iOS 26 液态玻璃双体悬浮底栏。读 --color-bg / --color-surface / --color-text / --color-muted / --color-line / --color-primary */
+  /* ---- 把既有 #mobile-tabbar 变成 296px 的透明 dock（236 胶囊 + 10 间距 + 50 搜索钮） ---- */
+  html body #mobile-tabbar.zhz-tabbar.iosbar,
+  html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar {
+    left: 50% !important;
+    right: auto !important;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    transform: translateX(-50%) !important;
+    width: 296px !important;
+    max-width: calc(100vw - 16px) !important;
+    min-height: 0 !important;
+    height: 50px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    box-shadow: none !important;
+    display: flex !important;
+    grid-template-columns: none !important;
+    align-items: center !important;
+    gap: 10px !important;
+    z-index: 120 !important;
+  }
+
+  /* ---- 主胶囊 / 搜索钮：236×50 玻璃体 + 50×50 圆钮 ---- */
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-bar,
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
+    --sp: cubic-bezier(.32, 1.18, .5, 1);
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    width: 236px;
+    height: 50px;
+    border-radius: 25px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--surface) 56%, transparent);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45),
+                inset 0 0 0 .5px rgba(255, 255, 255, .16),
+                0 0 0 .5px var(--line),
+                0 10px 26px -10px rgba(0, 0, 0, .3);
+    transition: width .52s var(--sp);
+    color: var(--text-main);
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
+    width: 50px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 0 0 15px;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-bar {
+    width: 50px;
+    cursor: pointer;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-search {
+    width: 236px;
+  }
+
+  /* ---- 胶囊内滑动行：3 tab，lens 宽 = 230 / 3 ---- */
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
+    --w: 76.667px;
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    display: flex;
+    width: 230px;
+    height: 44px;
+    transition: transform .52s var(--sp);
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-row {
+    transform: translateX(calc(-16.33px - var(--i, 0) * var(--w)));
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-lens {
+    position: absolute;
+    width: 76.667px;
+    height: 44px;
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--text-main) 8%, transparent);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
+    transition: opacity .25s;
+    pointer-events: none;
+  }
+
+  /* ---- 复用既有 .mtab-item 作为 tab（保留 script.js 的 switchPage 监听）---- */
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0 !important;
+    height: 44px !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    color: var(--text-main) !important;
+    font: 600 10.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: color .25s, opacity .25s;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab[aria-selected="true"],
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab.active {
+    color: var(--brand-blue) !important;
+    background: transparent !important;
+    font-weight: 600 !important;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab svg {
+    flex: none;
+    width: 21px !important;
+    height: 21px !important;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: translate .45s var(--sp);
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab span {
+    transition: opacity .2s;
+  }
+
+  /* ---- 搜索展开态：主胶囊收成圆，搜索条展开 + 闪光标 ---- */
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-lens,
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-tab:not([aria-selected="true"]),
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-tab span {
+    opacity: 0;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-tab svg {
+    translate: 0 6px;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-q {
+    font-size: 14px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity .15s;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-caret {
+    flex: none;
+    width: 2px;
+    height: 17px;
+    margin-right: -5px;
+    border-radius: 1px;
+    background: var(--brand-blue);
+    opacity: 0;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-q {
+    opacity: 1;
+    transition-delay: .18s;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-caret {
+    animation: iosbar-blink 1s steps(1) .35s infinite;
+  }
+  #mobile-tabbar.zhz-tabbar.iosbar button:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 2px;
+  }
+
+  /* 搜索钮里的 SVG 与 tab 图标同一套线性样式 */
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-search svg {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 深色主题：压低内高光、加暗环境影，保持描边可读 */
+  html[data-theme="dark"] #mobile-tabbar.zhz-tabbar.iosbar .pt-bar,
+  html[data-theme="dark"] #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12),
+                inset 0 0 0 .5px rgba(255, 255, 255, .10),
+                0 0 0 .5px var(--line),
+                0 10px 26px -10px rgba(0, 0, 0, .55);
+  }
+
+  /* 热区兜底：3 个 tab 与搜索钮的可点区域均 ≥44px */
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-tab,
+  #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
+    min-height: 44px !important;
+  }
+
+  @keyframes iosbar-blink {
+    0% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #mobile-tabbar.zhz-tabbar.iosbar .pt-bar,
+    #mobile-tabbar.zhz-tabbar.iosbar .pt-search,
+    #mobile-tabbar.zhz-tabbar.iosbar .pt-row,
+    #mobile-tabbar.zhz-tabbar.iosbar .pt-tab svg,
+    #mobile-tabbar.zhz-tabbar.iosbar .pt-q {
+      animation: none !important;
+      transition-duration: 0s !important;
+      transition-delay: 0s !important;
+    }
+  }
+}

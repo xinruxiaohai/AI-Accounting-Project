@@ -1,0 +1,159 @@
+/* ==========================================================================
+ * glass-global-v036.css — 「导航质感 = 液态玻璃」全局生效（桌面为主）
+ * --------------------------------------------------------------------------
+ * 背景：液态玻璃此前只在 @media (max-width:768px) 的 .topbar / #mobile-tabbar
+ *       生效；本文件补齐桌面端（≥769px）主要容器的液态玻璃，并强化设置弹窗里
+ *       「导航质感」两个按钮的选中态，让用户一眼看出当前选择。
+ *
+ * 原则：
+ *   · 只加视觉，不改任何尺寸 / 布局（不碰 width/height/padding/margin/flex）。
+ *   · 经典模式（<html> 无 data-glass）本文件不命中任何规则，外观零变化。
+ *   · 颜色统一取项目变量 --surface / --line / --text-main / --brand-blue，
+ *     用 color-mix 生成半透明底色与描边，深浅主题靠变量自动切换。
+ *   · backdrop-filter 只加模糊与饱和，文字保持 --text-main（对比度 ≥4.5:1）。
+ *   · prefers-reduced-motion：移除过渡 / 动画（blur 静态保留）。
+ *
+ * 加载顺序：本 link 追加在 templates/index.html 最末尾，晚于 onboarding-v036.css
+ * 与 mobile-glass-v036.css；同权重下自然胜出。为压过旧规则里的 !important，
+ * 桌面液态玻璃规则同样带 !important（不删除任何旧 !important）。
+ * ========================================================================== */
+
+/* ==========================================================================
+ * 1. 桌面端（≥769px）：主要容器液态玻璃
+ *    topbar / sidebar / 卡片(.panel 等) / 弹窗(.modal-content)
+ * ========================================================================== */
+@media (min-width: 769px) {
+
+  /* ---------- 1.1 顶栏 & 侧栏 ---------- */
+  html[data-glass="liquid"] .topbar {
+    background: color-mix(in srgb, var(--surface) 58%, transparent) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(160%) !important;
+    backdrop-filter: blur(18px) saturate(160%) !important;
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent) !important;
+    box-shadow: 0 10px 30px -22px rgba(15, 23, 42, 0.45) !important;
+  }
+  html[data-glass="liquid"] .sidebar {
+    background: color-mix(in srgb, var(--sidebar-bg) 74%, transparent) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+    backdrop-filter: blur(18px) saturate(150%) !important;
+    border-right: 1px solid color-mix(in srgb, var(--line) 40%, transparent) !important;
+    box-shadow: 6px 0 30px -24px rgba(15, 23, 42, 0.45) !important;
+  }
+
+  /* ---------- 1.2 卡片 / 统计块 / 占位块 / 账户卡 ---------- */
+  html[data-glass="liquid"] .panel,
+  html[data-glass="liquid"] .stat-card,
+  html[data-glass="liquid"] .placeholder-box,
+  html[data-glass="liquid"] .account-card {
+    background: color-mix(in srgb, var(--surface) 66%, transparent) !important;
+    -webkit-backdrop-filter: blur(16px) saturate(150%) !important;
+    backdrop-filter: blur(16px) saturate(150%) !important;
+    border: 1px solid color-mix(in srgb, var(--line) 80%, transparent) !important;
+    box-shadow: 0 12px 32px -24px rgba(15, 23, 42, 0.42) !important;
+  }
+
+  /* ---------- 1.3 弹窗 ---------- */
+  html[data-glass="liquid"] .modal-content {
+    background: color-mix(in srgb, var(--surface) 82%, transparent) !important;
+    -webkit-backdrop-filter: blur(24px) saturate(165%) !important;
+    backdrop-filter: blur(24px) saturate(165%) !important;
+    border: 1px solid color-mix(in srgb, var(--line) 85%, transparent) !important;
+    box-shadow: 0 28px 70px -32px rgba(15, 23, 42, 0.55) !important;
+  }
+
+  /* ---------- 1.4 文字对比度 ----------
+     半透明底上把主文字钉到 --text-main，避免继承到被冲淡的底色导致对比不足。 */
+  html[data-glass="liquid"] .topbar .topbar-title,
+  html[data-glass="liquid"] .topbar .topbar-actions,
+  html[data-glass="liquid"] .panel-title,
+  html[data-glass="liquid"] .modal-title {
+    color: var(--text-main) !important;
+  }
+}
+
+/* ==========================================================================
+ * 2. 深色主题（data-theme / data-mode 双钩子）：半透明深色底 + 亮字
+ *    变量在深色主题下已经是深色 surface / 亮色 text-main，color-mix 自动适配；
+ *    这里只补一层描边与阴影的深色倾向，保证玻璃在深色背景上不泛白。
+ * ========================================================================== */
+html[data-glass="liquid"][data-theme="dark"] .topbar,
+html[data-glass="liquid"][data-mode="dark"] .topbar {
+  border-bottom-color: rgba(226, 232, 240, 0.20) !important;
+}
+html[data-glass="liquid"][data-theme="dark"] .modal-content,
+html[data-glass="liquid"][data-mode="dark"] .modal-content {
+  border-color: rgba(226, 232, 240, 0.18) !important;
+}
+
+/* ==========================================================================
+ * 3. 「导航质感」选中态 —— 一眼看出选了哪个
+ *    · 选中(aria-pressed=true)：主色实底 + 白字 + 描边 + 对勾图标，明显凸起
+ *    · 未选中(aria-pressed=false)：灰底 + 次文字，明显退后
+ *    用 ::after 伪元素画对勾，不改 DOM / 不占额外尺寸。
+ * ========================================================================== */
+.settings-glass-choices > button {
+  position: relative;
+  border: 1.5px solid color-mix(in srgb, var(--line) 90%, transparent) !important;
+  background: color-mix(in srgb, var(--surface) 88%, var(--line)) !important;
+  color: var(--text-muted, var(--text-dim, var(--text-main))) !important;
+  font-weight: 500 !important;
+  transition: background-color 0.18s ease, color 0.18s ease,
+              border-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+/* 未选中：灰底、次文字、加粗关闭 */
+.settings-glass-choices > button[aria-pressed="false"] {
+  background: color-mix(in srgb, var(--line) 55%, var(--surface)) !important;
+  color: var(--text-muted, var(--text-dim, var(--text-main))) !important;
+  border-color: color-mix(in srgb, var(--line) 95%, transparent) !important;
+  box-shadow: none !important;
+}
+
+/* 选中：主色实底 + 白字 + 主色描边 + 柔光投影，最强区分 */
+.settings-glass-choices > button[aria-pressed="true"] {
+  background: var(--brand-blue) !important;
+  color: #ffffff !important;
+  border-color: var(--brand-blue-ink, var(--brand-blue)) !important;
+  font-weight: 700 !important;
+  box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--brand-blue) 70%, transparent) !important;
+  padding-right: 1.6em !important; /* 给对勾留位置，仅内边距不改外框尺寸 */
+}
+
+/* 对勾图标：仅选中态显示，白描边保证在任意主题主色底上都清晰 */
+.settings-glass-choices > button[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  right: 0.6em;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 0.95em;
+  font-weight: 700;
+  line-height: 1;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+/* 悬停未选项：轻微提亮，提示可点（选中项不再变） */
+.settings-glass-choices > button[aria-pressed="false"]:hover {
+  background: color-mix(in srgb, var(--brand-soft) 60%, var(--surface)) !important;
+  color: var(--brand-blue-ink, var(--brand-blue)) !important;
+  border-color: color-mix(in srgb, var(--brand-blue) 45%, var(--line)) !important;
+}
+
+/* ==========================================================================
+ * 4. prefers-reduced-motion：关闭过渡 / 动画（静态毛玻璃保留）
+ * ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  html[data-glass="liquid"] .topbar,
+  html[data-glass="liquid"] .sidebar,
+  html[data-glass="liquid"] .panel,
+  html[data-glass="liquid"] .stat-card,
+  html[data-glass="liquid"] .placeholder-box,
+  html[data-glass="liquid"] .account-card,
+  html[data-glass="liquid"] .modal-content,
+  .settings-glass-choices > button {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

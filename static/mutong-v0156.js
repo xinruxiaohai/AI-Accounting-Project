@@ -3068,7 +3068,9 @@
     injectFormFields();
     injectDetailExtra();
     injectBudgetBlock();
-    injectHomeTools();
+    /* v0.16.34.15：首页卡片编辑入口（#mtc-home-tools / #mtc-cards-toggle）按用户要求移除，
+       卡片显示与排序改由设置页管理；函数保留但不调用，避免其他地方引用报错。 */
+    /* injectHomeTools(); */
     injectBillTagFilter();
     bindModalHooks();
     bindToastWatcher();

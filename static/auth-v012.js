@@ -1940,10 +1940,11 @@
       // v0.13.7：交互降级——侧边栏头像只开个人中心，大图预览要进个人中心再点头像
       avatarBtn.addEventListener("click", openProfileModal);
     }
-    // v0.15：移动端顶栏头像直接复用现有 Lightbox（含更换头像逻辑），不另写一套
+    // The header avatar opens the existing profile editor.
     var topbarAvatar = document.getElementById("topbar-avatar");
     if (topbarAvatar) {
-      topbarAvatar.addEventListener("click", openAvatarLightbox);
+      topbarAvatar.addEventListener("click", openProfileModal);
+
     }
     if (profileEl && window.bootstrap) {
       profileEl.addEventListener("shown.bs.modal", function () {

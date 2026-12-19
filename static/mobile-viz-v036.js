@@ -206,7 +206,33 @@
     }
   }
 
+  function bindChartSwitch() {
+    var panel = document.getElementById("home-charts-panel");
+    var charts = panel && panel.querySelector(".charts-grid");
+    if (!charts) return;
+    var buttons = Array.from(panel.querySelectorAll("[data-home-chart]"));
+    var slides = Array.from(charts.children);
+    function sync() {
+      var selected = charts.scrollLeft > charts.clientWidth / 2 ? 1 : 0;
+      buttons.forEach(function (button, index) {
+        button.setAttribute("aria-pressed", String(index === selected));
+      });
+    }
+    buttons.forEach(function (button, index) {
+      button.addEventListener("click", function () {
+        var offset = slides[index].getBoundingClientRect().left - charts.getBoundingClientRect().left;
+        charts.scrollTo({
+          left: charts.scrollLeft + offset,
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+        });
+      });
+    });
+    charts.addEventListener("scroll", sync, { passive: true });
+    sync();
+  }
+
   function start() {
+    bindChartSwitch();
     scan();
     bindMedia(MOBILE_QUERY, onMediaChange);
     bindMedia(REDUCE_QUERY, applyAll);

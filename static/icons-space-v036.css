@@ -1,0 +1,165 @@
+/* v0.16.34.14：分类图标设置页空间利用（只 CSS，不动逻辑 / 不动旧文件）
+ * 目标：桌面 1440 两列布局下，设置弹窗「分类图标」子页内容集中在上半部、
+ * 下半部大片空白的问题。本文件只做加法：
+ *   1) 预览分类网格、5 风格卡、图标库适当增高，间距更均匀；
+ *   2) 用现有 DOM（preview-cat-hint / category-style-hint / settings-hint /
+ *      图标库标题）的 ::after / ::before 追加纯说明文案，填充下方空白；
+ *   3) 桌面 1440 两列不变、手机 390 单列不变、深浅主题正常；
+ *   4) 不改任何 JS 逻辑，不删旧 !important，不改版本四处。
+ * 只在 #settings-category-icons 可见时生效，绝不影响账户图标页。 */
+
+/* ---------- 1) 预览分类网格：略增高 + 纯 CSS 说明 ---------- */
+#settings-category-icons:not([hidden]) #preview-cat-grid {
+  max-height: 168px;
+  gap: 7px;
+  padding: 4px 2px 6px;
+}
+#settings-category-icons:not([hidden]) #preview-cat-grid .preview-cat-item {
+  min-height: 72px;
+  font-size: 11.5px;
+}
+/* 预览分类提示：保留「跟随编辑对象」按钮，下面补一条说明（纯 CSS） */
+#settings-category-icons:not([hidden]) .preview-cat-hint::after {
+  content: "小提示：点选一级分类可对比其二级分类图标";
+  display: block;
+  flex: 1 1 100%;
+  margin-top: 4px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+/* ---------- 2) 5 风格卡：卡片增高 + 风格说明 ---------- */
+#settings-category-icons:not([hidden]) .category-icon-styles {
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+#settings-category-icons:not([hidden]) .category-icon-styles > legend {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+/* 风格说明：点选风格立即生效 → 下面补一句 5 套风格说明 */
+#settings-category-icons:not([hidden]) .category-style-hint::after {
+  content: "经典 / 水墨 / 科技 / 线描 / 贴纸，五套风格即刻切换。";
+  display: block;
+  margin-top: 2px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+#settings-category-icons:not([hidden]) .category-icon-style-grid {
+  gap: 7px;
+}
+#settings-category-icons:not([hidden]) .category-icon-style-card {
+  min-height: 58px;
+  padding: 7px 5px;
+}
+#settings-category-icons:not([hidden]) .category-icon-style-sample {
+  width: clamp(38px, 9vw, 50px);
+}
+
+/* ---------- 3) 图标库：标题说明徽标 + 网格略增高 ---------- */
+/* 图标库标题下补一句说明（纯 CSS，行内徽标不增加块高度） */
+#settings-category-icons:not([hidden]) .icon-library .icon-preview-title::after {
+  content: "仅影响显示，不改账本数据";
+  display: inline-block;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  vertical-align: 1px;
+}
+#settings-category-icons:not([hidden]) .icon-choice-grid {
+  grid-auto-rows: minmax(76px, auto);
+  gap: 8px;
+}
+#settings-category-icons:not([hidden]) .icon-picker .icon-choice-tile {
+  min-height: 76px;
+}
+#settings-category-icons:not([hidden]) .icon-library .icon-picker-actions {
+  margin-top: 12px;
+}
+#settings-category-icons:not([hidden]) .icon-library .settings-icon-preview {
+  margin-top: 10px;
+}
+
+/* ---------- 4) 底部说明卡：用现有 settings-hint 填充下方空白 ---------- */
+/* 分类图标页底部的「图标设置只改变显示效果。」是现有 DOM，
+   用 ::before / ::after 补一段更完整的说明，让它成为一张实用提示卡。 */
+[data-settings-group="icons"].settings-hint {
+  position: relative;
+  margin: 6px 0 0;
+  padding: 6px 12px 6px 34px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text-main);
+  font-size: 12px;
+  line-height: 1.55;
+}
+[data-settings-group="icons"].settings-hint::before {
+  content: "i";
+  position: absolute;
+  top: 6px;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--brand-blue);
+  border-radius: 50%;
+  color: var(--brand-blue);
+  font-size: 10px;
+  font-weight: 700;
+  font-style: italic;
+  line-height: 13px;
+  text-align: center;
+}
+[data-settings-group="icons"].settings-hint::after {
+  content: "图标设置说明：仅影响显示效果，不会修改账本中的任何交易数据。";
+  display: block;
+  margin-top: 1px;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+/* 深色主题：提示卡的图标色沿用品牌蓝，背景用 surface-2 已自适应；
+   仅修正 hint 在深色下的对比度。 */
+[data-theme="dark"] [data-settings-group="icons"].settings-hint,
+[data-mode="dark"] [data-settings-group="icons"].settings-hint {
+  border-color: var(--line);
+  background: var(--surface-2);
+  color: var(--text-main);
+}
+
+/* ---------- 5) 手机 ≤768：保持单列，仅温和增高，避免内容过长 ---------- */
+@media (max-width: 768px) {
+  #settings-category-icons:not([hidden]) #preview-cat-grid {
+    max-height: 200px;
+    gap: 6px;
+  }
+  #settings-category-icons:not([hidden]) #preview-cat-grid .preview-cat-item {
+    min-height: 74px;
+    font-size: 11.5px;
+  }
+  #settings-category-icons:not([hidden]) .category-icon-style-card {
+    min-height: 74px;
+    padding: 8px 4px;
+  }
+  #settings-category-icons:not([hidden]) .category-icon-style-sample {
+    width: clamp(36px, 10vw, 46px);
+  }
+  #settings-category-icons:not([hidden]) .icon-choice-grid {
+    grid-auto-rows: minmax(76px, auto);
+  }
+  #settings-category-icons:not([hidden]) .icon-picker .icon-choice-tile {
+    min-height: 76px;
+  }
+  #settings-category-icons:not([hidden]) .preview-cat-hint::after {
+    font-size: 10px;
+  }
+}

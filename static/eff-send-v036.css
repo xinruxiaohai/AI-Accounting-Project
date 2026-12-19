@@ -1,0 +1,206 @@
+/* eff-send-v036：纸飞机发送（Paper Plane Send）特效层
+   改写自 dsh-design-studio/assets/motion/send-fly.html 的 <style data-comp> + <script data-comp>；
+   只新增覆盖，不改 script.js / style.css / eff-chat-v036.* / onboarding-v036.*。
+   颜色换成本项目变量：--brand-blue / --color-success / --line。 */
+
+/* 纸飞机发送 · 胶囊按钮点击放飞并收成成功圆。颜色读设计变量：--color-primary / --color-success / --color-line */
+.c-send-fly {
+  --sf-acc: var(--brand-blue, #0a84ff);
+  --sf-ok: var(--color-success, #2eb85c);
+  --sf-line: var(--line, rgba(20, 20, 19, .1));
+  --sf-w: 146px;
+  --sf-h: 52px;
+  --sf-spring: linear(0,.04,.14,.274,.421,.566,.699,.812,.905,.976,1.026,1.059,1.077,1.083,1.082,1.074,1.063,1.051,1.039,1.028,1.018,1.01,1.003,.999,.996,.994,.993,.993,.994,.994,.995,.996,1);
+  position: relative;
+  width: var(--sf-w);
+  height: var(--sf-h);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-sans, system-ui);
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.c-send-fly .sf-btn {
+  position: relative;
+  width: var(--sf-w);
+  height: var(--sf-h);
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #fff;
+  cursor: pointer;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 14%, var(--sf-acc)), var(--sf-acc));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -1px 0 rgba(0,0,0,.12),
+    0 0 0 .5px color-mix(in srgb, var(--sf-acc) 50%, var(--sf-line)),
+    0 2px 5px rgba(0,0,0,.08), 0 14px 30px -10px color-mix(in srgb, var(--sf-acc) 68%, transparent);
+  transition: width .62s var(--sf-spring), transform .62s var(--sf-spring), background-color .35s, box-shadow .35s;
+  -webkit-tap-highlight-color: transparent;
+  overflow: visible;
+}
+.c-send-fly .sf-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 16%, var(--sf-ok)), var(--sf-ok));
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.36), inset 0 -1px 0 rgba(0,0,0,.1);
+  opacity: 0;
+  transition: opacity .32s ease;
+  pointer-events: none;
+}
+.c-send-fly .sf-btn:hover { transform: translateY(-1px); }
+.c-send-fly .sf-btn:active,
+.c-send-fly.is-press .sf-btn {
+  transform: scale(.94, .91);
+  transition: transform .1s cubic-bezier(.3,0,.5,1), width .62s var(--sf-spring);
+}
+.c-send-fly .sf-btn:focus-visible { outline: 2px solid var(--sf-acc); outline-offset: 4px; }
+.c-send-fly .sf-plane {
+  position: relative;
+  z-index: 2;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  overflow: visible;
+  transition: transform .48s var(--sf-spring), opacity .25s;
+}
+.c-send-fly .sf-btn:hover .sf-plane { transform: translate(2px,-1.5px) rotate(-6deg); }
+.c-send-fly .sf-btn:active .sf-plane,
+.c-send-fly.is-press .sf-plane {
+  transform: translate(-3px,2px) rotate(8deg) scale(.92);
+  transition: transform .1s cubic-bezier(.3,0,.5,1);
+}
+.c-send-fly .sf-txt {
+  position: relative;
+  z-index: 2;
+  font: 600 15px/1 var(--font-sans, system-ui);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  transition: opacity .18s ease, transform .24s cubic-bezier(.2,.8,.2,1);
+}
+.c-send-fly .sf-trail {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 128px;
+  height: 86px;
+  margin: -76px 0 0 -18px;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+}
+.c-send-fly .sf-trail path {
+  fill: none;
+  stroke: var(--sf-acc);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 5 7;
+  stroke-dashoffset: 0;
+  opacity: .62;
+}
+.c-send-fly .sf-check {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(.7);
+}
+.c-send-fly .sf-check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+}
+.c-send-fly .sf-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--sf-h);
+  height: var(--sf-h);
+  margin: calc(var(--sf-h) / -2) 0 0 calc(var(--sf-h) / -2);
+  border-radius: 50%;
+  border: 2px solid var(--sf-ok);
+  opacity: 0;
+  pointer-events: none;
+}
+.c-send-fly.is-fly .sf-txt,
+.c-send-fly.is-done .sf-txt { opacity: 0; transform: translateX(-12px); pointer-events: none; }
+.c-send-fly.is-fly .sf-plane { animation: sf-soar .64s cubic-bezier(.22,.68,.24,1) forwards; }
+.c-send-fly.is-fly .sf-trail { animation: sf-wake .62s cubic-bezier(.2,.7,.3,1) forwards; }
+.c-send-fly.is-fly .sf-trail path { animation: sf-dash .62s ease-out forwards; }
+.c-send-fly.is-shrink .sf-btn,
+.c-send-fly.is-done .sf-btn { width: var(--sf-h); gap: 0; }
+.c-send-fly.is-done .sf-btn {
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), 0 2px 5px rgba(0,0,0,.08),
+    0 14px 32px -10px color-mix(in srgb, var(--sf-ok) 72%, transparent);
+  animation: sf-pop .56s var(--sf-spring);
+}
+.c-send-fly.is-done .sf-btn::before { opacity: 1; }
+.c-send-fly.is-done .sf-plane { opacity: 0; transform: translate(-14px,10px) scale(.6); transition: none; }
+.c-send-fly.is-done .sf-check { opacity: 1; transform: scale(1); transition: opacity .16s, transform .5s var(--sf-spring); }
+.c-send-fly.is-done .sf-check path { animation: sf-draw .36s cubic-bezier(.25,.9,.3,1) .06s forwards; }
+.c-send-fly.is-done .sf-ring { animation: sf-halo .62s cubic-bezier(.2,.8,.2,1); }
+@keyframes sf-soar {
+  0%   { transform: translate(0,0) rotate(0deg) scale(1); color: #fff; opacity: 1; filter: none; }
+  16%  { transform: translate(-5px,3px) rotate(10deg) scale(.94); color: #fff; opacity: 1; filter: none; }
+  42%  { color: var(--sf-acc); filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--sf-acc) 40%, transparent)); }
+  78%  { transform: translate(94px,-58px) rotate(-14deg) scale(.94); color: var(--sf-acc); opacity: 1;
+         filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--sf-acc) 35%, transparent)); }
+  100% { transform: translate(128px,-78px) rotate(-18deg) scale(.76); color: var(--sf-acc); opacity: 0; }
+}
+@keyframes sf-wake { 0% { opacity: 0; } 22% { opacity: .9; } 75% { opacity: .45; } 100% { opacity: 0; } }
+@keyframes sf-dash { 0% { stroke-dashoffset: 48; } 100% { stroke-dashoffset: -26; } }
+@keyframes sf-draw { to { stroke-dashoffset: 0; } }
+@keyframes sf-pop { 0% { transform: scale(.92); } 100% { transform: scale(1); } }
+@keyframes sf-halo { 0% { opacity: .85; transform: scale(.92); } 100% { opacity: 0; transform: scale(1.62); } }
+@media (prefers-reduced-motion: reduce) {
+  .c-send-fly * { animation: none !important; transition-duration: .01ms !important; }
+}
+
+/* ===== 本项目适配：两处落点都保留原按钮本体，只提高选择器权重压过历史规则 ===== */
+#mascot-chat .c-send-fly .sf-btn,
+#feedback-modal .c-send-fly .sf-btn,
+body > .c-send-fly.is-ghost .sf-btn {
+  min-width: 0 !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: linear-gradient(180deg, color-mix(in srgb, #fff 14%, var(--sf-acc)), var(--sf-acc)) !important;
+  color: #fff !important;
+  font: 600 13px/1 var(--font-sans, system-ui) !important;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -1px 0 rgba(0,0,0,.12),
+    0 0 0 .5px color-mix(in srgb, var(--sf-acc) 50%, var(--sf-line)),
+    0 2px 5px rgba(0,0,0,.08), 0 14px 30px -10px color-mix(in srgb, var(--sf-acc) 68%, transparent) !important;
+  transition: width .62s var(--sf-spring), transform .62s var(--sf-spring), background-color .35s, box-shadow .35s !important;
+  overflow: visible !important;
+}
+/* 原逻辑在 busy/冷却期会 disabled，避免 0.6 透明度把动效压暗 */
+#mascot-chat .c-send-fly.is-fly .sf-btn,
+#mascot-chat .c-send-fly.is-done .sf-btn,
+#feedback-modal .c-send-fly.is-fly .sf-btn,
+#feedback-modal .c-send-fly.is-done .sf-btn,
+body > .c-send-fly.is-ghost .sf-btn { opacity: 1 !important; cursor: default !important; }
+/* 反馈提交成功后弹窗立刻关闭，用固定定位的影子承接完整动画 */
+.c-send-fly.is-ghost {
+  position: fixed;
+  z-index: 10000;
+  margin: 0;
+  pointer-events: none;
+}
+.c-send-fly.is-source-hidden > .sf-btn { visibility: hidden; }
+/* 原按钮里的文字由 .sf-txt 承载；尺寸按实际按钮测量后由 JS 写入 --sf-w / --sf-h */
+#mascot-chat .c-send-fly .sf-txt,
+#feedback-modal .c-send-fly .sf-txt { font: 600 13px/1 var(--font-sans, system-ui) !important; }

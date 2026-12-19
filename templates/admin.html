@@ -1010,6 +1010,40 @@
       </div>
     </header>
 
+    <!-- v0.16.35：服务器监控概览（半圆三色阈值仪表盘，划过表盘实时联动指针/读数/状态色） -->
+    <section class="eff-gauge-overview" id="eff-gauge-overview" aria-labelledby="eff-gauge-title">
+      <div class="eff-gauge-copy">
+        <p class="eff-gauge-eyebrow"><span class="eff-gauge-pulse" aria-hidden="true"></span>实时监控</p>
+        <h2 class="eff-gauge-title" id="eff-gauge-title">服务器监控</h2>
+        <p class="eff-gauge-desc">半圆三段阈值显示当前服务负载；把鼠标划过右侧表盘，指针、读数与状态色会一起联动，移开后回到 74% 基准。</p>
+        <ul class="eff-gauge-legend" aria-label="负载阈值说明">
+          <li><i class="eff-gauge-swatch is-ok" aria-hidden="true"></i>安全 &lt; 60%</li>
+          <li><i class="eff-gauge-swatch is-warn" aria-hidden="true"></i>偏高 60–84%</li>
+          <li><i class="eff-gauge-swatch is-bad" aria-hidden="true"></i>告警 ≥ 85%</li>
+        </ul>
+        <p class="eff-gauge-note">当前为模拟监控数据，用于展示服务器负载状态。</p>
+      </div>
+      <div class="eff-gauge-slot">
+        <div class="c-chart-gauge" data-comp="chart-gauge">
+          <div class="cg-hd"><b>服务负载</b><span class="cg-st">偏高</span></div>
+          <div class="cg-dial" role="slider" tabindex="0" aria-label="服务负载仪表盘"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="74"
+               aria-valuetext="服务负载 74%，偏高，响应 58ms" aria-orientation="horizontal">
+            <svg class="cg-svg" viewBox="0 0 220 96" aria-hidden="true">
+              <path class="cg-arc" stroke="var(--color-success,#16a34a)" d="M42.00,82.00 A68,68 0 0,1 119.46,14.66"/>
+              <path class="cg-arc" stroke="var(--color-warning,#d97706)" d="M133.26,18.10 A68,68 0 0,1 167.67,45.97"/>
+              <path class="cg-arc" stroke="var(--color-danger,#dc2626)" d="M173.90,58.74 A68,68 0 0,1 178.00,82.00"/>
+              <line class="cg-tk cg-tm" x1="59.0" y1="82.0" x2="52.0" y2="82.0"/><line class="cg-tk" x1="56.7" y1="73.6" x2="52.7" y2="72.9"/><line class="cg-tk" x1="58.6" y1="65.3" x2="54.8" y2="64.1"/><line class="cg-tk" x1="61.9" y1="57.5" x2="58.3" y2="55.7"/><line class="cg-tk" x1="66.3" y1="50.3" x2="63.1" y2="47.9"/><line class="cg-tk cg-tm" x1="73.9" y1="45.9" x2="69.0" y2="41.0"/><line class="cg-tk" x1="78.3" y1="38.3" x2="75.9" y2="35.1"/><line class="cg-tk" x1="85.5" y1="33.9" x2="83.7" y2="30.3"/><line class="cg-tk" x1="93.3" y1="30.6" x2="92.1" y2="26.8"/><line class="cg-tk" x1="101.6" y1="28.7" x2="100.9" y2="24.7"/><line class="cg-tk cg-tm" x1="110.0" y1="31.0" x2="110.0" y2="24.0"/><line class="cg-tk" x1="118.4" y1="28.7" x2="119.1" y2="24.7"/><line class="cg-tk" x1="126.7" y1="30.6" x2="127.9" y2="26.8"/><line class="cg-tk" x1="134.5" y1="33.9" x2="136.3" y2="30.3"/><line class="cg-tk" x1="141.7" y1="38.3" x2="144.1" y2="35.1"/><line class="cg-tk cg-tm" x1="146.1" y1="45.9" x2="151.0" y2="41.0"/><line class="cg-tk" x1="153.7" y1="50.3" x2="156.9" y2="47.9"/><line class="cg-tk" x1="158.1" y1="57.5" x2="161.7" y2="55.7"/><line class="cg-tk" x1="161.4" y1="65.3" x2="165.2" y2="64.1"/><line class="cg-tk" x1="163.3" y1="73.6" x2="167.3" y2="72.9"/><line class="cg-tk cg-tm" x1="161.0" y1="82.0" x2="168.0" y2="82.0"/>
+              <g class="cg-ndl"><path d="M107.8 82 L110 26 L112.2 82 Z" fill="var(--text-main,#1f2937)"/></g>
+              <circle class="cg-hub" cx="110" cy="82" r="5.5"/>
+            </svg>
+            <div class="cg-ends"><span>0</span><span>100</span></div>
+            <div class="cg-read"><strong class="cg-num">74%</strong><span class="cg-sub">响应 58ms</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <div class="admin-tabs" role="tablist">
       <button type="button" class="admin-tab is-active" role="tab" data-tab="notices"
               aria-selected="true">通知发布</button>
@@ -3873,5 +3907,8 @@
   <script src="/static/admin-v0142.js?v=0.16.34.13"></script>
   <!-- v0.15：全局跑马灯（后台改了临时通知，这里也能立刻看到效果） -->
   <script src="/static/marquee-v0143.js?v=0.16.34.13" defer></script>
+  <!-- v0.16.35：管理员端服务器监控仪表盘（Speed Gauge） -->
+  <link rel="stylesheet" href="/static/eff-gauge-v036.css?v=0.16.35">
+  <script src="/static/eff-gauge-v036.js?v=0.16.35" defer></script>
 </body>
 </html>

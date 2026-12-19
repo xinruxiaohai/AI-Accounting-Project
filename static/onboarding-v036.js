@@ -522,12 +522,45 @@
       try { localStorage.removeItem(KEY_PENDING_SKIN); } catch (error) { /* ignore */ }
     }
     if (lsGet(KEY_DONE) === "1") return;
-    if (!token) {
-      open(true);
+    // 交互顺序（用户 2026-12-19 明确）：先登录 → 判断该设备是否新用户 → 才显示主题引导。
+    // 未登录（含登录遮罩可见）时一律不显示引导；登录成功后由 auth-gate 的隐藏观察触发 open(false)。
+    if (!token || isGateVisible()) {
+      watchLoginThenGuide();
       return;
     }
-    // Existing signed-in browsers without a completion marker still get the guide once.
-    if (!isGateVisible()) open(false);
+    // 已登录且本设备未完成过引导：显示一次
+    open(false);
+  }
+
+  /* 未登录时挂一个轻量观察器：等登录成功（auth-gate 由可见变隐藏、且 token 出现）后再判定首次并引导。
+     只观察 #auth-gate 的 class/style/hidden 变化，不干扰登录逻辑。 */
+  function watchLoginThenGuide() {
+    if (loginWatchObserver) return;
+    var gate = document.getElementById("auth-gate");
+    var check = function () {
+      if (lsGet(KEY_DONE) === "1") { stopLoginWatch(); return; }
+      var t = lsGet(KEY_TOKEN);
+      if (!t || isGateVisible()) return;
+      stopLoginWatch();
+      window.setTimeout(function () {
+        if (lsGet(KEY_DONE) !== "1" && lsGet(KEY_TOKEN) && !isGateVisible()) open(false);
+      }, 360);
+    };
+    if (window.MutationObserver && gate) {
+      loginWatchObserver = new MutationObserver(check);
+      loginWatchObserver.observe(gate, { attributes: true, attributeFilter: ["class", "style", "hidden"] });
+    }
+    // 兜底：轮询几次覆盖「token 先写、gate 后隐藏」或 DOM 替换的情况
+    var tries = 0;
+    var poll = function () {
+      tries += 1;
+      check();
+      if (!loginWatchObserver && tries < 40) window.setTimeout(poll, 150);
+    };
+    window.setTimeout(poll, 150);
+  }
+  function stopLoginWatch() {
+    if (loginWatchObserver) { loginWatchObserver.disconnect(); loginWatchObserver = null; }
   }
 
   if (document.readyState === "loading") {

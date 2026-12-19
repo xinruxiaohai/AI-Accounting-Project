@@ -917,7 +917,7 @@
       box = document.createElement("div");
       box.id = TAG + "-day";
       box.className = TAG + "-day";
-      panel.appendChild(box);
+      panel.prepend(box);
     }
     var selected = document.querySelector("#calendar-grid .cal-cell.is-selected[data-date]");
     var key = selected ? selected.getAttribute("data-date") : todayKey();

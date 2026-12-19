@@ -128,8 +128,16 @@
         toggleMenu();
         return;
       }
-      if (btn.id === "mc-avatar-btn") { gotoPage("profile"); return; }
-      if (btn.id === "mc-title-wrap") { toggleMenu(); return; }
+      if (btn.id === "mc-avatar-btn") {
+        if (state.calMode === "year") setMode("month");
+        else $id("topbar-avatar")?.click();
+        return;
+      }
+      if (btn.id === "mc-title-wrap") {
+        if (state.calMode === "year") toggleMenu();
+        else setMode("year");
+        return;
+      }
       if (btn.id === "mc-cal-btn") { setMode("month"); return; }
       if (btn.id === "mc-pie-btn") { setMode("year"); return; }
       var act = btn.getAttribute("data-mc");
@@ -224,6 +232,23 @@
     var pieBtn = $id("mc-pie-btn");
     var isYear = false;
     try { isYear = (typeof state !== "undefined" && state.calMode === "year"); } catch (e) {}
+    const avatar = $id("mc-avatar-btn");
+    if (avatar && avatar.dataset.yearMode !== String(isYear)) {
+      avatar.dataset.yearMode = String(isYear);
+      avatar.setAttribute("aria-label", isYear ? "返回月历" : "编辑账号与头像");
+      avatar.innerHTML = isYear
+        ? svg('<path d="m15 5-7 7 7 7"></path>')
+        : '<span class="mc-avatar-letter">我</span>';
+      if (!isYear) {
+        var user = $id("topbar-avatar-img");
+        var letter = $id("topbar-avatar-letter");
+        if (user && !user.hidden && user.getAttribute("src")) {
+          var image = user.cloneNode();
+          image.removeAttribute("id");
+          avatar.replaceChildren(image);
+        } else if (letter) avatar.firstElementChild.textContent = letter.textContent;
+      }
+    }
     if (calBtn) calBtn.classList.toggle("mc-cal-on", !isYear);
     if (pieBtn) pieBtn.classList.toggle("mc-cal-on", isYear);
     var modeBtn = document.querySelector('#mc-menu [data-mc="mode"]');
@@ -323,7 +348,11 @@
   } else {
     sync();
   }
-  if (mq && mq.addEventListener) mq.addEventListener("change", sync);
+  function viewportChanged() {
+    if (typeof state !== "undefined" && state.calMode === "year" && typeof renderYearCells === "function") renderYearCells();
+    sync();
+  }
+  if (mq && mq.addEventListener) mq.addEventListener("change", viewportChanged);
   else if (mq && mq.addListener) mq.addListener(sync);
   // 切页后重新判定：监听所有 .page 的 active class 变化（script.js 的 switchPage 不触发 resize）
   var _mcObs = new MutationObserver(function () {

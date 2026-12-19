@@ -1,0 +1,140 @@
+/* v0.16.34.14（吸顶分类栏 Sticky Tabs）
+   改写自 app-tabs.html 的 data-comp，套到设置弹窗的二级子 tab（.settings-subtabs）。
+   只取本体样式与动效手感：等宽标签 + 底部圆角滑动指示条（22×3、--brand-blue），
+   点分类指示条弹性滑移（cubic-bezier(.3,1.28,.45,1)），上滑时横幅收起、分类栏吸顶
+   加发丝线与投影。标签文案沿用本项目现有 6 个；切换内容由 script.js 的
+   mascotApplySubtab 负责，本文件不改变任何功能。
+   改写自 Vant（MIT，© Youzan, Chen Jiahan and other contributors，https://github.com/youzan/vant）
+   的 tabs/index.less：等宽标签激活态与底部圆角滑动指示条；补写上滑吸顶状态。 */
+
+/* 吸顶容器：等宽网格排 6 个标签；sticky 吸顶；自带不透明底，避免透字。
+   保留旧弹层滚动上下文；--eff-tab-i 由 JS 按 active 项写入（默认 0 = 外观）。 */
+#settings-modal .settings-subtabs {
+  --eff-tab-i: 0;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  margin: 0 0 4px;
+  padding: 0;
+  min-height: 40px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 -18px 0 0 var(--surface);
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 上滑 sticky 命中后：发丝线加深 + 投影（app-tabs 的 .is-stuck .ts-bar） */
+#settings-modal .settings-subtabs.is-stuck {
+  border-bottom-color: var(--line);
+  box-shadow: 0 -18px 0 0 var(--surface), 0 4px 12px -4px rgba(0, 0, 0, 0.16);
+}
+
+/* 等宽标签本体：去掉胶囊边框/底，改为纯文字居中 */
+#settings-modal .settings-subtabs .settings-subtab {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  width: 100%;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 0.2s;
+}
+
+#settings-modal .settings-subtabs .settings-subtab:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--brand-blue);
+}
+
+#settings-modal .settings-subtabs .settings-subtab.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-main);
+  font-weight: 700;
+}
+
+#settings-modal .settings-subtabs .settings-subtab:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: -2px;
+}
+
+/* 底部滑动指示条：父层 1/6 宽，JS 写 --eff-tab-i 做整格平移；
+   真正可见的是 ::after 的 22×3 圆角条（app-tabs 的 .ts-line / .ts-line::after）。 */
+#settings-modal .settings-subtabs .eff-tabs-line {
+  position: absolute;
+  bottom: 3px;
+  left: 0;
+  width: calc(100% / 6);
+  height: 3px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  transform: translateX(calc(var(--eff-tab-i) * 100%));
+  transition: transform 0.38s cubic-bezier(0.3, 1.28, 0.45, 1);
+}
+
+#settings-modal .settings-subtabs .eff-tabs-line::after {
+  content: "";
+  width: 22px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--brand-blue);
+}
+
+/* 深色 chip 兜底还原为纯文字（旧规则给过 surface-3 实底） */
+[data-theme="dark"] #settings-modal .settings-subtabs .settings-subtab,
+[data-mode="dark"] #settings-modal .settings-subtabs .settings-subtab {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+
+[data-theme="dark"] #settings-modal .settings-subtabs .settings-subtab.is-active,
+[data-mode="dark"] #settings-modal .settings-subtabs .settings-subtab.is-active {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-main);
+}
+
+[data-theme="dark"] #settings-modal .settings-subtabs .settings-subtab:hover:not(.is-active),
+[data-mode="dark"] #settings-modal .settings-subtabs .settings-subtab:hover:not(.is-active) {
+  border-color: transparent;
+  color: var(--brand-blue);
+}
+
+/* 6 个标签太窄时允许缩小字号（仍是 6 等宽、不换行、不横向溢出） */
+@media (max-width: 360px) {
+  #settings-modal .settings-subtabs .settings-subtab {
+    font-size: 11px;
+    padding: 0 1px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #settings-modal .settings-subtabs,
+  #settings-modal .settings-subtabs .settings-subtab,
+  #settings-modal .settings-subtabs .eff-tabs-line {
+    transition: none !important;
+    animation: none !important;
+  }
+}

@@ -5475,6 +5475,40 @@ function renderYearCells() {
   }
   grid.innerHTML = "";
 
+  if (window.matchMedia("(max-width: 768px)").matches) {
+    const totals = dailySummaries(recordsOfYear(state.calYear));
+    const peak = maxAbsNet(Object.values(totals).map(function (day) { return day.net; }));
+    for (let month = 0; month < 12; month += 1) {
+      const cell = document.createElement("button");
+      cell.type = "button";
+      cell.className = "year-cell year-mini-month" + (month === state.calMonth ? " is-current" : "");
+      cell.dataset.month = String(month);
+      cell.setAttribute("aria-label", state.calYear + "年" + (month + 1) + "月，打开月历");
+      const heading = document.createElement("strong");
+      heading.className = "year-mini-heading";
+      heading.textContent = (month + 1) + "月";
+      const days = document.createElement("span");
+      days.className = "year-mini-days";
+      days.setAttribute("aria-hidden", "true");
+      const start = new Date(state.calYear, month, 1).getDay();
+      const count = new Date(state.calYear, month + 1, 0).getDate();
+      for (let index = 0; index < 42; index += 1) {
+        const day = index - start + 1;
+        const tile = document.createElement("span");
+        if (day > 0 && day <= count) {
+          tile.textContent = day;
+          const key = monthPrefix(state.calYear, month) + String(day).padStart(2, "0");
+          if (totals[key]) paintHeat(tile, totals[key].net, peak);
+        }
+        days.append(tile);
+      }
+      cell.append(heading, days);
+      grid.append(cell);
+    }
+    $("calendar-title").textContent = state.calYear + " 年";
+    return;
+  }
+
   // 先把 12 个月都算出来：既用于取峰值，也避免下面重复统计
   const months = [];
   for (let month = 0; month < 12; month += 1) {
@@ -8222,9 +8256,15 @@ function openFab() {
   }
   // v0.11：点开不再设时限，只有鼠标移出悬浮球区域才由 mouseleave 启动倒计时
   window.clearTimeout(fabAutoTimer);
-  // v0.16.6（C3 P0）：首次展开菜单时显示一次性手势提示条
-  mascotShowGestureHint();
   // v0.16.10：展开瞬间按当前可见球体尺寸排布四入口与聊天胶囊
+  if (fabIsTouchEnv()) {
+    const rect = mascotFabRect();
+    if (rect) {
+      const inset = mascotFanBottomInset();
+      const limit = window.innerHeight - inset - rect.height - 8;
+      if (rect.top > limit) mascotApplyFabPos(rect.left, Math.max(8, limit));
+    }
+  }
   mascotLayoutFabMenu();
   // U14：触屏展开后 5 秒自动收起（触屏没有 mouseleave，否则菜单永久占屏）
   scheduleFabTouchAutoClose();
@@ -9374,6 +9414,7 @@ function initTooltips() {
     new bootstrap.Tooltip(element, {
       delay: { show: 500, hide: 80 },
       trigger: isNav ? "hover" : "hover focus",
+      customClass: "zhz-tooltip",
     });
   });
 }
@@ -10524,26 +10565,6 @@ function bindEvents() {
       fabMascot.addEventListener("animationend", function (event) {
         if (event.animationName === "fabMascotSpin") {
           fabMascot.classList.remove("is-spin");
-        }
-      });
-    }
-    // v0.13：鼠标悬停立刻展开 —— 只在精细指针（桌面鼠标）启用。
-    // 触摸设备不预开：否则 tap 时浏览器合成的 mouseenter 会先 openFab，随后单击手势 toggle 又把它关掉，
-    // 表现为「轻点展不开菜单」。触摸端改由单击 toggle 打开，再点收起。
-    if (window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-      $("fab").addEventListener("mouseenter", function () {
-        // 触摸后浏览器会补发合成 mouseenter：此时若也展开，会和单击 toggle 打架（开了又被关）。
-        // 触摸 700ms 内的 mouseenter 一律忽略，交给单击手势去 toggle。
-        if (typeof mascotState !== "undefined" && mascotState.lastTouchAt && Date.now() - mascotState.lastTouchAt < 700) {
-          return;
-        }
-        window.clearTimeout(fabAutoTimer);
-        openFab();
-      });
-      // 鼠标移出悬浮球（含全部子图标）后才开始 3 秒倒计时
-      $("fab").addEventListener("mouseleave", function () {
-        if ($("fab").classList.contains("is-open")) {
-          scheduleFabAutoClose();
         }
       });
     }
@@ -16767,14 +16788,39 @@ function bindV010Events() {
     });
   }
 
-  // v0.15：筛选 chip 折叠开关。桌面默认展开（chip 由 CSS 隐藏），移动端默认收起。
+  // On narrower screens the list has priority over the optional controls.
   const filterToggle = $("bills-filters-toggle");
-  if (filterToggle) {
-    const isMobile = window.matchMedia && window.matchMedia("(max-width: 768px)").matches;
-    setBillsFilterOpen(!isMobile);
+  const periodToggle = $("bills-period-toggle");
+  if (filterToggle && periodToggle) {
+    const mobile = window.matchMedia("(max-width: 768px)");
+    const closePeriod = function () { periodToggle.setAttribute("aria-expanded", "false"); };
+    const syncControls = function () {
+      setBillsFilterOpen(!mobile.matches);
+      closePeriod();
+    };
+    syncControls();
+    mobile.addEventListener("change", syncControls);
     filterToggle.addEventListener("click", function () {
       const panel = $("bills-filter-panel");
-      setBillsFilterOpen(!(panel && panel.classList.contains("is-filter-open")));
+      closePeriod();
+      setBillsFilterOpen(!panel?.classList.contains("is-filter-open"));
+    });
+    periodToggle.addEventListener("click", function () {
+      const next = periodToggle.getAttribute("aria-expanded") !== "true";
+      setBillsFilterOpen(false);
+      periodToggle.setAttribute("aria-expanded", String(next));
+    });
+    $("bills-tree")?.addEventListener("click", function (event) {
+      const chosen = event.target.closest("[data-bills-all], [data-bills-month]");
+      if (!chosen || !mobile.matches) return;
+      const month = chosen.dataset.billsMonth;
+      periodToggle.textContent = month ? month.slice(0, 4) + " 年 " + Number(month.slice(5)) + " 月" : "全部月份";
+      closePeriod();
+      periodToggle.focus({ preventScroll: true });
+    });
+    $("bills-reset-btn")?.addEventListener("click", function () {
+      periodToggle.textContent = "全部月份";
+      if (mobile.matches) setBillsFilterOpen(false);
     });
     updateBillsFilterBadge();
   }
@@ -18381,6 +18427,7 @@ function mascotPickLine(sceneKey, pool) {
 
 function mascotRenderSay(text, options) {
   options = options || {};
+  if (options.type === "greet" && $("fab")?.classList.contains("is-open")) return;
   const bubble = createBubble(options.kind || "mascot");
   if (!bubble) {
     return;
@@ -19644,11 +19691,7 @@ function mascotGestureUp(event) {
     if (mascotSuppressClick()) {
       return;
     }
-    // H：桌面 hover 已展开时点击命中球，不再延时 toggle 收起；
-    // 触摸/钢笔/双击/拖拽仍走原路径（仅 mouse 且已 is-open 时跳过）。
-    if (!(event.pointerType === "mouse" && $("fab") && $("fab").classList.contains("is-open"))) {
-      toggleFab();
-    }
+    toggleFab();
   }, MASCOT_DBLCLICK_MS);
 }
 
@@ -19723,20 +19766,36 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   let button = mascotFanButtonSize(ballSide);
   const bottomInset = mascotFanBottomInset(); // v0.16.34.5：手机档避开底部 tab 栏
 
+  if (vw <= 768) {
+    const step = button + 6;
+    const minX = pad + button / 2;
+    const maxX = vw - minX;
+    const top = pad + button / 2;
+    const bottom = vh - bottomInset - top;
+    const clearance = ball.height / 2 + button / 2 + 6;
+    const above = cy - clearance - step >= top || cy + clearance + step > bottom;
+    const col = mascotFanClamp(cx - step / 2, minX, maxX - step);
+    const near = above ? Math.min(bottom, cy - clearance) : Math.max(top, cy + clearance);
+    const placements = MASCOT_FAN_NAMES.map(function (name, index) {
+      const x = col + (index % 2) * step;
+      const y = mascotFanClamp(near + Math.floor(index / 2) * step * (above ? -1 : 1), top, bottom);
+      return {
+        name: name,
+        dx: Math.round(x - fabRect.left - 6 - button / 2),
+        dy: Math.round(y - fabRect.top - 6 - button / 2),
+      };
+    });
+    return { placements: placements, button: button, flipX: false, flipY: !above };
+  }
+
   const leftRoom = ball.left - pad;
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
   const downRoom = vh - (ball.top + ball.height) - pad - bottomInset;
-  // v0.16.27（Q1）：手机档按钮下限提到 44 后，原「相邻弦长 = 按钮 + 6」只够圆与圆相切，
-  // 44px 的轴对齐方块（ai/shot 两颗几乎同一水平线）仍会横向压 2px —— A6b/H-5 要求
-  // 四枚两两不相交。手机档把弦长余量从 6 提到 20（扇半径 ≈92→≈107），只影响 ≤768px，
-  // 桌面档保持 6，1920×1080 的扇面几何逐像素不变。
-  const chordPad = (window.innerWidth || 0) <= 768 ? 20 : 6;
-  // v0.16.18（F8）：半径 = 「紧凑空隙」与「104° 扇相邻弦长」两条约束取大：
-  //   1) 相邻 34.67° 弦长必须容得下按钮（button + chordPad）；
-  //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（大屏不会比旧版更远）。
+  // Keep four circular targets in a compact arc around the mascot.
+  const chordPad = 8;
   const initialReach = Math.max(
-    ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
+    ballSide / 2 + button / 2 + Math.max(6, Math.round(ballSide * 0.09)),
     (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
   );
   const wantedReach = initialReach;
@@ -19749,7 +19808,7 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   let scale = 0;
   for (let pass = 0; pass < 3; pass += 1) {
     const compact = Math.max(
-      ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
+      ballSide / 2 + button / 2 + Math.max(6, Math.round(ballSide * 0.09)),
       (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
     );
     const wantScale = compact / baseR;
@@ -19887,7 +19946,7 @@ function mascotLayoutFabMenu() {
     action.style.width = plan.button + "px";
     action.style.height = plan.button + "px";
     action.style.transform = "translate(" + place.dx + "px, " + place.dy + "px) scale(1)";
-    action.dataset.fanLabel = place.labelDir;
+    if (place.labelDir) action.dataset.fanLabel = place.labelDir;
   });
   fab.dataset.fanFlipX = plan.flipX ? "1" : "0";
   fab.dataset.fanFlipY = plan.flipY ? "1" : "0";
@@ -19906,7 +19965,7 @@ function mascotBallKeydown(event) {
   if (key === "Enter" || key === " " || key === "Spacebar") {
     event.preventDefault();
     mascotDismissGestureHint(true);
-    mascotOpenChat();
+    toggleFab();
     return;
   }
   const step = event.shiftKey ? 64 : 24;

@@ -1,0 +1,740 @@
+/* ============================================================================
+ * 智汇账 · v0.16.34.14 · 「我的」页商业级重构（profile-redesign-v036.css）
+ * ----------------------------------------------------------------------------
+ * 用户反馈：我的页卡片高度不一、按钮样式混乱（打开/查看/新增混用）、纯文字
+ * 无图标、层级弱、看起来杂乱 → 目标「商业级、好看、统一」。
+ *
+ * 做法（唯一新增文件之一，不改 style.css / script.js / 其它任何既有文件：
+ *   1) 统一卡片：所有功能卡同高 / 同圆角 / 同内边距 / 同 gap（取项目 token）
+ *   2) 统一按钮：所有功能卡右侧统一为同一种小胶囊（--brand-soft 底 + 主色字）
+ *   3) 每张卡左侧加同一套线性图标（圆角图标底 + 居中图标）
+ *   4) 层级：身份卡做成主视觉大卡；功能卡按「常用 / 系统 / 更多」分组小标题
+ *      （分组标题由 profile-redesign-v036.js 注入，纯展示节点）
+ *   5) 桌面（≥769px）两列网格；手机（≤768px）单列列表卡
+ *   6) 浅色 / 深色共用主题变量，自动跟随
+ *
+ * 加载顺序：本文件是 templates/index.html 最后一个 <link>（所有样式之后），
+ * 同权重自然胜出；关键选择器用 html:root body + :not(.prd-nx) 提升权重，
+ * 不删除任何既有 !important 规则，只做增量覆盖。
+ * ========================================================================== */
+
+/* ---------- 0. 设计 token（复用项目既有变量，缺失时兜底） ---------- */
+:root {
+  --prd-gap: 12px;
+  --prd-pad-y: 14px;
+  --prd-pad-x: 16px;
+  --prd-ico: 44px;
+  --prd-ico-inner: 22px;
+  --prd-card-h: 88px;
+  --prd-pill-h: 32px;
+  --prd-radius: var(--ui-r-lg, 18px);
+  --prd-radius-hero: var(--ui-r-xl, 22px);
+  --prd-icon-radius: var(--ui-r-sm, 10px);
+  --prd-surface: var(--surface, #ffffff);
+  --prd-line: var(--line, #e6ebf2);
+  --prd-strong: var(--text-strong, #0f172a);
+  --prd-muted: var(--text-muted, #64748b);
+  --prd-brand: var(--brand-blue, #2563eb);
+  --prd-brand-ink: var(--brand-blue-ink, #1d4ed8);
+  --prd-brand-soft: var(--brand-soft, rgba(37, 99, 235, 0.1));
+  --prd-sh-1: var(--ui-sh-1, 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px -14px rgba(15, 23, 42, 0.14));
+  --prd-sh-2: var(--ui-sh-2, 0 2px 6px rgba(15, 23, 42, 0.05), 0 18px 36px -20px rgba(15, 23, 42, 0.24));
+  --prd-ease: var(--ui-ease, cubic-bezier(0.22, 0.8, 0.3, 1));
+}
+
+@media (max-width: 768px) {
+  :root {
+    --prd-gap: 8px;
+    --prd-pad-y: 10px;
+    --prd-pad-x: 12px;
+    --prd-ico: 40px;
+    --prd-ico-inner: 20px;
+    --prd-card-h: 76px;
+    --prd-pill-h: 30px;
+  }
+}
+
+/* ============================================================================
+ * 1. 网格：桌面两列 / 手机单列；行高由卡片自身决定（不再被 88px 固定行高抢走）
+ * ========================================================================== */
+html:root body #page-profile#page-profile .profile-grid {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-template-rows: none !important;
+  grid-auto-rows: auto !important;
+  gap: var(--prd-gap) !important;
+  align-items: stretch !important;
+  margin: 0 !important;
+}
+
+@media (max-width: 768px) {
+  html:root body #page-profile#page-profile .profile-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: var(--prd-gap) !important;
+  }
+}
+
+/* 旧手机上由 mobile-layout-v025 用 ::before 造的「常用功能」标题行：改由 JS 分组节点承担 */
+html:root body #page-profile#page-profile .profile-grid::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* ---------- 1.1 分组小标题（JS 注入的纯展示节点） ---------- */
+html:root body #page-profile#page-profile .profile-grid > .prd-group {
+  grid-column: 1 / -1 !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 2px 2px -2px !important;
+  padding: 0 2px !important;
+  height: 20px !important;
+  min-height: 20px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 20px !important;
+  letter-spacing: 0.04em !important;
+  color: var(--prd-muted) !important;
+  text-align: left !important;
+  pointer-events: none !important;
+  user-select: none !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .prd-group > span {
+  flex: 0 0 auto !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .prd-group::after {
+  content: "" !important;
+  flex: 1 1 auto !important;
+  height: 1px !important;
+  background: var(--prd-line) !important;
+  opacity: 0.9 !important;
+}
+
+/* ============================================================================
+ * 2. 统一功能卡（除身份卡外的所有 .panel）
+ *    布局： [图标 44] [标题 / 副文案] [右侧胶囊按钮]
+ * ========================================================================== */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card):not(.prd-nx) {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: var(--prd-ico) minmax(0, 1fr) auto !important;
+  grid-template-rows: auto auto !important;
+  align-content: center !important;
+  align-items: center !important;
+  column-gap: 12px !important;
+  row-gap: 2px !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: var(--prd-card-h) !important;
+  min-height: var(--prd-card-h) !important;
+  max-height: var(--prd-card-h) !important;
+  margin: 0 !important;
+  padding: var(--prd-pad-y) var(--prd-pad-x) !important;
+  border-radius: var(--prd-radius) !important;
+  text-align: left !important;
+  overflow: hidden !important;
+  cursor: pointer !important;
+  box-shadow: var(--prd-sh-1) !important;
+  transition: box-shadow 180ms var(--prd-ease), border-color 180ms var(--prd-ease), transform 180ms var(--prd-ease) !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+/* 浅/深色卡面：走主题变量；用户套了封面（.zhz-cover-applied）的卡不盖封面图 */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card):not(.zhz-cover-applied):not(.prd-nx) {
+  background: var(--prd-surface) !important;
+  background-image: none !important;
+  border: 1px solid var(--prd-line) !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.zhz-cover-applied:not(.profile-card):not(.prd-nx) {
+  border: 1px solid transparent !important;
+}
+
+/* 悬浮态（仅指针设备）：描边变主色 + 轻微上浮 */
+@media (hover: hover) and (pointer: fine) {
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card):hover:not(.prd-nx) {
+    border-color: var(--prd-brand) !important;
+    box-shadow: var(--prd-sh-2) !important;
+    transform: translateY(-1px) !important;
+  }
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card):focus-visible:not(.prd-nx) {
+  outline: 2px solid var(--prd-brand) !important;
+  outline-offset: 2px !important;
+}
+
+/* ---------- 2.1 图标：::before 圆角底 + ::after 居中线性图标（同格叠放） ---------- */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::before,
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::after {
+  content: "" !important;
+  display: block !important;
+  grid-column: 1 !important;
+  grid-row: 1 / span 2 !important;
+  align-self: center !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  pointer-events: none !important;
+  opacity: 1 !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::before {
+  justify-self: start !important;
+  width: var(--prd-ico) !important;
+  height: var(--prd-ico) !important;
+  border-radius: var(--prd-icon-radius) !important;
+  background: var(--prd-brand-soft) !important;
+  background-image: none !important;
+  position: static !important;
+  inset: auto !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::after {
+  justify-self: center !important;
+  width: var(--prd-ico-inner) !important;
+  height: var(--prd-ico-inner) !important;
+  background-color: var(--prd-brand-ink) !important;
+  background-image: none !important;
+  -webkit-mask: var(--prd-ico-url) center / contain no-repeat !important;
+  mask: var(--prd-ico-url) center / contain no-repeat !important;
+}
+
+/* 每张卡一条图标（mask 只取 alpha，颜色跟随 --prd-brand-ink，深浅主题自动变） */
+html:root body #page-profile#page-profile #monthly-report-entry-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 3h7l4 4v14H7z'/%3E%3Cpath d='M14 3v4h4'/%3E%3Cpath d='M10 12h5M10 16h5'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.import-export-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 4v11'/%3E%3Cpath d='m5 12 3 3 3-3'/%3E%3Cpath d='M16 20V9'/%3E%3Cpath d='m13 12 3-3 3 3'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #invest-overview-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.2'/%3E%3Cpath d='M12 3.8V12l5.8 3.4'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #invest-return-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 17 10 11l3.5 3.5L20 8'/%3E%3Cpath d='M15 8h5v5'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #debt-manager-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 8h14l-3-3'/%3E%3Cpath d='M20 16H6l3 3'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #fixed-deposit-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 10 12 4l9 6'/%3E%3Cpath d='M6 10v8M10 10v8M14 10v8M18 10v8'/%3E%3Cpath d='M3 20h18'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #invoice-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18l-3-2-3 2-3-2-3 2z'/%3E%3Cpath d='M9 8h6M9 12h6'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #contacts-panel {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='9' cy='9' r='3.2'/%3E%3Cpath d='M3.5 19c1-3 3-4.5 5.5-4.5s4.5 1.5 5.5 4.5'/%3E%3Cpath d='M16 8h5M16 12h5'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #album-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='2.5'/%3E%3Ccircle cx='8.5' cy='10' r='1.6'/%3E%3Cpath d='m4 18 5-5 3.5 3.5 2.5-2.5 5 5'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #settings-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #trash-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16'/%3E%3Cpath d='M9 7V5h6v2'/%3E%3Cpath d='M6 7l1 13h10l1-13'/%3E%3Cpath d='M10 11v6M14 11v6'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #gold-entry-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 8h9l2.8 7H4.7z'/%3E%3Cpath d='M4.5 19h15'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #sub-entry-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='5' width='17' height='15' rx='2.5'/%3E%3Cpath d='M3.5 10h17'/%3E%3Cpath d='M8 3v4M16 3v4'/%3E%3Cpath d='m9.5 14.5 2 2 3.5-3.5'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #zhz-sched-entry-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 16v-5a6 6 0 0 1 12 0v5l1.5 2.5h-15z'/%3E%3Cpath d='M10 20.5a2 2 0 0 0 4 0'/%3E%3C/svg%3E");
+}
+html:root body #page-profile#page-profile #foreign-currency-card {
+  --prd-ico-url: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.6 9.4h13.1'/%3E%3Cpath d='M14.7 6.3l3.1 3.1-3.1 3.1'/%3E%3Cpath d='M19.4 14.6H6.3'/%3E%3Cpath d='M9.3 11.5 6.2 14.6l3.1 3.1'/%3E%3C/svg%3E");
+}
+
+/* 封面已套用的卡：图标底换成半透明白，图标改白 */
+html:root body #page-profile#page-profile .profile-grid > .panel.zhz-cover-applied::before {
+  background: rgba(255, 255, 255, 0.22) !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.zhz-cover-applied::after {
+  background-color: #ffffff !important;
+}
+
+/* ---------- 2.2 标题行 ---------- */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .export-head,
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .irr-head {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  flex-wrap: nowrap !important;
+  min-width: 0 !important;
+  width: auto !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) :is(h2, h3) {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 15px !important;
+  font-weight: 700 !important;
+  line-height: 1.3 !important;
+  color: var(--prd-strong) !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  max-height: none !important;
+  -webkit-line-clamp: unset !important;
+  -webkit-box-orient: initial !important;
+  overflow-wrap: normal !important;
+}
+
+/* 徽标 / 小圆点 / 金额行：收起，卡片只保留「标题 + 一句副文案 + 按钮」 */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) :is(.export-badge, .sub-entry-badge, .sub-entry-dot, .irr-chip, .irr-main, .zhz-cover-trigger) {
+  display: none !important;
+}
+
+/* ---------- 2.3 副文案（单行省略，全部卡同一字号/颜色） ---------- */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > p,
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .irr-sub,
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .gold-entry-hint {
+  grid-column: 2 !important;
+  grid-row: 2 !important;
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  line-height: 1.45 !important;
+  color: var(--prd-muted) !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  overflow-wrap: normal !important;
+}
+
+/* ============================================================================
+ * 3. 统一右侧胶囊按钮（--brand-soft 底 + 主色字，24/30/32 等高）
+ * ========================================================================== */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) {
+  grid-column: 3 !important;
+  grid-row: 1 / span 2 !important;
+  align-self: center !important;
+  justify-self: end !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button,
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .prd-pill {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px !important;
+  box-sizing: border-box !important;
+  flex: 0 0 auto !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: var(--prd-pill-h) !important;
+  min-height: var(--prd-pill-h) !important;
+  max-height: var(--prd-pill-h) !important;
+  margin: 0 !important;
+  padding: 0 12px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: var(--prd-brand-soft) !important;
+  background-image: none !important;
+  color: var(--prd-brand-ink) !important;
+  font-family: inherit !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1 !important;
+  letter-spacing: 0 !important;
+  white-space: nowrap !important;
+  text-decoration: none !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+  filter: none !important;
+  opacity: 1 !important;
+  cursor: pointer !important;
+  -webkit-tap-highlight-color: transparent !important;
+  transition: background-color 160ms var(--prd-ease), color 160ms var(--prd-ease), transform 160ms var(--prd-ease) !important;
+}
+/* 展示用胶囊（投资收益卡没有按钮，JS 补的纯展示 span） */
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .prd-pill {
+  grid-column: 3 !important;
+  grid-row: 1 / span 2 !important;
+  align-self: center !important;
+  justify-self: end !important;
+  pointer-events: none !important;
+  cursor: default !important;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button:hover {
+    background: var(--prd-brand) !important;
+    background-image: none !important;
+    color: #ffffff !important;
+    filter: none !important;
+    box-shadow: none !important;
+  }
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button:active {
+  transform: scale(0.96) !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button:focus-visible {
+  outline: 2px solid var(--prd-brand) !important;
+  outline-offset: 2px !important;
+}
+/* 深色下 --brand-soft 已经很淡：给胶囊加一圈极淡描边稳住边界 */
+html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button,
+html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) > button,
+html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .prd-pill,
+html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .prd-pill {
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.22) !important;
+}
+
+/* 封面卡上的副文案/胶囊：保证深色封面上白字可读 */
+html:root body #page-profile#page-profile#page-profile .profile-grid > .panel.zhz-cover-applied > p,
+html:root body #page-profile#page-profile#page-profile .profile-grid > .panel.zhz-cover-applied > .irr-sub {
+  color: rgba(255, 255, 255, 0.92) !important;
+}
+html:root body #page-profile#page-profile#page-profile .profile-grid > .panel.zhz-cover-applied :is(h2, h3) {
+  color: #ffffff !important;
+}
+
+/* ============================================================================
+ * 4. 身份卡（主视觉）
+ * ========================================================================== */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card:not(.prd-nx) {
+  grid-column: 1 / -1 !important;
+  order: -1 !important;
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  column-gap: 16px !important;
+  row-gap: 0 !important;
+  box-sizing: border-box !important;
+  width: auto !important;
+  height: auto !important;
+  min-height: 108px !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 18px 20px !important;
+  border: 1px solid rgba(37, 99, 235, 0.14) !important;
+  border-radius: var(--prd-radius-hero) !important;
+  background: linear-gradient(135deg, #f1f6ff 0%, #e9f1ff 52%, #f4edff 100%) !important;
+  background-image: linear-gradient(135deg, #f1f6ff 0%, #e9f1ff 52%, #f4edff 100%) !important;
+  color: var(--prd-strong) !important;
+  box-shadow: 0 16px 36px -26px rgba(37, 99, 235, 0.5) !important;
+  text-align: left !important;
+  overflow: hidden !important;
+  cursor: default !important;
+}
+html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card:not(.prd-nx),
+html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card:not(.prd-nx) {
+  border-color: rgba(96, 165, 250, 0.2) !important;
+  background: linear-gradient(135deg, #17253f 0%, #1a2b49 55%, #221f46 100%) !important;
+  background-image: linear-gradient(135deg, #17253f 0%, #1a2b49 55%, #221f46 100%) !important;
+  box-shadow: 0 16px 36px -26px rgba(0, 0, 0, 0.6) !important;
+}
+
+/* 旧手机端用 ::before 画的 72px 头像让位给真正的 .profile-avatar */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card::before {
+  display: none !important;
+  content: none !important;
+}
+/* 右上角柔光（纯装饰，不拦点击） */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card::after {
+  content: "" !important;
+  display: block !important;
+  position: absolute !important;
+  top: -70px !important;
+  right: -40px !important;
+  width: 220px !important;
+  height: 220px !important;
+  border-radius: 50% !important;
+  background: radial-gradient(closest-side, rgba(37, 99, 235, 0.16), transparent 72%) !important;
+  pointer-events: none !important;
+  z-index: 0 !important;
+}
+html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card::after,
+html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card::after {
+  background: radial-gradient(closest-side, rgba(96, 165, 250, 0.2), transparent 72%) !important;
+}
+
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-head {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  position: relative !important;
+  z-index: 1 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 14px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-head > div:not(.profile-avatar) {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-avatar {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex: 0 0 auto !important;
+  width: 60px !important;
+  height: 60px !important;
+  border-radius: 50% !important;
+  background-color: #3b5bdb !important;
+  background-image: linear-gradient(135deg, #4c7df7 0%, #3b5bdb 58%, #6d4bd8 100%) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  color: #ffffff !important;
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  line-height: 1 !important;
+  box-shadow: 0 12px 24px -14px rgba(37, 99, 235, 0.75) !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card.p1b-has-avatar .profile-avatar {
+  background-image: var(--p1b-avatar-icon) !important;
+  background-size: cover !important;
+  background-position: center !important;
+  font-size: 0 !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-title {
+  display: block !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  max-height: none !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  line-height: 1.25 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--prd-strong) !important;
+  text-align: left !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  -webkit-line-clamp: unset !important;
+  overflow-wrap: normal !important;
+}
+/* UID：做成小胶囊，弱化「纯文本」感 */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-sub {
+  display: inline-flex !important;
+  align-items: center !important;
+  max-width: 100% !important;
+  margin: 6px 0 0 !important;
+  padding: 2px 10px !important;
+  border-radius: 999px !important;
+  background: var(--prd-brand-soft) !important;
+  color: var(--prd-brand-ink) !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 1.5 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  cursor: pointer !important;
+}
+/* 手机端第三行（与 .profile-text 内容重复）：统一只保留 .profile-text */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-hero-meta {
+  display: none !important;
+}
+/* 净资产：桌面放右侧做主数字；手机换到下一行 */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-text {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  position: relative !important;
+  z-index: 1 !important;
+  display: block !important;
+  justify-self: end !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  font-size: 20px !important;
+  font-weight: 800 !important;
+  line-height: 1.3 !important;
+  letter-spacing: -0.01em !important;
+  color: var(--prd-strong) !important;
+  text-align: right !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-text:empty {
+  display: none !important;
+}
+/* 手机端齿轮入口：跟新配色对齐（位置/尺寸仍由 profile-settings-v028.css 控制） */
+html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > #profile-settings-btn {
+  background: var(--prd-surface) !important;
+  background-image: none !important;
+  color: var(--prd-muted) !important;
+  border: 1px solid var(--prd-line) !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.1) !important;
+  z-index: 3 !important;
+}
+
+/* ============================================================================
+ * 5. 手机端（≤768px）：单列列表卡 + 身份卡上下两行
+ * ========================================================================== */
+@media (max-width: 768px) {
+  html:root body #page-profile#page-profile .profile-grid > .panel.profile-card:not(.prd-nx) {
+    grid-template-columns: minmax(0, 1fr) !important;
+    min-height: 0 !important;
+    padding: 16px !important;
+    row-gap: 0 !important;
+    column-gap: 0 !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-head {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    padding-right: 48px !important; /* 右上角 44px 齿轮 */
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-avatar {
+    width: 52px !important;
+    height: 52px !important;
+    font-size: 21px !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel.profile-card .profile-title {
+    font-size: 18px !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-text {
+    grid-column: 1 / -1 !important;
+    grid-row: 2 !important;
+    justify-self: stretch !important;
+    margin-top: 12px !important;
+    padding-top: 10px !important;
+    border-top: 1px dashed rgba(37, 99, 235, 0.2) !important;
+    font-size: 15px !important;
+    font-weight: 700 !important;
+    text-align: left !important;
+  }
+  html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-text,
+  html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .panel.profile-card > .profile-text {
+    border-top-color: rgba(96, 165, 250, 0.22) !important;
+  }
+
+  /* 手机端功能卡改为「列表卡」：图标左、标题 + 副文案 + 胶囊按钮纵向三行，
+     全部卡片同高（96px），副文案独占整行宽度不吃省略号 */
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card):not(.prd-nx) {
+    grid-template-columns: var(--prd-ico) minmax(0, 1fr) !important;
+    grid-template-rows: auto auto auto !important;
+    column-gap: 10px !important;
+    row-gap: 2px !important;
+    height: 96px !important;
+    min-height: 96px !important;
+    max-height: 96px !important;
+    padding: 12px !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::before,
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card)::after {
+    grid-row: 1 / span 3 !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .export-head,
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .irr-head {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    gap: 6px !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > p,
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .irr-sub,
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .gold-entry-hint {
+    grid-column: 2 !important;
+    grid-row: 2 !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > :is(.profile-actions, .export-actions, .settings-actions) {
+    grid-column: 2 !important;
+    grid-row: 3 !important;
+    align-self: end !important;
+    justify-self: start !important;
+    gap: 6px !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:not(.profile-card) > .prd-pill {
+    grid-column: 2 !important;
+    grid-row: 3 !important;
+    align-self: end !important;
+    justify-self: start !important;
+  }
+
+  /* 手机端「账户与资产」快捷入口：与功能卡同一视觉语言 */
+  html:root body #page-profile#page-profile .profile-grid > #mobile-profile-assets {
+    grid-column: 1 / -1 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    box-sizing: border-box !important;
+    width: 100% !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    max-height: 52px !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    border: 1px solid var(--prd-line) !important;
+    border-radius: var(--prd-radius) !important;
+    background: var(--prd-surface) !important;
+    background-image: none !important;
+    color: var(--prd-strong) !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    line-height: 1 !important;
+    box-shadow: var(--prd-sh-1) !important;
+    cursor: pointer !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > #mobile-profile-assets::before {
+    content: "" !important;
+    display: block !important;
+    flex: 0 0 auto !important;
+    width: 20px !important;
+    height: 20px !important;
+    background-color: var(--prd-brand-ink) !important;
+    background-image: none !important;
+    -webkit-mask: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='6' width='18' height='13' rx='2.5'/%3E%3Cpath d='M3 10h18'/%3E%3Cpath d='M15 14.5h2'/%3E%3C/svg%3E") center / contain no-repeat !important;
+    mask: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='6' width='18' height='13' rx='2.5'/%3E%3Cpath d='M3 10h18'/%3E%3Cpath d='M15 14.5h2'/%3E%3C/svg%3E") center / contain no-repeat !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > #mobile-profile-assets::after {
+    content: "›" !important;
+    margin-left: auto !important;
+    color: var(--prd-muted) !important;
+    font-size: 18px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+  }
+}
+
+/* ============================================================================
+ * 6. 深色模式补充（卡片分隔线、胶囊对比度已由主题变量承担）
+ * ========================================================================== */
+html:root[data-theme="dark"] body #page-profile#page-profile .profile-grid > .prd-group,
+html:root[data-mode="dark"] body #page-profile#page-profile .profile-grid > .prd-group {
+  color: #9fb0c7 !important;
+}
+
+/* 减少动效：跟随系统 */
+@media (prefers-reduced-motion: reduce) {
+  html:root body #page-profile#page-profile .profile-grid > .panel,
+  html:root body #page-profile#page-profile .profile-grid > .panel * {
+    transition: none !important;
+    animation: none !important;
+  }
+  html:root body #page-profile#page-profile .profile-grid > .panel:hover {
+    transform: none !important;
+  }
+}

@@ -985,3 +985,162 @@ body.has-global-marquee .ob-overlay {
 [data-theme-choice="classic"] { --welcome-tone-start:#e3efff; --welcome-tone-end:#75a7ef; }
 [data-theme-choice="violet"] { --welcome-tone-start:#f0e7fd; --welcome-tone-end:#9b78d2; }
 [data-theme-choice="midnight"] { --welcome-tone-start:#b0b6eb; --welcome-tone-end:#33387f; }
+
+/* ==========================================================================
+ * v0.16.34.15 设计检查修复（纯增量追加，不删任何旧规则 / 不删任何 !important）
+ * --------------------------------------------------------------------------
+ *  1) 引导层 = 全屏不透明遮罩，z-index 最高，盖住底层页面 / 登录页 / 灵动岛 /
+ *     顶部维护条；取消 has-global-marquee 时下推 24~28px 的旧行为。
+ *  2) 标题从 y≥56 起步（避开灵动岛 y11~45）。
+ *  3) 手机 tab 热区 ≥44×44。
+ *  4) 预览内小字：手机 ≥10px、桌面 ≥11px，且统一档位。
+ *  5) 一屏字号收敛到 7 种：10 / 11 / 12 / 13 / 14 / 22 / 36。
+ * ========================================================================== */
+
+/* —— 1) 全屏不透明遮罩 —— */
+.ob-overlay {
+  z-index: 9999 !important;
+  inset: 0 !important;
+  inset-block-start: 0 !important;
+  /* 实色 --page-bg（亮/暗/五套 skin 均为不透明色值），覆盖旧渐变与 color-mix */
+  background: var(--page-bg) !important;
+  font-size: 12px; /* 归一化 inherit 基准，避免残留 16px 字号 */
+}
+/* 引导期间隐藏 overlay 以外的 body 兄弟，彻底杜绝底层透出；
+   visibility 不影响布局，关闭时移除 .ob-locked 即自动恢复。 */
+body.ob-locked > :not(#zhz-onboarding):not(script):not(style):not(link) {
+  visibility: hidden !important;
+}
+/* 覆盖旧规则「维护条把引导层往下推」的 inset-block-start */
+body.has-global-marquee .ob-overlay {
+  inset-block-start: 0 !important;
+}
+
+/* —— 2) 标题下移：sheet 顶部留白 60px，标题基线 y=60 ≥56 —— */
+.ob-sheet {
+  padding-top: 60px !important;
+}
+
+/* —— 3) tab 热区 ≥44×44 —— */
+.ob-tab {
+  min-width: 44px;
+  min-height: 44px;
+  height: 44px;
+}
+
+/* —— 4&5) 字号收敛（手机） —— */
+.ob-padd,
+.ob-pcap,
+.ob-pmeta,
+.ob-prow,
+.ob-pbudget-head,
+.ob-ptab span {
+  font-size: 10px !important;
+}
+.ob-pbudget-head strong,
+.ob-color-tick {
+  font-size: 11px !important;
+}
+.ob-preview-hint,
+.ob-color-desc,
+.ob-opt-copy em {
+  font-size: 11px !important;
+}
+.ob-sub,
+.ob-skip,
+.ob-color-name,
+.ob-tab {
+  font-size: 12px !important;
+}
+.ob-opt-copy strong {
+  font-size: 13px !important;
+}
+.ob-cta,
+.ob-cta span {
+  font-size: 14px !important;
+}
+.ob-title {
+  font-size: 36px !important;
+  line-height: 1.16 !important;
+}
+.ob-ptab svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* —— 桌面：预览小字 ≥11px，字号并入同一套档位 —— */
+@media (min-width: 860px) {
+  .ob-sheet {
+    padding-top: 42px !important;
+  }
+  .ob-title {
+    font-size: 36px !important;
+    line-height: 1.16 !important;
+  }
+  .ob-sub {
+    font-size: 13px !important;
+  }
+  .ob-padd,
+  .ob-ptitle,
+  .ob-pcap,
+  .ob-pmeta,
+  .ob-prow,
+  .ob-pbudget-head,
+  .ob-ptab span {
+    font-size: 11px !important;
+  }
+  .ob-pbudget-head strong {
+    font-size: 12px !important;
+  }
+  .ob-preview-hint {
+    font-size: 12px !important;
+  }
+  .ob-color-name {
+    font-size: 12px !important;
+  }
+  .ob-color-desc,
+  .ob-opt-copy em {
+    font-size: 11px !important;
+  }
+  .ob-color-tick {
+    font-size: 12px !important;
+  }
+}
+
+/* Pair the desktop glass surface with the current theme's foreground. */
+@media (min-width: 769px) {
+  html[data-glass="liquid"] body #app #sidebar {
+    background: color-mix(in srgb, var(--surface) 92%, transparent) !important;
+    color: var(--text-main);
+  }
+
+  html[data-glass="liquid"] body #app #sidebar :is(
+    .brand-text, .sidebar-user-name, .sidebar-version, .sidebar-toggle
+
+  ) {
+    color: var(--text-main) !important;
+    opacity: 1;
+  }
+
+  html[data-glass="liquid"] body #app #sidebar :is(.sidebar-user, .nav-item:not(.active):hover) {
+    background: var(--surface-2);
+  }
+
+  html[data-glass="liquid"] body #app #sidebar .nav-item:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: -2px;
+  }
+}
+
+@media (min-width: 769px) {
+  html[data-glass="liquid"] body #app #sidebar .sidebar-nav > a.nav-item:not(.active),
+  html[data-glass="liquid"] body #app #sidebar .sidebar-nav > a.nav-item:not(.active) :is(span, svg),
+  html[data-glass="liquid"] body #app #sidebar .sidebar-footer :is(#sync-btn, #settings-btn) {
+    color: var(--text-strong) !important;
+  }
+}
+@media (min-width: 769px) {
+  html[data-glass="liquid"] body #app #sidebar :is(.nav-item:not(.active), .nav-item:not(.active) *, .sidebar-footer .icon-btn) {
+    transition-property: background-color, border-color, box-shadow !important;
+  }
+}

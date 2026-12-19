@@ -1,0 +1,180 @@
+/* v0.16.34.14（管理员端服务器监控 · 仪表盘 Speed Gauge）
+   改写自 dsh-design-studio/assets/motion/chart-gauge.html 的 <style data-comp> 与 <script data-comp>：
+   半圆三色阈值弧、21 道刻度、弹簧回弹指针，划过表盘实时联动指针 / 读数 / 状态色。
+   只取 data-comp 本体样式与逻辑，不含 meta / .stage-fit / data-stage 演示舞台；
+   颜色全部换成本项目变量：--surface / --text-main / --text-muted / --line / --brand-blue /
+   --color-success / --color-warning / --color-danger。 */
+
+/* 本项目语义色令牌：style.css 目前只到 income / expense / transfer，这里补齐监控三色；
+   深色档跟随主样式提亮，保证暗色下弧线与状态徽章仍清晰。 */
+:root {
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-danger: #dc2626;
+}
+[data-theme="dark"] {
+  --color-success: #34d399;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
+}
+
+/* ---------- 管理员端顶部概览容器（只负责摆放，不改组件本体尺寸） ---------- */
+.eff-gauge-overview {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  margin: 0 0 20px;
+  padding: 18px 22px 18px 24px;
+  border: 1px solid var(--line, #e6ebf2);
+  border-radius: var(--radius, 14px);
+  background:
+    radial-gradient(120% 160% at 100% 0%, color-mix(in srgb, var(--brand-blue, #2563eb) 9%, transparent) 0%, transparent 58%),
+    linear-gradient(135deg, var(--surface, #fff) 0%, var(--surface-2, #f8fafc) 100%);
+  box-shadow: var(--shadow-sm, 0 1px 2px rgba(15, 23, 42, 0.06));
+  overflow: hidden;
+}
+.eff-gauge-overview::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 18px;
+  bottom: 18px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--brand-blue, #2563eb), color-mix(in srgb, var(--brand-blue, #2563eb) 35%, transparent));
+}
+.eff-gauge-copy { min-width: 0; flex: 1 1 auto; }
+.eff-gauge-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  color: var(--brand-blue, #2563eb);
+}
+.eff-gauge-pulse {
+  position: relative;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-success, #16a34a);
+  flex: none;
+}
+.eff-gauge-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--color-success, #16a34a) 55%, transparent);
+  animation: eff-gauge-ping 2.2s cubic-bezier(.2, .7, .3, 1) infinite;
+}
+@keyframes eff-gauge-ping {
+  0% { transform: scale(.55); opacity: .9; }
+  70%, 100% { transform: scale(1.7); opacity: 0; }
+}
+.eff-gauge-title {
+  margin: 0 0 6px;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--text-main, #1f2937);
+}
+.eff-gauge-desc {
+  margin: 0;
+  max-width: 58ch;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--text-muted, #64748b);
+}
+.eff-gauge-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main, #1f2937);
+}
+.eff-gauge-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.eff-gauge-swatch { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.eff-gauge-swatch.is-ok { background: var(--color-success, #16a34a); }
+.eff-gauge-swatch.is-warn { background: var(--color-warning, #d97706); }
+.eff-gauge-swatch.is-bad { background: var(--color-danger, #dc2626); }
+.eff-gauge-note {
+  margin: 10px 0 0;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-muted, #64748b);
+}
+.eff-gauge-slot { flex: 0 0 auto; }
+
+@media (max-width: 860px) {
+  .eff-gauge-overview { flex-direction: column; align-items: stretch; gap: 16px; }
+  .eff-gauge-slot { display: flex; justify-content: center; }
+}
+
+/* ---------- 仪表盘本体（源码 .c-chart-gauge，类名、尺寸、21 道刻度原样保留） ---------- */
+.c-chart-gauge {
+  --gg-ang: 43.2deg;
+  --gg-c: var(--color-warning, #d97706);
+  box-sizing: border-box;
+  width: 296px;
+  height: 168px;
+  padding: 11px 14px 9px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #fff);
+  box-shadow: 0 0 0 .5px var(--line, #e6ebf2), 0 2px 4px rgba(15, 23, 42, .05), 0 14px 30px -14px rgba(15, 23, 42, .24);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  color: var(--text-main, #1f2937);
+}
+.c-chart-gauge .cg-hd { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.c-chart-gauge .cg-hd b { font-size: 13px; font-weight: 600; }
+.c-chart-gauge .cg-st {
+  padding: 2px 8px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 600;
+  /* 源码是 82% 状态色 + 18% 正文色；这里收一点状态色占比，让 10.5px 徽章文字在浅底上对比度 ≥ 4.5:1 */
+  color: color-mix(in srgb, var(--gg-c) 60%, var(--text-main, #1f2937));
+  background: color-mix(in srgb, var(--gg-c) 15%, transparent);
+  transition: color .2s, background-color .2s;
+}
+.c-chart-gauge .cg-dial {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: ew-resize;
+  border-radius: 10px;
+  touch-action: none;
+}
+.c-chart-gauge .cg-dial:focus-visible {
+  outline: 2px solid var(--brand-blue, #2563eb);
+  outline-offset: 3px;
+}
+.c-chart-gauge .cg-svg { width: 220px; height: 96px; overflow: visible; display: block; margin-top: 2px; }
+.c-chart-gauge .cg-arc { fill: none; stroke-width: 10.5; stroke-linecap: round; }
+.c-chart-gauge .cg-tk { stroke: color-mix(in srgb, var(--text-main, #1f2937) 18%, transparent); stroke-width: 1.1; stroke-linecap: round; }
+.c-chart-gauge .cg-tm { stroke: color-mix(in srgb, var(--text-main, #1f2937) 40%, transparent); stroke-width: 1.6; }
+.c-chart-gauge .cg-ndl { transform-origin: 110px 82px; transform: rotate(var(--gg-ang)); transition: transform .38s cubic-bezier(.25, 1.25, .45, 1); }
+.c-chart-gauge .cg-hub { fill: var(--surface, #fff); stroke: var(--gg-c); stroke-width: 2.5; transition: stroke .2s; }
+.c-chart-gauge .cg-read { margin-top: 1px; display: flex; align-items: baseline; gap: 8px; pointer-events: none; }
+.c-chart-gauge .cg-num { font-size: 21px; font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.c-chart-gauge .cg-sub { font-size: 10.5px; color: var(--text-muted, #64748b); font-variant-numeric: tabular-nums; }
+.c-chart-gauge .cg-ends { position: absolute; top: 76px; left: 22px; right: 22px; display: flex; justify-content: space-between; font-size: 9.5px; color: var(--text-muted, #64748b); font-variant-numeric: tabular-nums; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .c-chart-gauge * { transition: none !important; }
+  .eff-gauge-pulse::after { animation: none; opacity: 0; }
+}

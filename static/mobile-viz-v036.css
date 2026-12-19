@@ -104,3 +104,202 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* One summary surface, with independently configurable budget and charts. */
+#page-home #home-hero-card { order: -3 !important; }
+#page-home #home-insight-card { order: -2 !important; }
+#page-home #home-recent-panel { order: -1 !important; }
+#page-home #home-insight-card {
+  display: grid;
+  min-width: 0;
+  flex: 0 0 auto;
+  padding: 13px !important;
+  gap: 8px;
+  overflow: hidden;
+}
+#page-home #home-insight-card:not(:has(> :is(#home-budget-card, #home-charts-panel):not(.is-card-hidden,.mtc-card-hidden))) {
+  display: none;
+}
+html[data-layout="compact"] #page-home #home-insight-card:not(:has(> #home-budget-card:not(.is-card-hidden,.mtc-card-hidden))) {
+  display: none;
+}
+#home-insight-title {
+  margin: 0;
+  padding: 2px 2px 0;
+  font-size: 17px;
+  font-weight: 750;
+  color: var(--text-strong);
+}
+html body #page-home #home-insight-card > :is(#home-budget-card, #home-charts-panel) {
+  min-width: 0;
+  margin: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+html body #page-home #home-insight-card > #home-budget-card:not(.zhz-cover-applied) {
+  background: color-mix(in srgb, var(--brand-soft), var(--surface) 46%) !important;
+  border-radius: 12px !important;
+}
+html body #page-home #home-insight-card > #home-charts-panel {
+  padding: 7px 0 0 !important;
+  border-top: 1px solid var(--line) !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+#page-home #home-insight-card > #home-charts-panel::after { content: none !important; }
+#home-insight-card .home-insight-switch { display: none; }
+@media (max-width: 768px) {
+  html body #page-home #home-insight-card > #home-budget-card {
+    padding: 8px 10px !important;
+  }
+  html body #page-home #home-insight-card #home-charts-panel .panel-head {
+    display: grid !important;
+    grid-template-columns: minmax(0,1fr) auto;
+    align-items: center !important;
+    gap: 4px 8px !important;
+    padding: 0 1px 6px !important;
+    margin: 0 0 3px !important;
+  }
+  #home-insight-card #charts-sub {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+  #home-insight-card .home-insight-switch {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px;
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+  #home-insight-card .home-insight-switch button {
+    min-height: 44px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-muted);
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  #home-insight-card .home-insight-switch button[aria-pressed="true"] {
+    background: var(--brand-soft);
+    color: var(--brand-blue-ink);
+    font-weight: 700;
+  }
+  html body #page-home #home-insight-card #home-charts-panel .chart-canvas { height: 160px !important; }
+}
+
+/* Wide dashboards use two equal sections so recent bills stay within reach. */
+#home-insight-card { container-type: inline-size; }
+#home-insight-card .home-insight-switch {
+  display: inline-flex;
+  gap: 2px;
+}
+#home-insight-card .home-insight-switch button {
+  min-height: 44px;
+  border: none;
+  border-radius: 8px;
+  padding-inline: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+#home-insight-card .home-insight-switch button[aria-pressed="true"] {
+  background: var(--brand-soft);
+  color: var(--brand-blue-ink);
+}
+html body #page-home #home-insight-card .charts-grid {
+  display: flex !important;
+  overflow-x: auto !important;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  gap: 8px !important;
+}
+html body #page-home #home-insight-card .charts-grid > .chart-box {
+  flex: 0 0 100% !important;
+  min-width: 0 !important;
+  scroll-snap-align: start;
+}
+@media (min-width: 769px) {
+  html body #page-home #home-insight-card #home-charts-panel .panel-head {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 4px;
+    margin: 0 0 4px;
+  }
+  #home-insight-card #charts-sub {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  html body #page-home #home-insight-card #home-charts-panel .chart-canvas {
+    height: 174px !important;
+  }
+}
+@container (min-width: 540px) {
+  #home-insight-card .home-insight-title { grid-column: 1 / -1; }
+  html body #page-home #home-insight-card > #home-budget-card {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    padding: 9px !important;
+  }
+  html body #page-home #home-insight-card #home-budget-card .budget-left {
+    margin: 0 auto;
+  }
+  html body #page-home #home-insight-card > #home-charts-panel {
+    border-top: 0 !important;
+    padding-left: 6px !important;
+  }
+}
+#page-home #home-insight-card:has(> #home-budget-card:not(.is-card-hidden,.mtc-card-hidden)):has(> #home-charts-panel:not(.is-card-hidden,.mtc-card-hidden)) {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 1260px) {
+  html:not([data-layout="compact"]) #page-home #home-insight-card:has(> #home-budget-card:not(.is-card-hidden,.mtc-card-hidden)):has(> #home-charts-panel:not(.is-card-hidden,.mtc-card-hidden)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  #home-insight-card .home-insight-title { grid-column: 1 / -1; }
+}
+html body #page-home #home-insight-card > :is(#home-budget-card, #home-charts-panel):is(.is-card-hidden, .mtc-card-hidden) {
+  display: none !important;
+}
+@media (min-width: 769px) {
+  html body #page-home #home-insight-card .charts-grid > .chart-box {
+    min-height: 0 !important;
+  }
+}
+
+/* v0.16.34.15 电脑端合并卡修复：两列只由「卡片自身宽度」决定，不再用视口宽度。
+   原 @media(min-width:1260px) 在 1440 视口强制两列，但卡片在 dash-center 窄栏里只有约 240px，
+   每列 120px 把预算区压成竖条。改用容器查询：卡片 ≥540px 才两列，否则单列。 */
+@media (min-width: 1260px) {
+  html:not([data-layout="compact"]) #page-home #home-insight-card:has(> #home-budget-card:not(.is-card-hidden,.mtc-card-hidden)):has(> #home-charts-panel:not(.is-card-hidden,.mtc-card-hidden)) {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@container (min-width: 540px) {
+  html:not([data-layout="compact"]) #page-home #home-insight-card:has(> #home-budget-card:not(.is-card-hidden,.mtc-card-hidden)):has(> #home-charts-panel:not(.is-card-hidden,.mtc-card-hidden)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+  }
+}
+/* 单列时预算卡内部横向并排（圆环左、信息右），避免竖排挤成条 */
+@media (min-width: 769px) {
+  html body #page-home #home-insight-card > #home-budget-card:not(.zhz-cover-applied) {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 14px !important;
+  }
+  html body #page-home #home-insight-card > #home-budget-card .budget-left {
+    flex: 0 0 auto !important;
+  }
+  html body #page-home #home-insight-card > #home-budget-card .budget-right {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+  }
+}

@@ -559,3 +559,37 @@
     margin: 0 !important;
   }
 }
+
+@media (max-width: 768px) {
+  #mc-avatar-btn > img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+  #mc-avatar-btn[data-year-mode="true"] { background: var(--surface-2); color: var(--text-strong); }
+  #page-calendar:has(#calendar-year:not(.d-none) .year-mini-month) #home-day-panel,
+  #page-calendar:has(#calendar-year:not(.d-none) .year-mini-month) #calendar-year:not(.d-none) ~ .cal-footer {
+    display: none !important;
+  }
+  #page-calendar #calendar-year-grid:has(.year-mini-month) {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px 5px;
+    padding: 4px;
+  }
+  #page-calendar #calendar-year-grid .year-mini-month {
+    min-width: 0;
+    min-height: 0;
+    padding: 6px 3px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--surface);
+    color: var(--text-strong);
+    text-align: start;
+  }
+  #page-calendar .year-mini-month.is-current { border-color: var(--brand-blue) !important; }
+  #page-calendar .year-mini-heading { display: block; margin-bottom: 4px; padding-inline: 3px; font-size: 13px; }
+  #page-calendar .year-mini-days {
+    display: grid;
+    grid-template-columns: repeat(7,minmax(0,1fr));
+    gap: 1px;
+    font-size: clamp(8px, 2.6vw, 12px);
+    font-variant-numeric: tabular-nums;
+  }
+  #page-calendar .year-mini-days > span { display: grid; place-items: center; min-height: 17px; border-radius: 3px; }
+}

@@ -1,0 +1,34 @@
+/* v0.16.34.14（滚轮选择器 Wheel Picker）
+   落点：账单页 #page-bills 筛选面板的「开始日期 / 结束日期」。
+   只取 m-wheel.html 的 data-comp 样式与本体；颜色换本项目变量
+   （--surface / --text-main / --text-muted / --line / --brand-blue）。
+   「改写自」注释原样保留： */
+/* 滚轮选择器 改写自 WeUI（MIT，© 2017 THL A29 Limited，https://github.com/Tencent/weui）的 weui-picker.less：多列布局、上下渐隐遮罩与居中圆角高亮条；遮罩改读 --color-surface 适配浅深色，增加手势惯性吸附。
+   读 --color-surface / --color-text / --color-muted / --color-line / --color-primary */
+
+/* ============ data-comp 本体（仅替换颜色变量） ============ */
+.c-m-wheel{width:288px;height:170px;border-radius:18px;overflow:hidden;display:flex;flex-direction:column;background:var(--surface,#fff);box-shadow:0 0 0 .5px var(--line,rgba(0,0,0,.1)),0 2px 4px rgba(0,0,0,.05),0 14px 30px -14px rgba(0,0,0,.3);font-family:var(--font-sans,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);-webkit-tap-highlight-color:transparent;color:var(--text-main,#1f2937)}
+.c-m-wheel .wh-hd{flex:none;height:36px;padding:0 13px;display:flex;align-items:center;justify-content:space-between;border-bottom:.5px solid var(--line,rgba(0,0,0,.1))}
+.c-m-wheel .wh-cap{font-size:12px;color:var(--text-muted,#64748b)}
+.c-m-wheel .wh-out{font-size:12.5px;font-weight:600;font-variant-numeric:tabular-nums;transition:color .2s}
+.c-m-wheel .wh-out.is-flash{color:var(--brand-blue,#2563eb)}
+.c-m-wheel .wh-ok{border:0;background:none;padding:2px 4px;font:600 12.5px/1 var(--font-sans,system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif);color:var(--brand-blue,#2563eb);cursor:pointer;border-radius:6px;transition:transform .16s}
+.c-m-wheel .wh-ok:active{transform:scale(.9)}
+.c-m-wheel .wh-ok:focus-visible{outline:2px solid var(--brand-blue,#2563eb);outline-offset:1px}
+.c-m-wheel .wh-bd{position:relative;flex:1;display:flex;padding:0 8px;overflow:hidden}
+.c-m-wheel .wh-ind{position:absolute;left:10px;right:10px;top:50%;height:34px;margin-top:-17px;border-radius:9px;background:color-mix(in srgb,var(--text-main,#1f2937) 6.5%,transparent);box-shadow:inset 0 0 0 .5px var(--line,rgba(0,0,0,.08));pointer-events:none;z-index:1}
+.c-m-wheel .wh-col{position:relative;flex:1;height:100%;overflow:hidden;touch-action:none;cursor:grab;z-index:2;outline:none;-webkit-mask:linear-gradient(180deg,transparent 10%,rgba(0,0,0,.7) 33%,#000 40%,#000 60%,rgba(0,0,0,.7) 67%,transparent 90%);mask:linear-gradient(180deg,transparent 10%,rgba(0,0,0,.7) 33%,#000 40%,#000 60%,rgba(0,0,0,.7) 67%,transparent 90%)}
+.c-m-wheel .wh-col.is-drag{cursor:grabbing}
+.c-m-wheel .wh-col:focus-visible{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--brand-blue,#2563eb) 60%,transparent);border-radius:8px}
+.c-m-wheel .wh-list{position:absolute;left:0;right:0;top:50%;margin-top:-17px;will-change:transform}
+.c-m-wheel .wh-item{height:34px;line-height:34px;text-align:center;font-size:14px;font-weight:500;font-variant-numeric:tabular-nums;color:var(--text-muted,#64748b);transition:color .15s}
+.c-m-wheel .wh-item.on{color:var(--text-main,#1f2937);font-weight:650}
+@media (prefers-reduced-motion:reduce){.c-m-wheel *{transition:none!important}}
+
+/* ============ 弹层外壳（新增，仅用于把本体挂到日期筛选上；不覆盖本体规则） ============ */
+.eff-wheel-layer{position:fixed;inset:0;z-index:1080;display:none;align-items:center;justify-content:center;padding:16px;background:color-mix(in srgb,var(--text-main,#1f2937) 42%,transparent)}
+.eff-wheel-layer.is-open{display:flex}
+.eff-wheel-layer .c-m-wheel{max-width:100%}
+@media (max-width:768px){
+  .eff-wheel-layer .c-m-wheel{width:min(288px,calc(100vw - 32px))}
+}

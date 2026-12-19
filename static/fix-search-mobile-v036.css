@@ -1,0 +1,111 @@
+/* ==========================================================================
+ * fix-search-mobile-v036.css — 手机端搜索位置 / 顶栏胶囊修复（仅覆盖，不改旧文件）
+ *
+ * 1) 手机底栏：隐藏 iOS 液态底栏右侧的搜索圆钮（.pt-search），底栏只留
+ *    「首页 / 日历 / 我的」3 个 tab；外圈 dock 296 → 236，重新居中。
+ * 2) 手机顶栏：左边头像与「首页 ›」标题不再重叠（#page-title 曾为 absolute），
+ *    右侧 3 键胶囊加大间距，图标不挤、按钮不重叠；搜索按钮仍复用胶囊里的
+ *    search（点它走 #topbar-search-btn.click() 打开搜索浮层），全顶栏只有这
+ *    一个搜索按钮（旧 #topbar-search-btn 仍在隐藏的 .topbar-actions 内）。
+ * 3) 桌面：伸缩搜索框（eff-search-v036）从顶栏正中改到顶栏右侧动作组旁，
+ *    与其他顶栏按钮右对齐；展开 280px 时仍贴着右侧。
+ *
+ * 只新增规则，不删除任何旧 !important；手机规则全部 @media ≤768px，
+ * 桌面规则全部 @media ≥769px，互不影响。
+ * ========================================================================== */
+
+@media (max-width: 768px) {
+  /* ---------- 1. 底栏：去掉搜索圆钮，只留 3 tab ---------- */
+  html body #mobile-tabbar.zhz-tabbar.iosbar,
+  html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar {
+    width: 236px !important;
+    gap: 0 !important;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-bar,
+  html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar .pt-bar {
+    width: 236px !important;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-search,
+  html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
+    display: none !important;
+  }
+  /* 搜索圆钮隐藏后，主胶囊保持 3 等分、不拉伸 */
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-row,
+  html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
+    width: 230px;
+  }
+
+  /* ---------- 2. 顶栏：标题归位（不再压住头像） ---------- */
+  html body #app .topbar {
+    flex-wrap: nowrap !important;
+    min-width: 0 !important;
+  }
+  html body #app .topbar #topbar-avatar {
+    flex: 0 0 auto !important;
+  }
+  html body #app .topbar #page-title {
+    position: static !important;
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+  }
+
+  /* ---------- 3. 顶栏右侧 3 键胶囊：拉开间距，不再挤 ---------- */
+  html body .topbar .zhz-topbar-pill {
+    display: inline-flex !important;
+    flex: 0 0 auto !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    padding: 4px 6px !important;
+    box-sizing: border-box !important;
+    max-width: none !important;
+    white-space: nowrap !important;
+    overflow: visible !important;
+  }
+  html body .topbar .zhz-topbar-pill button {
+    flex: 0 0 44px !important;
+    width: 44px !important;
+    height: 44px !important;
+    min-width: 44px !important;
+    min-height: 44px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    box-sizing: border-box !important;
+    overflow: visible !important;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html body .topbar .zhz-topbar-pill button > svg {
+    display: block !important;
+    flex: none !important;
+    width: 21px !important;
+    height: 21px !important;
+  }
+
+  /* 全顶栏只有一个搜索按钮：旧的 #topbar-search-btn 仍随 .topbar-actions 隐藏 */
+  html body .topbar .topbar-actions #topbar-search-btn {
+    display: none !important;
+  }
+}
+
+/* ---------- 4. 桌面：伸缩搜索框靠右，贴近右侧动作组 ---------- */
+@media (min-width: 769px) {
+  /* 顶栏是 3 列 grid：col1 弹性、col2 = 搜索框列(460)、col3 = 动作组。
+     桌面 #page-title 为 absolute 不占格，旧样式把 .topbar-actions 挤进 col2，
+     搜索框落在 col1 中间。这里显式归位：搜索进 col2 靠右、动作组进 col3，
+     两者只隔 16px 的 grid gap，视觉上与右侧按钮组对齐。 */
+  html body .topbar .topbar-search {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    justify-self: end !important;
+    align-self: center !important;
+  }
+  html body .topbar .topbar-actions {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    justify-self: end !important;
+  }
+}
