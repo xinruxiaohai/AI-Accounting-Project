@@ -77,9 +77,9 @@
     width: 236px;
   }
 
-  /* ---- 胶囊内滑动行：3 tab，lens 宽 = 230 / 3 ---- */
+  /* ---- 胶囊内滑动行：4 个标签，lens 宽度与标签等分 ---- */
   #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
-    --w: 76.667px;
+    --w: 57.5px;
     position: absolute;
     top: 3px;
     left: 3px;
@@ -89,14 +89,16 @@
     transition: transform .52s var(--sp);
   }
   #mobile-tabbar.zhz-tabbar.iosbar[data-search] .pt-row {
-    transform: translateX(calc(-16.33px - var(--i, 0) * var(--w)));
+    transform: translateX(calc((44px - var(--w)) / 2 - var(--i, 0) * var(--w)));
   }
   #mobile-tabbar.zhz-tabbar.iosbar .pt-lens {
     position: absolute;
-    width: 76.667px;
+    width: var(--w);
     height: 44px;
     border-radius: 22px;
-    background: color-mix(in srgb, var(--text-main) 8%, transparent);
+    background: linear-gradient(175deg,
+      color-mix(in srgb, var(--brand-blue) 12%, transparent),
+      color-mix(in srgb, var(--brand-blue) calc(21% + var(--flow, 0) * 14%), transparent));
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28);
     transition: opacity .25s;
     pointer-events: none;

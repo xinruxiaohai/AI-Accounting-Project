@@ -1,0 +1,95 @@
+/* Shared desktop modal frame. Only the content scrolls when a window is short. */
+@media (min-width: 769px) {
+  :root {
+    --zhz-dialog-width: min(945px, calc(100vw - 32px), calc((100dvh - 32px) * 945 / 612));
+    --zhz-dialog-height: calc(var(--zhz-dialog-width) * 612 / 945);
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog {
+    display: flex;
+    align-items: center;
+    width: var(--zhz-dialog-width) !important;
+    max-width: none !important;
+    height: var(--zhz-dialog-height) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    margin: max(16px, calc((100dvh - var(--zhz-dialog-height)) / 2)) auto !important;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content,
+  html body :is(
+    .app-modal-dialog,
+    .avatar-lightbox-panel,
+    .auth-forgot-card,
+    .access-card,
+    .ob-sheet,
+    .zhz-cover__panel,
+    .gold-dialog,
+    .irr-dialog,
+    .mr-goal-card,
+    .zhz-sched__dialog,
+    .sub-sheet,
+    .sub-tip-card,
+    .sub-remind-card,
+    .v142-modal-dialog,
+    .amm-dialog,
+    .amf-dialog,
+    .acc-sheet,
+    .fc-sheet,
+    .fc-picker-box,
+    .pp-dialog
+  ),
+  html body #zhz-monthly-report:not(.is-exporting) .mr-sheet {
+    box-sizing: border-box;
+    width: var(--zhz-dialog-width) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    height: var(--zhz-dialog-height) !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    flex-shrink: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content > :is(.modal-header, .modal-footer) {
+    flex-shrink: 0;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content > .modal-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content > form {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  html body :is(#record-modal, .modal[id]) > .modal-dialog > .modal-content > form > .modal-body {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  html body #record-modal .modal-body {
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+  }
+
+  html body .image-preview-modal .image-preview-img {
+    max-height: calc(var(--zhz-dialog-height) - 110px);
+    object-fit: contain;
+  }
+}

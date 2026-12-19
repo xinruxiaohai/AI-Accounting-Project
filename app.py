@@ -1307,9 +1307,26 @@ def health():
 @app.route("/api/records", methods=["POST"])
 def create_record():
     """接收前端提交的一笔账，写进 SQLite 并联动余额，把入库后的完整记录返回给前端。"""
-    payload, error = _parse_record(request.get_json(silent=True))
+    raw = request.get_json(silent=True)
+    payload, error = _parse_record(raw)
     if error is not None:
         return error
+
+    image_path = ""
+    if "image" in raw:
+        image = raw["image"]
+        if not isinstance(image, str) or not image.startswith("data:image/jpeg;base64,"):
+            return jsonify(error="请选择有效的图片附件"), 400
+        if len(image) > 2_800_000:
+            return jsonify(error="图片附件不能超过 2 MB"), 400
+        image_bytes, mime, image_error = _decode_ai_image(image, None)
+        if image_error:
+            return jsonify(error=image_error), 400
+        if not image_bytes.startswith(b"\xff\xd8\xff"):
+            return jsonify(error="图片附件格式无效"), 400
+        image_path, image_error = _save_ai_image_to_disk(image_bytes, mime)
+        if image_error:
+            return jsonify(error=image_error), 400
 
     new_id, error_message = database.add_record(
         payload["amount"],
@@ -1325,8 +1342,10 @@ def create_record():
         exclude_from_stats=payload["exclude_from_stats"],
         source=payload["source"],
         currency=payload.get("currency"),
+        image_path=image_path,
     )
     if error_message is not None:
+        _remove_saved_image(image_path)
         # 余额不足、账户不存在这类业务校验失败是「参数/状态不对」，400
         return jsonify(error=error_message), 400
 
@@ -1345,7 +1364,7 @@ def create_record():
             pass
 
     # 201 表示"已创建"
-    return jsonify(id=new_id, **payload), 201
+    return jsonify(id=new_id, image_path=image_path, **payload), 201
 
 
 def _find_or_create_contact(name):
@@ -7747,7 +7766,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.35"
+APP_VERSION_FALLBACK = "v0.16.36"
 
 
 def detect_version():

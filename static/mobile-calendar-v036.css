@@ -9,7 +9,7 @@
  *   · 不删任何既有 !important，仅在同权重或更高权重处追加覆盖。
  *
  * 目标结构（自上而下）：
- *   1) 自定义顶栏 .mc-topbar：左圆形头像 / 中「2026年12月」+ 下拉 / 右两圆角按钮
+ *   1) 全局顶栏下方的年月选择器 .mc-topbar
  *   2) 月历卡 #home-calendar-panel：周日表头、大日期在上、农历在下、今日绿圆「今」
  *   3) 卡底 .cal-footer：左 ⋮ / 右 月结余 + 日均支出 + 小图标
  *   4) 当日明细卡 #home-day-panel：黄竖条标题 + 空态插画文案
@@ -19,12 +19,8 @@
 @media (max-width: 768px) {
 
   /* ======================================================================
-   * 0. 顶栏接管：日历页隐藏全局 .topbar，改用 .mc-topbar（JS 注入 + body 类同步）
+   * 0. 全局顶栏下方的日历内容
    * ==================================================================== */
-  body.mc-calendar-page .topbar {
-    display: none !important;
-  }
-
   html #page-calendar.page.active {
     /* 顶栏贴顶、内容自然滚动；底部仍给底栏留安全区 */
     padding: 0 12px calc(84px + env(safe-area-inset-bottom, 0px)) !important;
@@ -39,15 +35,15 @@
    * 1. 自定义顶栏
    * -------------------------------------------------------------------- */
   .mc-topbar {
-    position: sticky;
-    top: 0;
-    z-index: 60;
+    position: relative;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 56px;
-    margin: 0 -12px 12px;
-    padding: 6px 12px;
+    min-height: 44px;
+    margin: 8px 0;
+    padding: 0 10px;
+    border-radius: 12px;
     background: var(--surface, #ffffff);
     border-bottom: 1px solid var(--line, rgba(148, 163, 184, 0.24));
   }
@@ -261,7 +257,7 @@
   #page-calendar #home-calendar-panel .calendar-week span:nth-child(5) { order: 6; }
   #page-calendar #home-calendar-panel .calendar-week span:nth-child(6) { order: 7; }
 
-  /* 网格：周日列在左（JS 重排单元格），格宽 7 等分不溢出 */
+  /* 网格：周日列在左（渲染时生成单元格顺序），格宽 7 等分不溢出 */
   #page-calendar #home-calendar-panel .calendar-wrap {
     padding: 0 !important;
   }

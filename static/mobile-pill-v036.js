@@ -58,7 +58,7 @@
     event.preventDefault();
     event.stopPropagation();
     if (key === "search") {
-      /* 复用既有浮层按钮：它会把 .topbar-search 挪到 body 并打开浮层并聚焦输入框 */
+      /* 复用同一条搜索输入与结果链路 */
       var btn = byId("topbar-search-btn");
       if (btn) {
         btn.click();
@@ -96,6 +96,10 @@
       b.setAttribute("data-nav-key", action.key);
       b.setAttribute("aria-label", action.aria);
       b.title = LABELS[action.key];
+      if (action.key === "search") {
+        b.setAttribute("aria-expanded", "false");
+        b.setAttribute("aria-controls", "global-search");
+      }
       b.innerHTML = ICONS[action.key];
       b.addEventListener("click", function (event) {
         onTopAction(action.key, event);

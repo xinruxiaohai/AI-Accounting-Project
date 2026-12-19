@@ -2,7 +2,7 @@
  * fix-search-mobile-v036.css — 手机端搜索位置 / 顶栏胶囊修复（仅覆盖，不改旧文件）
  *
  * 1) 手机底栏：隐藏 iOS 液态底栏右侧的搜索圆钮（.pt-search），底栏只留
- *    「首页 / 日历 / 我的」3 个 tab；外圈 dock 296 → 236，重新居中。
+ *    「首页 / 日历 / 资产 / 我的」4 个 tab；外圈 dock 296 → 236，重新居中。
  * 2) 手机顶栏：左边头像与「首页 ›」标题不再重叠（#page-title 曾为 absolute），
  *    右侧 3 键胶囊加大间距，图标不挤、按钮不重叠；搜索按钮仍复用胶囊里的
  *    search（点它走 #topbar-search-btn.click() 打开搜索浮层），全顶栏只有这
@@ -15,7 +15,7 @@
  * ========================================================================== */
 
 @media (max-width: 768px) {
-  /* ---------- 1. 底栏：去掉搜索圆钮，只留 3 tab ---------- */
+  /* ---------- 1. 底栏：去掉搜索圆钮，保留四个标签 ---------- */
   html body #mobile-tabbar.zhz-tabbar.iosbar,
   html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar {
     width: 236px !important;
@@ -29,7 +29,7 @@
   html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar .pt-search {
     display: none !important;
   }
-  /* 搜索圆钮隐藏后，主胶囊保持 3 等分、不拉伸 */
+  /* 搜索圆钮隐藏后，主胶囊保持四等分、不拉伸 */
   html body #mobile-tabbar.zhz-tabbar.iosbar .pt-row,
   html[data-glass] body #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
     width: 230px;
@@ -107,5 +107,64 @@
     grid-column: 3 !important;
     grid-row: 1 !important;
     justify-self: end !important;
+  }
+}
+
+@media (max-width: 768px) {
+  html body #app .topbar .topbar-search {
+    display: none !important;
+  }
+
+  html body #app .topbar .topbar-search.is-open {
+    display: flex !important;
+    position: relative !important;
+    inset: auto !important;
+    flex: 0 1 clamp(78px, calc(100vw - 235px), 300px) !important;
+    width: auto !important;
+    min-width: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    animation: inline-search-reveal 210ms cubic-bezier(.18,.76,.25,1);
+  }
+
+  html body #app .topbar .topbar-search.is-open .search-icon {
+    display: none !important;
+  }
+
+  html body #app .topbar .topbar-search.is-open #global-search {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 42px !important;
+    padding: 0 10px !important;
+    border: 1px solid var(--line-strong) !important;
+    border-radius: 14px !important;
+    font-size: 16px !important;
+  }
+
+  html body #app .topbar:has(.topbar-search.is-open) #page-title {
+    flex-basis: 0 !important;
+  }
+
+  #zhz-topbar-pill [data-nav-key="search"][aria-expanded="true"] > svg {
+    display: none !important;
+  }
+
+  #zhz-topbar-pill [data-nav-key="search"][aria-expanded="true"]::before {
+    content: "×";
+    font-size: 22px;
+    line-height: 1;
+  }
+}
+
+@keyframes inline-search-reveal {
+  from { clip-path: inset(0 0 0 100%); opacity: .5; }
+  to { clip-path: inset(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body #app .topbar .topbar-search.is-open {
+    animation: none;
   }
 }

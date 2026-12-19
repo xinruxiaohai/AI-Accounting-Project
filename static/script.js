@@ -4367,9 +4367,9 @@ function renderRecentGroups() {
   }
 
   if (!groups.length) {
-    box.innerHTML = emptyBlockHtml(
-      query ? "近 7 天没有匹配的账单" : "近 7 天还没有记账，点右上角「+ 记一笔」"
-    );
+    box.innerHTML = !query && !state.calendarRecords.length
+      ? ledgerEmptyHtml()
+      : emptyBlockHtml(query ? "近 7 天没有匹配的账单" : "近 7 天还没有记账，点右上角「+ 记一笔」");
     return;
   }
 
@@ -4688,6 +4688,15 @@ function feedGroupsHtml(records, snapshots, options) {
   });
 
   return html;
+}
+
+function ledgerEmptyHtml() {
+  return '<div class="ledger-empty">' +
+    '<div class="ledger-empty-art" aria-hidden="true">' +
+    '<span class="ledger-empty-book"></span>' + mascotSvgHtml(64) + '</div>' +
+    '<p>还没有账单</p>' +
+    '<button type="button" class="btn btn-sm btn-outline-primary" data-ledger-first-record>记一笔</button>' +
+    '</div>';
 }
 
 function feedEmptyHtml(hint, title) {
@@ -5413,7 +5422,9 @@ function renderMonthCells() {
   );
   const todayKey = todayText();
   const firstDay = new Date(year, month, 1);
-  const lead = (firstDay.getDay() + 6) % 7; // 周一开头
+  // 手机星期栏以周日开头，桌面以周一开头。在渲染时排好，保留触屏命中的节点。
+  const sundayFirst = window.matchMedia("(max-width: 768px)").matches;
+  const lead = (firstDay.getDay() + (sundayFirst ? 0 : 6)) % 7;
   const daysInMonth = new Date(year, month + 1, 0).getDate();
 
   grid.innerHTML = "";
@@ -5427,11 +5438,11 @@ function renderMonthCells() {
   for (let day = 1; day <= daysInMonth; day += 1) {
     const key = year + "-" + pad2(month + 1) + "-" + pad2(day);
     const info = daily[key] || { income: 0, expense: 0, net: 0 };
-    const weekday = (lead + day - 1) % 7; // 0=周一 … 5=周六, 6=周日
+    const weekday = (firstDay.getDay() + day - 1) % 7;
 
     // 底色不再看「有没有收入/支出」，只看当天结余的正负与大小（v0.06.1 起废弃斜切）
     let cls = "cal-cell";
-    if (weekday >= 5) {
+    if (weekday === 0 || weekday === 6) {
       cls += " is-weekend";
     }
     if (key === todayKey) {
@@ -5445,6 +5456,8 @@ function renderMonthCells() {
     cell.type = "button";
     cell.className = cls;
     cell.setAttribute("data-date", key);
+    cell.setAttribute("aria-pressed", String(key === state.calSelectedDate));
+    cell.setAttribute("aria-label", year + "年" + (month + 1) + "月" + day + "日");
 
     const hasData = info.income > 0 || info.expense > 0;
     let inner = '<span class="cal-day">' + day + "</span>";
@@ -6257,7 +6270,14 @@ async function saveDebt(values) {
 
 /* ==================== 记账弹窗 ==================== */
 
+function resetRecordReceipt() {
+  $("record-receipt").value = "";
+  $("record-receipt-clear").hidden = true;
+}
+
 function resetRecordForm() {
+  resetRecordReceipt();
+  $("record-receipt-col").hidden = false;
   state.editingId = null;
   state.presetAccount = "";
   // v0.13.1：新增态必须清空临时分类清单，这是「停用分类不漏进新增场景」的开关
@@ -6374,6 +6394,7 @@ function openRecordModal(options) {
   const prefill = options && options.prefill ? options.prefill : null;
   if (record) {
     state.editingId = record.id;
+    $("record-receipt-col").hidden = true;
     $("record-modal-title").textContent = "编辑记录 #" + record.id;
     $("save-btn").textContent = "保存修改";
     setType(record.type);
@@ -6691,6 +6712,7 @@ function resetContinuousMode() {
  * 在这里加一行 $("note").value = "" 即可。
  */
 function prepareNextContinuousRecord() {
+  resetRecordReceipt();
   const amount = $("amount");
   if (!amount) {
     return;
@@ -6868,6 +6890,10 @@ async function saveRecord() {
             return;
           }
         }
+      }
+      const receipt = $("record-receipt").files[0];
+      if (receipt) {
+        payload.image = (await compressImageFile(receipt)).dataUrl;
       }
       const created = await api("/api/records", jsonOptions("POST", payload));
       // v0.14.0-TST：手动记账与 AI 气泡彻底解绑。
@@ -7933,9 +7959,12 @@ function positionSearchPopover() {
     return;
   }
   const rect = input.getBoundingClientRect();
-  pop.style.left = rect.left + "px";
-  pop.style.top = rect.bottom + 6 + "px";
-  pop.style.width = rect.width + "px";
+  const inline = input.closest(".topbar-search.is-open");
+  const topbar = inline && inline.closest(".topbar");
+  const anchor = topbar ? topbar.getBoundingClientRect() : rect;
+  pop.style.left = anchor.left + "px";
+  pop.style.top = anchor.bottom + 6 + "px";
+  pop.style.width = anchor.width + "px";
 }
 
 function searchResultRow(item) {
@@ -8035,6 +8064,8 @@ function runGlobalSearch(query) {
       if (seq !== searchPop.seq) {
         return;
       }
+      const field = $("global-search");
+      if (window.matchMedia("(max-width: 768px)").matches && !field?.closest(".topbar-search.is-open")) return;
       searchPop.query = keyword;
       searchPop.items = (data && data.items) || [];
       searchPop.rendered = 0;
@@ -10902,6 +10933,13 @@ function bindEvents() {
 
   // 保存
   $("save-btn").addEventListener("click", saveRecord);
+  $("app").addEventListener("click", function (event) {
+    if (event.target.closest("[data-ledger-first-record]")) openRecordModal();
+  });
+  $("record-receipt").addEventListener("change", function () {
+    $("record-receipt-clear").hidden = !this.files.length;
+  });
+  $("record-receipt-clear").addEventListener("click", resetRecordReceipt);
   // v0.16.3（B3-04）：常用金额 / 最近分类 / 连续记账开关的事件（只绑一次）
   bindRecordShortcuts();
 
@@ -11084,7 +11122,11 @@ function bindEvents() {
   $("calendar-grid").addEventListener("click", function (event) {
     const cell = event.target.closest("[data-date]");
     if (cell) {
+      const keepFocus = event.detail === 0 && document.activeElement === cell;
       selectCalendarDay(cell.getAttribute("data-date"));
+      if (keepFocus) {
+        $("calendar-grid").querySelector(".cal-cell.is-selected")?.focus({ preventScroll: true });
+      }
     }
   });
   $("calendar-year-grid").addEventListener("click", function (event) {
@@ -14926,9 +14968,12 @@ function renderBillsTable() {
     billsRenderLimit = BILLS_RENDER_DEFAULT;
   }
   if (!list.length) {
-    tbody.innerHTML = '<tr class="bills-empty-row"><td colspan="9">没有符合条件的账单</td></tr>';
+    const showFirstRecord = !state.recordsUnloaded && !hasBillsFilter() && !(state.allRecords || []).length;
+    const hint = state.recordsUnloaded ? "请联网后加载账单" : "没有符合条件的账单";
+    tbody.innerHTML = '<tr class="bills-empty-row"><td colspan="9">' +
+      (showFirstRecord ? ledgerEmptyHtml() : hint) + '</td></tr>';
     if (cardFeed) {
-      cardFeed.innerHTML = '<p class="feed-empty">没有符合条件的账单</p>';
+      cardFeed.innerHTML = showFirstRecord ? ledgerEmptyHtml() : '<p class="feed-empty">' + hint + '</p>';
     }
     return;
   }
@@ -18184,6 +18229,9 @@ function mascotTipsEnabled() {
 }
 
 function mascotBasePx() {
+  if (mascotIsMobile()) {
+    return Math.max(56, Math.min(68, Math.round(window.innerWidth * 0.16)));
+  }
   // 基准 = 窄边 × 0.0625 与 短边 × 0.08 取小，再钳到 [44, 96]。
   // 实测：1280×800→64、1920×1080→86、800×600→48、390×844→44；窗口缩窄时跟着变小。
   const raw = Math.min(window.innerWidth * 0.0625, window.innerHeight * 0.08);
@@ -20165,6 +20213,7 @@ function mascotClearChatDim() {
  */
 function mascotScheduleChatDim() {
   window.clearTimeout(mascotState.chatDimTimer);
+  if (mascotIsMobile()) return;
   mascotState.chatDimTimer = window.setTimeout(function () {
     mascotState.chatDimTimer = 0;
     const panel = $("mascot-chat");
@@ -20211,8 +20260,19 @@ function mascotPlaceChat() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const mobile = mascotIsMobile();
-  // v0.16.19（A2）：面板 320×208.5 太小。桌面 420 宽、520 高；手机 min(94vw,420)×min(70vh,560)。
-  const width = Math.min(mobile ? Math.min(vw - 24, Math.round(vw * 0.94)) : 420, 420, vw - 24);
+  panel.classList.toggle("mascot-chat-page", mobile);
+  panel.setAttribute("aria-modal", String(mobile));
+  $("app").inert = mobile;
+  fab.inert = mobile;
+  if (mobile) {
+    const viewport = window.visualViewport;
+    panel.style.setProperty("--chat-top", (viewport ? viewport.offsetTop : 0) + "px");
+    panel.style.setProperty("--chat-height", (viewport ? viewport.height : vh) + "px");
+    panel.classList.remove("is-auto-dim");
+    panel.style.opacity = "";
+    return;
+  }
+  const width = Math.min(420, vw - 24);
   const rect = mascotFabRect();
   if (!rect) {
     return;
@@ -20221,7 +20281,7 @@ function mascotPlaceChat() {
   const spaceAbove = rect.top - gap - 8;
   const spaceBelow = vh - rect.bottom - gap - 8;
   const preferAbove = spaceAbove >= 320 || spaceAbove >= spaceBelow;
-  const desiredHeight = mobile ? Math.min(vh * 0.70, 560) : Math.min(vh * 0.72, 640);
+  const desiredHeight = Math.min(vh * 0.72, 640);
   const maxHeight = Math.max(220, Math.min(desiredHeight, preferAbove ? spaceAbove : spaceBelow));
   let left = rect.left + rect.width / 2 - width / 2;
   left = Math.min(Math.max(8, left), Math.max(8, vw - width - 8));
@@ -20847,8 +20907,11 @@ function mascotOpenChat() {
   // v0.16.21：打开面板不再播放「说话」动画——只有助手真的在输出文字时才播放。
   // 原来的 fab.classList.add("is-talking") 一开面板就加，空聊也会一直动，已移除。
   const input = $("mascot-chat-input");
-  if (input) {
+  if (mascotIsMobile()) {
+    $("mascot-chat-close").focus({ preventScroll: true });
+  } else if (input) {
     window.setTimeout(function () {
+      if (!mascotIsChatOpen() || mascotIsMobile()) return;
       try {
         input.focus({ preventScroll: true });
       } catch (error) {
@@ -20885,8 +20948,11 @@ function mascotCloseChat() {
     return;
   }
   // 立即隐藏：不再等 200ms 淡出，避免「淡出残留 / 看起来关不掉」。hidden 命中后即 display:none。
-  panel.classList.remove("is-open", "is-auto-dim");
+  panel.classList.remove("is-open", "is-auto-dim", "mascot-chat-page");
+  panel.setAttribute("aria-modal", "false");
   panel.style.opacity = "";
+  $("app").inert = false;
+  if (fab) fab.inert = false;
   panel.hidden = true;
   const entry = $("fab-chat-entry");
   if (entry) {
@@ -21794,6 +21860,10 @@ function mascotInitChatImage() {
 }
 
 function mascotInitChat() {
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", mascotPlaceChat);
+    window.visualViewport.addEventListener("scroll", mascotPlaceChat);
+  }
   const panel = $("mascot-chat");
   if (!panel) {
     return;

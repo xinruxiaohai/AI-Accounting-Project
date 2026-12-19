@@ -1,0 +1,698 @@
+#record-modal #record-receipt-col[hidden],
+#record-modal:has(#type-debt:checked) #record-receipt-col {
+  display: none !important;
+}
+
+#record-receipt-col {
+  order: 25;
+}
+
+.record-receipt-controls {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+
+.record-receipt-controls button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.record-receipt-controls input {
+  min-width: 0;
+}
+
+@media (min-width: 769px) {
+  #record-modal .record-dialog {
+    max-width: min(1060px, calc(100% - 40px));
+  }
+
+  #record-modal .modal-content {
+    max-height: calc(100dvh - 48px);
+    border-radius: 22px;
+    overflow: hidden;
+  }
+
+  #record-modal .modal-header,
+  #record-modal .modal-footer {
+    flex-shrink: 0;
+    padding-inline: 24px;
+  }
+
+  #record-modal .modal-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 16px 24px 22px !important;
+  }
+
+  #record-modal #record-form {
+    display: block;
+  }
+
+  #record-modal #record-form > .mb-3 {
+    margin-bottom: 14px !important;
+  }
+
+  #record-modal .rk-seg {
+    display: flex;
+    width: min(100%, 440px) !important;
+    margin-inline: auto;
+  }
+
+  #record-modal .rk-seg-item {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  #record-modal #record-form > .mb-3 > .form-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  #record-modal #record-form > .row.g-3 {
+    display: grid;
+    align-content: start;
+    grid-template-columns: minmax(0, 1.1fr) repeat(2, minmax(0, .6fr));
+    gap: 12px;
+    margin: 0;
+  }
+
+  #record-modal #record-form > .row.g-3:has(#category-col.d-none) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #record-modal #record-form > .row.g-3 > * {
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    grid-column: var(--composer-column, auto) !important;
+    grid-row: auto !important;
+    align-self: start;
+  }
+
+  #record-modal #record-form > .row.g-3 > .col-12,
+  #record-modal #amount-col {
+    --composer-column: -3 / -1;
+  }
+
+  #record-modal #record-form > .row.g-3 > #category-col {
+    --composer-column: 1;
+    grid-row: 1 / span 8 !important;
+    background: color-mix(in srgb, var(--brand, #465ed3) 6%, var(--surface, Canvas));
+    border: 1px solid var(--line, #d8deea);
+    border-radius: 14px;
+    padding: 13px !important;
+  }
+
+  #record-modal #category-grid {
+    grid-template-columns: repeat(auto-fill, minmax(59px, 1fr));
+    gap: 6px;
+  }
+
+  #record-modal #category-flyout {
+    z-index: 10;
+    max-width: 100%;
+  }
+
+  #record-modal #amount-col {
+    --composer-column: -3 / -1;
+    order: -3;
+  }
+
+  #record-modal #amount-col .input-group {
+    border-radius: 14px;
+    overflow: hidden;
+  }
+
+  #record-modal #amount-col .input-group-text,
+  #record-modal #amount {
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #record-modal #amount {
+    text-align: end;
+    padding-block: 8px;
+  }
+
+  #record-modal #amount::placeholder {
+    font-size: .55em;
+  }
+
+  #record-modal #amount-shortcut-col {
+    order: -2;
+  }
+
+  #record-modal #amount-shortcut-col:has(#amount-shortcuts:empty) {
+    display: none;
+  }
+
+  #record-modal #note-col {
+    order: 5;
+  }
+
+  #record-modal #exclude-stats-col {
+    order: 30;
+  }
+}
+
+.mascot-chat-back {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  #mascot-chat.mascot-chat-page.is-open {
+    inset: var(--chat-top, 0px) 0 auto !important;
+    width: 100% !important;
+    height: var(--chat-height, 100dvh) !important;
+    max-height: none !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    transform: none;
+    transition: none;
+    z-index: calc(var(--zhz-subpage-z, 300000) + 2) !important;
+    overscroll-behavior: contain;
+  }
+
+  body.zhz-fab-keyboard-open #mascot-chat.mascot-chat-page.is-open {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+
+  #mascot-chat.mascot-chat-page .mascot-chat-head {
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+    background: var(--surface);
+  }
+
+  #mascot-chat.mascot-chat-page .mascot-chat-close {
+    order: -1;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    flex-shrink: 0;
+  }
+
+  .mascot-chat-page .mascot-chat-back {
+    display: inline;
+    font-size: 30px;
+    line-height: 1;
+  }
+
+  .mascot-chat-page .mascot-chat-cross {
+    display: none;
+  }
+
+  #mascot-chat.mascot-chat-page .mascot-chat-body {
+    min-height: 0;
+    padding: 14px;
+    overscroll-behavior-y: contain;
+  }
+
+  #mascot-chat.mascot-chat-page .mascot-chat-foot {
+    padding: 9px 12px max(10px, env(safe-area-inset-bottom));
+  }
+
+  #mascot-chat.mascot-chat-page .mascot-chat-input {
+    min-width: 0;
+    font-size: 16px;
+  }
+}
+
+
+
+
+.ledger-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 20px 10px;
+  text-align: center;
+}
+
+.ledger-empty p {
+  margin: 0;
+  color: var(--text-main);
+  font-size: 14px;
+}
+
+.ledger-empty-art {
+  display: grid;
+  place-items: center;
+  position: relative;
+  isolation: isolate;
+  width: 132px;
+  height: 106px;
+  border-radius: 52% 49% 44% 52%;
+  background: radial-gradient(ellipse at 40% 70%, var(--brand-soft), transparent 76%);
+  color: var(--text-main);
+}
+
+.ledger-empty-art svg {
+  position: relative;
+  transform: translate(-17px, 9px) rotate(-8deg);
+}
+
+.ledger-empty-book {
+  position: absolute;
+  width: 43px;
+  height: 54px;
+  right: 21px;
+  top: 20px;
+  border: 1px solid var(--line-strong);
+  border-inline-start-width: 4px;
+  border-radius: 5px 9px 9px 5px;
+  transform: rotate(16deg);
+  background: var(--surface);
+  box-shadow: 4px 4px 0 var(--brand-soft);
+}
+
+.ledger-empty-book::before {
+  content: "";
+  position: absolute;
+  inset: 14px 8px auto;
+  height: 2px;
+  background: var(--line-strong);
+  box-shadow: 0 7px 0 var(--line-strong), 0 14px 0 var(--line-strong);
+}
+
+@media (max-width: 768px) {
+  body:not(.mascot-off) #fab #fab-ball {
+    width: calc(var(--mascot-w, 62px) + 8px) !important;
+    height: calc(var(--mascot-w, 62px) * 1.0354 + 8px) !important;
+  }
+
+  body:not(.mascot-off) #fab #fab-ball svg.fab-mascot {
+    width: var(--mascot-w, 62px) !important;
+    height: calc(var(--mascot-w, 62px) * 1.0354) !important;
+  }
+}
+
+@media (min-width: 769px) {
+  #record-modal:is([data-type="transfer"], [data-type="debt"]) .record-dialog {
+    max-width: min(780px, calc(100% - 40px));
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 {
+    column-gap: 38px;
+  }
+
+  #record-modal[data-type="transfer"] :is(#account-col, #to-account-wrap) {
+    order: 1;
+    position: relative;
+    --flow-accent: var(--brand-blue, #465ed3);
+  }
+
+  #record-modal[data-type="transfer"] #to-account-wrap {
+    --flow-accent: #36806e;
+  }
+
+  #record-modal[data-type="transfer"] .rk-acct-card {
+    display: grid;
+    gap: 6px;
+    padding: 13px;
+    border: 1px solid color-mix(in srgb, var(--flow-accent) 33%, var(--line));
+    border-inline-start: 3px solid var(--flow-accent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--flow-accent) 9%, var(--surface));
+  }
+
+  #record-modal[data-type="transfer"] .rk-acct-card .rk-acct-select {
+    color: var(--text-main);
+    background-color: var(--surface);
+  }
+
+  #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
+    display: grid;
+    place-items: center;
+    position: absolute;
+    top: calc(50% + 8px);
+    inset-inline-end: -35px;
+    transform: translateY(-50%);
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text-main);
+    font-size: 0;
+    transition: background-color .16s ease, border-color .16s ease;
+  }
+
+  #record-modal[data-type="transfer"] .rk-swap::after {
+    content: "⇄";
+    font-size: 18px;
+  }
+
+  #record-modal[data-type="transfer"] .rk-swap:hover {
+    background: var(--brand-soft);
+    border-color: var(--brand-blue);
+  }
+
+  #record-modal[data-type="transfer"] :is(#fee-wrap, #time-col) {
+    order: 2;
+  }
+
+  #record-modal[data-type="debt"] #debt-direction-wrap {
+    --composer-column: -3 / -1;
+    order: -1;
+  }
+
+  #record-modal[data-type="debt"] #debt-direction-wrap .btn-group {
+    display: flex;
+    gap: 8px;
+  }
+
+  #record-modal[data-type="debt"] #debt-direction-wrap .btn {
+    flex: 1;
+    margin: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    padding-block: 9px;
+    color: var(--text-main);
+    background: var(--surface-2);
+  }
+
+  #record-modal[data-type="debt"] #debt-direction-wrap .btn-check:checked + .btn {
+    border-color: var(--brand-blue);
+    background: var(--brand-soft);
+    font-weight: 700;
+  }
+
+  #record-modal[data-type="debt"] :is(#account-col, #contact-col) {
+    order: 1;
+  }
+
+  #record-modal[data-type="debt"] :is(#time-col, #debt-due-wrap, #debt-interest-wrap) {
+    order: 2;
+  }
+
+  #record-modal[data-type="debt"] #debt-voucher-wrap {
+    order: 3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #record-modal .rk-swap {
+    transition: none;
+  }
+}
+
+@media (min-width: 769px) {
+  #record-modal #record-form .rk-seg .rk-seg-item {
+    border-color: transparent;
+  }
+
+  #record-modal #record-form .rk-seg .btn-check:checked + .rk-seg-item {
+    border-color: var(--line-strong);
+    background: var(--brand-soft);
+    color: var(--text-main);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 8%);
+  }
+
+  #record-modal:is([data-type="transfer"], [data-type="debt"]) #record-form > .row.g-3 > .mtc-field {
+    --composer-column: auto;
+    order: 8;
+  }
+
+  #record-modal[data-type="debt"] #record-form > .row.g-3 > #debt-voucher-wrap {
+    --composer-column: auto;
+    order: 2;
+  }
+
+  #record-modal[data-type="debt"] #debt-due {
+    border: 1px solid var(--line-strong);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text-main);
+  }
+
+  #record-modal[data-type="debt"] #record-form > .row.g-3 {
+    row-gap: 9px;
+  }
+
+  #record-modal[data-type="debt"] #amount {
+    padding-block: 4px;
+    font-size: 27px;
+  }
+}
+
+#record-modal #debt-direction-wrap label::before {
+  display: inline-block;
+  margin-inline-end: .4em;
+  font-size: 1.12em;
+  line-height: 1;
+}
+
+#record-modal label[for="debt-lend"]::before {
+  content: "↗" / "";
+}
+
+#record-modal label[for="debt-borrow"]::before {
+  content: "↙" / "";
+}
+
+@media (min-width: 769px) {
+  #record-modal #amount-input-hint,
+  #record-modal #debt-hint {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* Desktop composer: category or transfer accounts at left, entry fields at right. */
+@media (min-width: 769px) {
+  #record-modal:not([data-type="debt"]) .record-dialog {
+    max-width: min(1000px, calc(100% - 32px));
+  }
+
+  #record-modal:not([data-type="debt"]) .modal-body {
+    padding: 14px 18px 18px !important;
+  }
+
+  #record-modal:not([data-type="debt"]) .rk-seg {
+    width: min(100%, 330px) !important;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3,
+  #record-modal[data-type="transfer"] #record-form > .row.g-3:has(#category-col.d-none) {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, .59fr) minmax(0, .47fr);
+    column-gap: 10px;
+    row-gap: 10px;
+    align-items: start;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3 > #category-col {
+    align-self: stretch;
+    background: var(--surface-2);
+    border-radius: 12px;
+  }
+
+  #record-modal:not([data-type="debt"]) #category-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  #record-modal:not([data-type="debt"]) #category-grid .cat-item {
+    min-width: 0;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  #record-modal:not([data-type="debt"]) #category-grid .cat-item:is(:hover, :focus-visible, .is-active) {
+    border-color: var(--line-strong);
+    background: var(--brand-soft);
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3 > #note-col {
+    --composer-column: 2;
+    grid-row: 1 !important;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3 > #amount-col {
+    --composer-column: 3;
+    grid-row: 1 !important;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form :is(#note, #amount, #amount-col .input-group-text) {
+    min-height: 49px;
+    background: var(--surface-2);
+  }
+
+  #record-modal:not([data-type="debt"]) #amount,
+  #record-modal:not([data-type="debt"]) #amount-col .input-group-text {
+    font-size: clamp(17px, 2.4vw, 27px);
+  }
+
+  #record-modal[data-type="expense"] #amount { color: var(--neg); }
+  #record-modal[data-type="income"] #amount { color: var(--pos); }
+
+  #record-modal:not([data-type="debt"]) #amount::placeholder {
+    font-size: .65em;
+    color: var(--text-muted);
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3 > :is(#account-col, #time-col, #fee-wrap) {
+    --composer-column: 2;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form > .row.g-3 > #time-col {
+    --composer-column: 3;
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3::before {
+    content: "";
+    grid-column: 1;
+    grid-row: 1 / span 9;
+    align-self: stretch;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > :is(#account-col, #to-account-wrap) {
+    --composer-column: 1;
+    margin-inline: clamp(9px, 2vw, 24px) !important;
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > #account-col {
+    grid-row: 2 !important;
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > #to-account-wrap {
+    grid-row: 3 !important;
+  }
+
+  #record-modal[data-type="transfer"] .rk-acct-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+  }
+
+  #record-modal[data-type="transfer"] .rk-acct-amount {
+    display: block;
+    font-size: clamp(12px, 1.2vw, 17px);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #record-modal[data-type="transfer"] .is-out .rk-acct-amount { color: var(--neg); }
+  #record-modal[data-type="transfer"] .is-in .rk-acct-amount { color: var(--pos); }
+
+  #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
+    top: auto;
+    bottom: -19px;
+    inset-inline-end: calc(50% - 16px);
+    transform: none;
+    z-index: 1;
+  }
+
+  #record-modal[data-type="transfer"] .rk-swap::after {
+    content: "⇅";
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > .mtc-field {
+    --composer-column: -3 / -1;
+  }
+}
+
+@media (min-width: 769px) {
+  #record-modal #record-form .rk-seg .btn-check:checked + .rk-seg-item {
+    background: var(--surface) !important;
+    color: var(--text-main) !important;
+    border-color: var(--line-strong) !important;
+  }
+
+  #record-modal:not([data-type="debt"]) #record-form :is(#note, #amount, #amount-col .input-group-text) {
+    height: 54px;
+  }
+}
+
+.entry-options {
+  display: none;
+}
+
+@media (min-width: 769px) {
+  #record-modal #record-form > .row.g-3 > .entry-options {
+    --composer-column: -3 / -1;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    order: -1;
+  }
+
+  #record-modal #record-form > .row.g-3.has-entry-options > .entry-option-field:not(.entry-option-open):not(:has(.is-invalid)) {
+    display: none !important;
+  }
+
+  #record-modal #record-form > .row.g-3.has-entry-options > .entry-option-field:is(.entry-option-open, :has(.is-invalid)) {
+    --composer-column: -3 / -1;
+    order: 0;
+    padding: 9px !important;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--surface-2);
+  }
+
+  #record-modal .entry-option {
+    min-height: 32px;
+    padding: 3px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-main);
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+
+  #record-modal .entry-option:hover,
+  #record-modal .entry-option[aria-expanded="true"] {
+    background: var(--brand-soft);
+    border-color: var(--line-strong);
+  }
+
+  #record-modal .entry-option:focus-visible {
+    outline: 2px solid var(--brand-blue);
+    outline-offset: 2px;
+  }
+
+  #record-modal .entry-option-camera {
+    position: relative;
+    margin-inline-start: auto;
+    min-width: 36px;
+    padding-inline: 7px;
+  }
+
+  #record-modal .entry-option-camera svg {
+    width: 17px;
+    height: 17px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  #record-modal .entry-option-camera.has-attachment::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--pos);
+  }
+}

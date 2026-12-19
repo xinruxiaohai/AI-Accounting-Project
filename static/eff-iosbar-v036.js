@@ -4,7 +4,7 @@
  *
  * 改写自 dsh-design-studio/assets/motion/ios-pill-tabbar.html 的 <script data-comp>
  * 本体（只取 data-comp 逻辑，未取 meta / data-stage 演示脚本）。
- * 3 tab 复用既有 #mobile-tabbar 的 .mtab-item（首页 / 日历 / 我的），
+ * 4 个标签复用既有 #mobile-tabbar 的 .mtab-item（首页 / 日历 / 资产 / 我的），
  * 切页仍走 script.js 的 switchPage()，本文件只负责液态胶囊的滑移与搜索展开。
  * 桌面（>768px）不驻留任何节点、不设任何属性，零变化。
  * ========================================================================== */
@@ -13,15 +13,16 @@
 
   var MQ = "(max-width: 768px)";
   var mq = window.matchMedia ? window.matchMedia(MQ) : null;
-  var W = 230 / 3; // 单个 tab 的 lens 宽度：236 胶囊去掉 3px 左右内边距 → 230 / 3
 
   /* 液态底栏逻辑：胶囊两缘各一条阻尼弹簧（ζ≈.74，过冲<5%），前缘劲大先到、后缘后跟 → 先拉长再收拢 */
   var TABS = [
     { page: "home", label: "首页" },
     { page: "calendar", label: "日历" },
+    { page: "assets", label: "资产" },
     { page: "profile", label: "我的" }
   ];
 
+  var W = 230 / TABS.length;
   var installed = false;
   var tabbar = null;
   var bar = null;
@@ -32,6 +33,7 @@
   var cur = 0;
   var L = 0, R = W, vl = 0, vr = 0, tl = 0, tr = W;
   var kl = 300, kr = 300, raf = 0, last = 0;
+  var activeObserver = null;
 
   function isPhone() {
     return !!(mq && mq.matches);
@@ -44,9 +46,12 @@
 
   function paint() {
     // 越拉越扁，像被拖动的液滴
-    lens.style.width = (R - L).toFixed(2) + "px";
+    var width = Math.max(W * .82, R - L);
+    var stretch = Math.min(1, Math.max(0, width - W) / W);
+    lens.style.width = width.toFixed(2) + "px";
+    lens.style.setProperty("--flow", stretch.toFixed(3));
     lens.style.transform = "translateX(" + L.toFixed(2) + "px) scaleY(" +
-      (1 - Math.min(.1, Math.max(0, R - L - W) / 360)).toFixed(4) + ")";
+      (1 - stretch * .24).toFixed(4) + ")";
   }
 
   function halt() {
@@ -61,8 +66,8 @@
     var dt = last ? Math.min(.017, (now - last) / 2e3) : .008;
     last = now;
     for (var n = 0; n < 2; n++) {
-      vl += (-kl * (L - tl) - 1.48 * Math.sqrt(kl) * vl) * dt; L += vl * dt;
-      vr += (-kr * (R - tr) - 1.48 * Math.sqrt(kr) * vr) * dt; R += vr * dt;
+      vl += (-kl * (L - tl) - 1.37 * Math.sqrt(kl) * vl) * dt; L += vl * dt;
+      vr += (-kr * (R - tr) - 1.37 * Math.sqrt(kr) * vr) * dt; R += vr * dt;
     }
     if (Math.abs(L - tl) + Math.abs(R - tr) + Math.abs(vl) + Math.abs(vr) < .04) return halt();
     raf = requestAnimationFrame(step);
@@ -89,8 +94,8 @@
       t.tabIndex = k === i ? 0 : -1;
     });
     if (anim === false || !ok()) return halt();
-    kl = dir > 0 ? 210 : 460;
-    kr = dir > 0 ? 460 : 210;
+    kl = dir > 0 ? 125 : 570;
+    kr = dir > 0 ? 570 : 125;
     pop(items[i].querySelector("svg"));
     if (!raf) { last = 0; raf = requestAnimationFrame(step); }
   }
@@ -103,7 +108,7 @@
     if (anim !== false) pop(find.querySelector("svg"));
   }
 
-  /* ---------- DOM 组装：把既有 3 个 .mtab-item 搬进液态胶囊 ---------- */
+  /* ---------- DOM 组装：把既有 4 个 .mtab-item 搬进液态胶囊 ---------- */
   function build() {
     tabbar = document.getElementById("mobile-tabbar");
     if (!tabbar) return false;
@@ -126,6 +131,7 @@
 
     row = document.createElement("div");
     row.className = "pt-row";
+    row.style.setProperty("--w", W + "px");
     lens = document.createElement("span");
     lens.className = "pt-lens";
     lens.setAttribute("aria-hidden", "true");
@@ -178,12 +184,13 @@
       search(!tabbar.hasAttribute("data-search"));
     });
 
-    /* script.js 外部改 active（switchPage）时同步 lens，不重复触发弹簧 */
+    /* script.js 外部切页也驱动同一个弹簧，已更新的标签不会重复触发 */
     if (typeof MutationObserver === "function") {
-      new MutationObserver(function () {
+      activeObserver = new MutationObserver(function () {
         var act = items.findIndex(function (b) { return b.classList.contains("active"); });
-        if (act >= 0 && act !== cur) go(act, false);
-      }).observe(tabbar, { subtree: true, attributes: true, attributeFilter: ["class"] });
+        if (act >= 0 && act !== cur) go(act);
+      });
+      activeObserver.observe(tabbar, { subtree: true, attributes: true, attributeFilter: ["class"] });
     }
 
     cur = items.findIndex(function (b) { return b.classList.contains("active"); });
@@ -201,6 +208,8 @@
   function uninstall() {
     if (!installed) return;
     installed = false;
+    if (activeObserver) activeObserver.disconnect();
+    activeObserver = null;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (find && find.parentNode) find.parentNode.removeChild(find);
     if (bar && bar.parentNode) bar.parentNode.removeChild(bar);

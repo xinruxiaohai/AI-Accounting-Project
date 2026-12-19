@@ -2,13 +2,11 @@
  * mobile-calendar-v036.js — 手机端日历页重构（仅 ≤768px）配套增量 JS
  * --------------------------------------------------------------------------
  * 与 static/mobile-calendar-v036.css 配套，不改 script.js / index.html：
- *   1) 往 #page-calendar 注入自定义顶栏 .mc-topbar（左圆头像 / 中年月+下拉 /
- *      右日历+饼图圆角按钮），body 加 .mc-calendar-page 让 CSS 接管全局顶栏；
+ *   1) 全局顶栏下只注入年月选择器 .mc-topbar；
  *   2) 下拉面板复用既有 #cal-prev / #cal-next / #cal-prev-year /
  *      #cal-next-year / #cal-year-btn 的 click（原按钮 DOM 保留、仅隐藏），
  *      因此切月 / 切年 / 年视图逻辑完全沿用 script.js，零重复实现；
- *   3) 周日列：月历格按 data-date 的真实 weekday 重排到「日一二三四五六」，
- *      并克隆星期表头顺序（日最左）；用重绘后的MutationObserver跟随；
+ *   3) 月历由主渲染器按手机周日起始顺序生成；
  *   4) 当日明细标题改成「今天 12月18日 周五」；空态文案改成
  *      「这天没有账单哦，赶紧记一笔吧~」。
  *
@@ -41,13 +39,6 @@
     bar.className = "mc-topbar";
     bar.id = "mc-topbar";
 
-    var avatar = document.createElement("button");
-    avatar.type = "button";
-    avatar.className = "mc-round mc-avatar";
-    avatar.id = "mc-avatar-btn";
-    avatar.setAttribute("aria-label", "我的");
-    avatar.innerHTML = '<span class="mc-avatar-letter">我</span>';
-
     var titleWrap = document.createElement("button");
     titleWrap.type = "button";
     titleWrap.className = "mc-title-wrap";
@@ -56,30 +47,6 @@
     titleWrap.innerHTML =
       '<span class="mc-title-text" id="mc-title-text">2026年12月</span>' +
       svg('<path d="M6 9l6 6 6-6"></path>', "0 0 24 24").replace("<svg", '<svg class="mc-caret"');
-
-    var actions = document.createElement("div");
-    actions.className = "mc-actions";
-
-    var calBtn = document.createElement("button");
-    calBtn.type = "button";
-    calBtn.className = "mc-round mc-act mc-cal-on";
-    calBtn.id = "mc-cal-btn";
-    calBtn.setAttribute("aria-label", "月历");
-    calBtn.innerHTML = svg(
-      '<rect x="3.4" y="5" width="17.2" height="15.6" rx="2.6"></rect>' +
-      '<path d="M3.4 9.6h17.2M7.8 3.4v3.2M16.2 3.4v3.2"></path>');
-
-    var pieBtn = document.createElement("button");
-    pieBtn.type = "button";
-    pieBtn.className = "mc-round mc-act";
-    pieBtn.id = "mc-pie-btn";
-    pieBtn.setAttribute("aria-label", "年视图");
-    pieBtn.innerHTML = svg(
-      '<path d="M12 3a9 9 0 1 0 9 9h-9V3z"></path>' +
-      '<path d="M15 3.5A9 9 0 0 1 20.5 9H15V3.5z"></path>');
-
-    actions.appendChild(calBtn);
-    actions.appendChild(pieBtn);
 
     var menu = document.createElement("div");
     menu.className = "mc-menu";
@@ -95,9 +62,7 @@
       "</div>" +
       '<button type="button" class="mc-menu-toggle" data-mc="mode">按年查看 / 回到月历</button>';
 
-    bar.appendChild(avatar);
     bar.appendChild(titleWrap);
-    bar.appendChild(actions);
     bar.appendChild(menu);
     return bar;
   }
@@ -110,7 +75,7 @@
     if (page.querySelector(".mc-topbar")) {
       injected = true;
       document.body.classList.add("mc-calendar-page");
-      syncTitle(); reorder(); polishDetail();
+      syncTitle(); polishDetail();
       return;
     }
     var bar = buildTopbar();
@@ -128,18 +93,11 @@
         toggleMenu();
         return;
       }
-      if (btn.id === "mc-avatar-btn") {
-        if (state.calMode === "year") setMode("month");
-        else $id("topbar-avatar")?.click();
-        return;
-      }
       if (btn.id === "mc-title-wrap") {
         if (state.calMode === "year") toggleMenu();
         else setMode("year");
         return;
       }
-      if (btn.id === "mc-cal-btn") { setMode("month"); return; }
-      if (btn.id === "mc-pie-btn") { setMode("year"); return; }
       var act = btn.getAttribute("data-mc");
       if (!act) return;
       if (act === "prev") clickBtn("cal-prev");
@@ -156,7 +114,6 @@
     });
 
     syncTitle();
-    reorder();
     polishDetail();
   }
 
@@ -167,16 +124,6 @@
     document.body.classList.remove("mc-calendar-page");
     injected = false;
     menuOpen = false;
-    // 恢复表头 / 月历 DOM 原顺序
-    var week = document.querySelector("#calendar-week, .calendar-week");
-    if (week) {
-      [].slice.call(week.children).forEach(function (s) { s.style.removeProperty("order"); });
-    }
-    var grid = $id("calendar-grid");
-    if (grid && grid.__mcOriginal) {
-      grid.__mcOriginal.forEach(function (c) { grid.appendChild(c); });
-      grid.__mcOriginal = null;
-    }
   }
 
   function clickBtn(id) {
@@ -225,64 +172,11 @@
       .replace("月", "月");
     var t = $id("mc-title-text");
     var m = $id("mc-menu-label");
-    if (t) t.textContent = compact;
-    if (m) m.textContent = compact;
-    // 按钮高亮：月/年视图跟随 state
-    var calBtn = $id("mc-cal-btn");
-    var pieBtn = $id("mc-pie-btn");
-    var isYear = false;
-    try { isYear = (typeof state !== "undefined" && state.calMode === "year"); } catch (e) {}
-    const avatar = $id("mc-avatar-btn");
-    if (avatar && avatar.dataset.yearMode !== String(isYear)) {
-      avatar.dataset.yearMode = String(isYear);
-      avatar.setAttribute("aria-label", isYear ? "返回月历" : "编辑账号与头像");
-      avatar.innerHTML = isYear
-        ? svg('<path d="m15 5-7 7 7 7"></path>')
-        : '<span class="mc-avatar-letter">我</span>';
-      if (!isYear) {
-        var user = $id("topbar-avatar-img");
-        var letter = $id("topbar-avatar-letter");
-        if (user && !user.hidden && user.getAttribute("src")) {
-          var image = user.cloneNode();
-          image.removeAttribute("id");
-          avatar.replaceChildren(image);
-        } else if (letter) avatar.firstElementChild.textContent = letter.textContent;
-      }
-    }
-    if (calBtn) calBtn.classList.toggle("mc-cal-on", !isYear);
-    if (pieBtn) pieBtn.classList.toggle("mc-cal-on", isYear);
+    if (t && t.textContent !== compact) t.textContent = compact;
+    if (m && m.textContent !== compact) m.textContent = compact;
+    var isYear = state.calMode === "year";
     var modeBtn = document.querySelector('#mc-menu [data-mc="mode"]');
     if (modeBtn) modeBtn.textContent = isYear ? "回到月历" : "按年查看";
-  }
-
-  /* ---------- 周日列：按 data-date 真实 weekday 重排 ---------- */
-  function reorder() {
-    var grid = $id("calendar-grid");
-    if (!grid || !isPhone()) return;
-    // 记录原始 DOM 顺序（移除桌面时恢复）
-    if (!grid.__mcOriginal) {
-      grid.__mcOriginal = [].slice.call(grid.children);
-    }
-    var cells = [].slice.call(grid.children);
-    // 前导空格：用第一个有 data-date 的格与表头对齐推算 lead
-    var first = cells.find(function (c) { return c.getAttribute && c.getAttribute("data-date"); });
-    var lead = 0;
-    if (first) {
-      var d = first.getAttribute("data-date");
-      var wd = new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)).getDay(); // 0=周日
-      lead = wd; // 该月 1 号是周几 = 需要的前导空格数
-    }
-    // 目标槽位：索引 0..lead-1 为空白，随后按日期顺序填
-    var empties = cells.filter(function (c) { return !c.getAttribute || !c.getAttribute("data-date"); });
-    var dated = cells.filter(function (c) { return c.getAttribute && c.getAttribute("data-date"); });
-    var ei = 0;
-    for (var i = 0; i < lead && ei < empties.length; i++) {
-      grid.appendChild(empties[ei++]);
-    }
-    dated.forEach(function (c) { grid.appendChild(c); });
-    while (ei < empties.length) grid.appendChild(empties[ei++]);
-
-    // 表头：日一二三四五六（CSS order 已在样式里固定，这里不改 DOM 顺序，避免与 CSS 冲突）
   }
 
   /* ---------- 当日明细文案 ---------- */
@@ -304,10 +198,9 @@
     var tile = box.querySelector(".empty-title");
     var hint = box.querySelector(".empty-text");
     if (tile) {
-      if (hint && /没有账单/.test(hint.textContent || "")) {
-        tile.textContent = "这天没有账单哦，赶紧记一笔吧~";
-      } else if (/没有账单/.test(tile.textContent || "")) {
-        tile.textContent = "这天没有账单哦，赶紧记一笔吧~";
+      var emptyMessage = "这天没有账单哦，赶紧记一笔吧~";
+      if (tile.textContent !== emptyMessage && /没有账单/.test((hint || tile).textContent || "")) {
+        tile.textContent = emptyMessage;
       }
     }
   }
@@ -320,7 +213,6 @@
       if (!isPhone()) return;
       window.requestAnimationFrame(function () {
         syncTitle();
-        reorder();
         polishDetail();
       });
     });
@@ -337,7 +229,7 @@
     if (isPhone() && onCalendar) {
       inject();
       watch();
-      window.requestAnimationFrame(function () { syncTitle(); reorder(); polishDetail(); });
+      window.requestAnimationFrame(function () { syncTitle(); polishDetail(); });
     } else {
       remove();
     }
@@ -349,11 +241,11 @@
     sync();
   }
   function viewportChanged() {
-    if (typeof state !== "undefined" && state.calMode === "year" && typeof renderYearCells === "function") renderYearCells();
+    if (typeof renderCalendar === "function") renderCalendar();
     sync();
   }
   if (mq && mq.addEventListener) mq.addEventListener("change", viewportChanged);
-  else if (mq && mq.addListener) mq.addListener(sync);
+  else if (mq && mq.addListener) mq.addListener(viewportChanged);
   // 切页后重新判定：监听所有 .page 的 active class 变化（script.js 的 switchPage 不触发 resize）
   var _mcObs = new MutationObserver(function () {
     var calPage = $id("page-calendar");

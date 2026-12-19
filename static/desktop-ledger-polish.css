@@ -1,0 +1,73 @@
+@media (min-width: 769px) {
+  #page-bills .bills-layout {
+    grid-template-columns: clamp(138px, 15vw, 204px) minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  #page-bills .bills-tree-panel,
+  #page-bills .bills-filter-panel,
+  #page-bills .bills-table-panel,
+  #page-charts .chart-subnav,
+  #page-charts .chart-main > .panel {
+    border-radius: 11px;
+    box-shadow: none;
+  }
+
+  #page-bills .bills-tree-panel,
+  #page-bills .bills-filter-panel {
+    padding: 9px 10px;
+  }
+
+  #page-bills .bills-filters {
+    grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+    gap: 6px;
+  }
+
+  #page-bills #bills-search {
+    grid-column: span 2;
+  }
+
+  #page-bills .bills-filters > *,
+  #page-bills .bills-filters input {
+    min-width: 0;
+  }
+
+  #page-bills .bills-table-head {
+    padding-block: 8px;
+  }
+
+  #page-bills .bills-table :is(th, td),
+  #page-charts .chart-summary-table :is(th, td) {
+    padding-block: 7px;
+    padding-inline: 9px;
+    border-bottom: 1px solid var(--line-faint, var(--line));
+  }
+
+  #page-bills .bills-table :is(.text-end, .bills-amount, .bills-balance),
+  #page-charts .chart-summary-table td {
+    font-variant-numeric: tabular-nums;
+  }
+
+  #page-bills .bills-table :is(.bills-amount, .bills-balance) {
+    text-align: right;
+  }
+
+  #page-charts .chart-shell {
+    grid-template-columns: minmax(110px, 140px) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  #page-charts .chart-toolbar,
+  #page-charts .chart-main {
+    gap: 9px;
+  }
+
+  #page-charts .chart-subnav {
+    padding: 5px;
+  }
+
+  #page-charts .chart-period-btn,
+  #page-charts .chart-subnav-item {
+    padding-block: 7px;
+  }
+}

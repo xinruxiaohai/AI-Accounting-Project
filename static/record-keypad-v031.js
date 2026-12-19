@@ -170,7 +170,8 @@
     if (num === null || !Number.isFinite(num)) {
       return "—";
     }
-    return "¥" + Number(num).toFixed(2);
+    var symbol = document.querySelector("#amount-col .input-group-text");
+    return (symbol ? symbol.textContent.trim() : "¥") + Number(num).toFixed(2);
   }
 
   function syncCardAmounts() {
@@ -429,7 +430,7 @@
     }
     var checked = document.querySelector('input[name="record-type"]:checked');
     var type = checked ? checked.value : "expense";
-    modal.setAttribute("data-type", type);
+    if (modal.dataset.type !== type) modal.dataset.type = type;
 
     var outTag = $("rk-out-tag");
     if (outTag) {
@@ -447,6 +448,136 @@
 
   /* -------------------------------------------------------------- 初始化 */
 
+  function bindDesktopOptions(modal) {
+    var row = modal.querySelector("#record-form > .row.g-3");
+    if (!row) return;
+    var desktop = window.matchMedia("(min-width: 769px)");
+    var toolbar = document.createElement("div");
+    toolbar.className = "entry-options";
+    toolbar.setAttribute("role", "group");
+    toolbar.setAttribute("aria-label", "记账快捷设置");
+
+    var specs = [
+      ["account-col", "账户", "select"],
+      ["time-col", "时间", "input"],
+      ["mtc-form-tags", "标签", "button"],
+      ["fee-wrap", "手续费", "input"],
+      ["cur-record-col", "币种", "input"],
+      ["amount-shortcut-col", "常用金额", "button"],
+      ["mtc-inst-grid", "分期", "input"],
+      ["exclude-stats-col", "不计入统计", "input"],
+      ["debt-due-wrap", "还款日", "input"],
+      ["debt-interest-wrap", "利息", "input"],
+      ["record-receipt-col", "图片附件", 'input[type="file"]'],
+      ["debt-voucher-wrap", "凭证图片", 'input[type="file"]']
+    ];
+    var active = null;
+    var entries = specs.map(function (spec) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "entry-option";
+      button.textContent = spec[1];
+      button.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      if (spec[2] === 'input[type="file"]') {
+        button.classList.add("entry-option-camera");
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h3l2-2h4l2 2h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+        button.setAttribute("aria-label", spec[1]);
+      }
+      toolbar.appendChild(button);
+      return { id: spec[0], label: spec[1], selector: spec[2], button: button };
+    });
+    row.appendChild(toolbar);
+    row.classList.add("has-entry-options");
+
+    function close(restoreFocus) {
+      if (!active) return;
+      var previous = active;
+      active = null;
+      previous.field.classList.remove("entry-option-open");
+      previous.button.setAttribute("aria-expanded", "false");
+      if (restoreFocus) previous.button.focus({ preventScroll: true });
+    }
+
+    function refresh() {
+      entries.forEach(function (entry) {
+        var node = $(entry.id);
+        var field = node && (node.closest(".mtc-field") || node);
+        if (!field) return;
+        entry.field = field;
+        entry.control = field.querySelector(entry.selector);
+        var transferAccount = entry.id === "account-col" && modal.dataset.type === "transfer";
+        var debtReceipt = entry.id === "record-receipt-col" && modal.dataset.type === "debt";
+        field.classList.toggle("entry-option-field", !transferAccount);
+        if (!field.id) field.id = entry.id + "-entry-field";
+        entry.button.setAttribute("aria-controls", field.id);
+        entry.button.hidden = transferAccount || debtReceipt || field.hidden || field.classList.contains("d-none");
+        var file = entry.control && entry.control.type === "file" && entry.control.files[0];
+        entry.button.classList.toggle("has-attachment", !!file);
+        entry.button.title = file ? file.name : entry.label;
+        if (entry.selector === 'input[type="file"]') {
+          entry.button.setAttribute("aria-label", file ? entry.label + "，已选择 " + file.name : entry.label);
+        }
+      });
+    }
+
+    toolbar.addEventListener("click", function (event) {
+      var entry = entries.find(function (item) { return item.button === event.target.closest("button"); });
+      if (!entry || !entry.field) return;
+      if (entry === active) return close(true);
+      close(false);
+      if (entry.control?.type === "file" && !entry.control.files.length) {
+        entry.control.click();
+        return;
+      }
+      active = entry;
+      entry.field.classList.add("entry-option-open");
+      entry.button.setAttribute("aria-expanded", "true");
+      entry.control?.focus({ preventScroll: true });
+    });
+
+    row.addEventListener("change", function (event) {
+      if (!desktop.matches) return;
+      var field = event.target.closest(".entry-option-field");
+      if (active && field === active.field &&
+          (event.target.matches('select, input[type="file"], input[type="datetime-local"], input[type="date"]') ||
+            field.id === "exclude-stats-col")) {
+        close(true);
+      }
+      refresh();
+    });
+
+    row.addEventListener("click", function (event) {
+      if (desktop.matches && active && event.target.closest("#mtc-form-tags [data-tag-id], #amount-shortcuts button")) {
+        close(true);
+      }
+    });
+
+    modal.addEventListener("keydown", function (event) {
+      if (!desktop.matches || !active) return;
+      if (event.key === "Escape" || (event.key === "Enter" && event.target.matches('input[type="number"]'))) {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      }
+    }, true);
+
+    document.addEventListener("pointerdown", function (event) {
+      if (desktop.matches && active && !active.field.contains(event.target) && !toolbar.contains(event.target)) {
+        close(false);
+      }
+    });
+
+    modal.addEventListener("shown.bs.modal", refresh);
+    modal.addEventListener("hidden.bs.modal", function () { close(false); });
+    new MutationObserver(function () {
+      close(false);
+      refresh();
+    }).observe(modal, { attributes: true, attributeFilter: ["data-type"] });
+    new MutationObserver(refresh).observe(row, { childList: true });
+    refresh();
+  }
+
   function init() {
     var modal = modalEl();
     if (!modal) {
@@ -456,6 +587,7 @@
     bindKeypad();
     bindSwap();
     bindGridScrollFix();
+    bindDesktopOptions(modal);
     syncMode();
     syncTypeState();
 
@@ -467,6 +599,12 @@
       mq.addListener(syncMode);
     }
 
+    var prefix = document.querySelector("#amount-col .input-group-text");
+    if (prefix && typeof MutationObserver === "function") {
+      new MutationObserver(syncCardAmounts).observe(prefix, { childList: true, characterData: true, subtree: true });
+    }
+
+    var typeAnimation;
     // 收支类型切换（bubble 阶段，晚于 script.js 绑在各 radio 上的 applyTypeUi）
     document.addEventListener(
       "change",
@@ -474,6 +612,14 @@
         var target = event.target;
         if (target && target.name === "record-type") {
           syncTypeState();
+          var fields = modal.querySelector(".modal-body");
+          if (fields && fields.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            if (typeAnimation) typeAnimation.cancel();
+            typeAnimation = fields.animate(
+              [{ opacity: 0.65, translate: "0 6px" }, { opacity: 1, translate: "0 0" }],
+              { duration: 210, easing: "cubic-bezier(.2,.7,.2,1)" }
+            );
+          }
         }
       },
       false
