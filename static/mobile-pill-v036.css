@@ -265,3 +265,45 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media (max-width: 768px) {
+  #mobile-profile-assets {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    max-width: 100%;
+    margin-top: 4px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--text-strong);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  #mobile-profile-assets::after {
+    content: "›";
+    color: var(--text-muted);
+    font-size: 17px;
+  }
+}
+
+@media (max-width: 768px) {
+  #page-profile .profile-grid:has(> #mobile-profile-assets) {
+    grid-template-rows: 96px 24px 44px !important;
+  }
+  #mobile-profile-assets {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+    margin-top: 0;
+  }
+}
+
+@media (max-width: 768px) {
+  html[data-skin] body #mobile-tabbar.zhz-tabbar .mtab-item.active,
+  html[data-skin][data-glass="liquid"][data-theme] body #mobile-tabbar.zhz-tabbar .mtab-item.active {
+    color: var(--brand-blue-ink) !important;
+    background: var(--brand-soft) !important;
+  }
+}

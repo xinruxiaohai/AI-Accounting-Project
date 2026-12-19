@@ -59,3 +59,29 @@
     display: none !important;
   }
 }
+
+@media (max-width: 768px) {
+  /* The removed home toolbar used to reserve a 52px strip. */
+  html body #page-home {
+    padding-top: 0 !important;
+  }
+
+  /* Sync the mobile canvas and hero with the selected skin. Keep custom covers visible. */
+  html[data-skin]:not([data-theme="dark"]),
+  html[data-skin]:not([data-theme="dark"]) body {
+    background-color: var(--page-bg) !important;
+    background-image: linear-gradient(160deg, var(--brand-soft), transparent 64%) !important;
+  }
+  html[data-skin]:not([data-theme="dark"]) #page-home #home-hero-card:not(.zhz-cover-applied),
+  html[data-skin]:not([data-theme="dark"]) #page-profile .profile-grid > .panel.profile-card:not(.zhz-cover-applied),
+  html[data-skin]:not([data-theme="dark"]):not([data-mode="dark"]) #page-assets .assets-hero:not(.zhz-cover-applied) {
+    background-image: linear-gradient(140deg, var(--surface), color-mix(in srgb, var(--brand-blue) 19%, var(--surface))) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Keep the two daily totals out of the floating mascot's usual resting area. */
+  #page-home #home-budget-card :is(#budget-daily, #budget-left) {
+    margin-inline-end: clamp(38px, var(--mascot-w, 64px), 70px);
+  }
+}

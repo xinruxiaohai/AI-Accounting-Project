@@ -492,7 +492,29 @@
     }
   }
 
+  function bindGlassSettings() {
+    var options = Array.from(document.querySelectorAll("[data-settings-glass]"));
+    function sync() {
+      var current = readGlass();
+      options.forEach(function (button) {
+        button.setAttribute("aria-pressed", String(button.dataset.settingsGlass === current));
+      });
+    }
+    options.forEach(function (button) {
+      button.addEventListener("click", function () {
+        var glass = button.dataset.settingsGlass;
+        if (glass === "liquid") root.setAttribute("data-glass", glass);
+        else root.removeAttribute("data-glass");
+        lsSet(KEY_GLASS, glass);
+        sync();
+      });
+    });
+    new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ["data-glass"] });
+    sync();
+  }
+
   function start() {
+    bindGlassSettings();
     var token = lsGet(KEY_TOKEN);
     var pendingSkin = lsGet(KEY_PENDING_SKIN);
     if (token && hasSkin(pendingSkin) && !isGateVisible()) {

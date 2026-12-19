@@ -265,19 +265,12 @@
     var title = $id("day-title");
     if (!title) return;
     var t = (title.textContent || "").trim();
-    var today = null;
-    try {
-      if (typeof state !== "undefined") {
-        var y = state.calYear, m = state.calMonth + 1, d = state.calSelectedDate;
-        if (d) today = d;
-      }
-    } catch (e) {}
-    // script.js 选中某日时写的是 ISO 格式「2026-12-19 的账单」；
-    // 规整成「今天 12月19日 周六」（这里「今天」沿用产品截图文案，指所选日期）
     var m = t.match(/^(\d{4})[-年](\d{1,2})[-月](\d{1,2})日?\s*的账单$/);
     if (m) {
       var dt = new Date(+m[1], +m[2] - 1, +m[3]);
-      title.textContent = "今天 " + (+m[2]) + "月" + (+m[3]) + "日 周" + WEEK[dt.getDay()];
+      var today = new Date();
+      var prefix = dt.toDateString() === today.toDateString() ? "今天 " : "";
+      title.textContent = prefix + (+m[2]) + "月" + (+m[3]) + "日 周" + WEEK[dt.getDay()];
     }
     // 空态文案：脚本把 hint 放在 .empty-text，标题放在 .empty-title；
     // 统一成「插画 + 引导语」——把引导语塞进标题，隐藏 hint 行（CSS 已隐藏 .empty-text）

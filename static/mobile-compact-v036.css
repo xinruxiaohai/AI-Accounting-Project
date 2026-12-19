@@ -125,3 +125,36 @@
     padding: 12px !important;
   }
 }
+
+@media (max-width: 768px) {
+  html body #app .main > .content {
+    padding-inline: 6px !important;
+  }
+  html body #app .topbar {
+    margin-inline: 6px !important;
+  }
+  html body #page-home :is(.dash-grid, .dash-center, .dash-rail) {
+    gap: 6px !important;
+    margin-block-start: 0 !important;
+  }
+  html body #page-home :is(.dash-center, .dash-rail) > .panel {
+    margin-block: 0 !important;
+  }
+  html body #page-calendar {
+    padding-inline: 0 !important;
+  }
+  html body #page-calendar :is(#home-calendar-panel, #home-day-panel) {
+    margin-inline: 0 !important;
+    margin-block-end: 6px !important;
+  }
+  html[data-skin] body #page-home #home-hero-card.zhz-cover-applied {
+    outline: 1px solid var(--brand-blue);
+    outline-offset: -1px;
+  }
+}
+
+@media (max-width: 768px) {
+  html body #page-home #home-hero-card {
+    margin-block-end: 0 !important;
+  }
+}

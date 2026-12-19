@@ -541,3 +541,21 @@
     .mc-caret { transition: none !important; }
   }
 }
+
+@media (max-width: 768px) {
+  /* The summary is informational. Keep the two totals readable at narrow widths. */
+  #page-calendar #home-calendar-panel .cal-footer {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 12px !important;
+    min-height: 44px;
+  }
+  #page-calendar #home-calendar-panel .cal-footer::before,
+  #page-calendar #home-calendar-panel .cal-footer::after {
+    content: none;
+  }
+  #page-calendar #home-calendar-panel .cal-footer .cal-footer-sub {
+    flex-wrap: wrap !important;
+    margin: 0 !important;
+  }
+}

@@ -28,9 +28,7 @@
       '<path d="M8.4 8.4h7.2M8.4 12h7.2M8.4 15.6h4.4"></path></svg>',
     charts:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-      '<rect x="3.4" y="5" width="17.2" height="15.6" rx="2.6"></rect>' +
-      '<path d="M3.4 9.6h17.2M7.8 3.4v3.2M16.2 3.4v3.2"></path>' +
-      '<path d="M7.6 13h2.2M14.2 13h2.2M7.6 16.6h2.2M14.2 16.6h2.2"></path></svg>'
+      '<path d="M4 4v16h16M8 16l4-5 3 2 5-6"></path></svg>'
   };
 
   var LABELS = { search: "搜索", bills: "全部账单", charts: "图表" };
@@ -193,12 +191,24 @@
   /* ======================= 3. 安装 / 卸载 ======================= */
   var installed = false;
 
+  function addAssetsShortcut() {
+    var card = document.querySelector("#page-profile .profile-card");
+    if (!card || byId("mobile-profile-assets")) return;
+    var button = document.createElement("button");
+    button.id = "mobile-profile-assets";
+    button.type = "button";
+    button.textContent = "账户与资产";
+    button.addEventListener("click", function () { goPage("assets"); });
+    card.after(button);
+  }
+
   function install() {
     if (installed || !isPhone()) {
       return;
     }
     installed = true;
     buildTopPill();
+    addAssetsShortcut();
     reorderTabbar();
     var tabbar = byId("mobile-tabbar");
     if (tabbar) {
@@ -211,6 +221,8 @@
       return;
     }
     installed = false;
+    var assetsShortcut = byId("mobile-profile-assets");
+    if (assetsShortcut) assetsShortcut.remove();
     var pill = byId("zhz-topbar-pill");
     if (pill && pill.parentNode) {
       pill.parentNode.removeChild(pill);

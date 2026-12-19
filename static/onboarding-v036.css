@@ -963,3 +963,25 @@ body.has-global-marquee .ob-overlay {
 .ob-colors .ob-color[aria-checked="true"] .ob-color-chip::after {
   content: none;
 }
+.settings-glass-choices {
+  display: flex;
+  gap: 8px;
+}
+.settings-glass-choices > button {
+  min-height: 44px;
+}
+.settings-glass-choices > [aria-pressed="true"] {
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+  color: var(--brand-blue-ink);
+}
+:is(#settings-modal, #zhz-subpage-root) .theme-swatch .theme-swatch-preview {
+  width: 100%;
+  max-width: 74px;
+  background: linear-gradient(130deg, var(--welcome-tone-start), var(--welcome-tone-end)) !important;
+}
+[data-theme-choice="amber"] { --welcome-tone-start:#fff1d7; --welcome-tone-end:#f3a338; }
+[data-theme-choice="mint"] { --welcome-tone-start:#e3efe5; --welcome-tone-end:#699d85; }
+[data-theme-choice="classic"] { --welcome-tone-start:#e3efff; --welcome-tone-end:#75a7ef; }
+[data-theme-choice="violet"] { --welcome-tone-start:#f0e7fd; --welcome-tone-end:#9b78d2; }
+[data-theme-choice="midnight"] { --welcome-tone-start:#b0b6eb; --welcome-tone-end:#33387f; }
