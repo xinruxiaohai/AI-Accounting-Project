@@ -1,7 +1,7 @@
 /* ==========================================================================
  * onboarding-v036.js — 首次启动引导（颜色 / 流光 / 布局）
  * --------------------------------------------------------------------------
- * · 只在「已登录 + 首次」时显示一次：localStorage `zhz_onboarding_v1_done`
+ * · 首次进入网页时显示一次：localStorage `zhz_onboarding_v1_done`
  * · 颜色：直接改 <html data-skin>，复用设置页同一套主题控制器
  *   （window.__zhzTheme.apply 只读入口，不改 script.js）
  * · 流光：给 <html> 加/去 data-glass="liquid"（CSS 在 onboarding-v036.css）
@@ -16,22 +16,24 @@
   var KEY_LAYOUT = "zhz_layout_v1";
   var KEY_SKIN = "ai-accounting-v0151-theme";
   var KEY_TOKEN = "ai_accounting_token";
+  var KEY_PENDING_SKIN = "zhz_onboarding_pending_skin";
 
   var root = document.documentElement;
   var SKIN_IDS = ["classic", "amber", "mint", "violet", "midnight"];
   var SKIN_META = [
-    { id: "classic", name: "经典", c1: "#2563eb", c2: "#60a5fa" },
-    { id: "amber", name: "琥珀", c1: "#c2410c", c2: "#f59e0b" },
-    { id: "mint", name: "薄荷", c1: "#047857", c2: "#22d3ee" },
-    { id: "violet", name: "紫藤", c1: "#6d28d9", c2: "#a78bfa" },
-    { id: "midnight", name: "午夜", c1: "#312e81", c2: "#818cf8" }
+    { id: "amber", name: "默认橘", desc: "明亮温暖", c1: "#fff1d7", c2: "#f3a338" },
+    { id: "mint", name: "青苔绿", desc: "清新自然", c1: "#e3efe5", c2: "#699d85" },
+    { id: "classic", name: "晴空蓝", desc: "清爽开阔", c1: "#e3efff", c2: "#75a7ef" },
+    { id: "violet", name: "紫藤", desc: "柔和清雅", c1: "#f0e7fd", c2: "#9b78d2" },
+    { id: "midnight", name: "午夜", desc: "深邃沉静", c1: "#b0b6eb", c2: "#33387f" }
   ];
 
   var state = { open: false, tab: "color", skin: "classic", glass: "classic", layout: "standard" };
   var snapshot = null;
   var overlay = null;
   var lastFocus = null;
-  var pollTimer = 0;
+  var loginGate = null;
+  var welcomeGuest = false;
   var gateObserver = null;
 
   /* ---------------- 小工具 ---------------- */
@@ -85,28 +87,12 @@
     if (!hasSkin(skin)) { skin = "classic"; }
     state.skin = skin;
     var mode = root.getAttribute("data-mode") === "dark" ? "dark" : "light";
-    /* ① 先把手选值写进 localStorage（真源）。
-       主题控制器 __zhzTheme.apply 内部会写 KEY_SKIN 并异步 PUT 服务端，
-       且 load 之后还有一次 pullServer() 可能用服务端的旧值回写 localStorage；
-       这里先落盘，后面再强制压回，保证手选值是最终态。 */
-    if (persist) { lsSet(KEY_SKIN, skin); }
     var ctl = window.__zhzTheme;
     if (ctl && typeof ctl.apply === "function") {
-      /* 复用设置页同一个写入口：data-skin / data-mode / data-theme / 存储 / 服务端同步 */
-      try { ctl.apply(skin, mode); } catch (error) { /* 回落手动写属性 */ }
-    }
-    /* ② 控制器（或其异步拉取回调）可能改过 data-skin / KEY_SKIN，强制压回手选值 */
-    if (root.getAttribute("data-skin") !== skin) { root.setAttribute("data-skin", skin); }
-    if (persist) {
-      lsSet(KEY_SKIN, skin);
-      /* ③ 短窗口再压一次：覆盖 load 后迟到的 pullServer GET 回调（300ms 防抖 PUT 之后）。
-         用 state.skin 守卫，用户若在此期间又选了别的主题就不会被旧值顶回去。 */
-      var chosen = skin;
-      window.setTimeout(function () {
-        if (state.skin !== chosen) { return; }
-        lsSet(KEY_SKIN, chosen);
-        if (root.getAttribute("data-skin") !== chosen) { root.setAttribute("data-skin", chosen); }
-      }, 450);
+      ctl.apply(skin, mode, persist);
+    } else {
+      root.setAttribute("data-skin", skin);
+      if (persist) lsSet(KEY_SKIN, skin);
     }
   }
 
@@ -164,6 +150,7 @@
             '<span class="ob-color-tick" aria-hidden="true">✓</span>' +
           "</span>" +
           '<span class="ob-color-name">' + item.name + "</span>" +
+          '<span class="ob-color-desc">' + item.desc + "</span>" +
         "</button>"
       );
     }).join("");
@@ -172,8 +159,6 @@
   var ICON_MOON = '<path d="M20 14.5A8.2 8.2 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"></path>';
   var ICON_HOME = '<path d="M3.2 10.8 12 3.6l8.8 7.2"></path><path d="M5.6 9.4V20.4h12.8V9.4"></path><path d="M9.8 20.4v-5.4h4.4v5.4"></path>';
   var ICON_CAL = '<rect x="3.4" y="5" width="17.2" height="15.6" rx="2.6"></rect><path d="M3.4 9.6h17.2M7.8 3.4v3.2M16.2 3.4v3.2"></path>';
-  var ICON_ASSETS = '<rect x="3.4" y="7.4" width="17.2" height="12.2" rx="2.8"></rect><path d="M14.9 11.6h5.7v3.8h-5.7a1.9 1.9 0 0 1 0-3.8z"></path>';
-  var ICON_CHART = '<path d="M4.2 3.8v16.4h16"></path><path d="M7.2 15.6 10.9 11l3.1 2.4 5.4-6.2"></path>';
   var ICON_USER = '<circle cx="12" cy="8.6" r="3.9"></circle><path d="M4.6 20.6c1.5-3.5 4.2-5.2 7.4-5.2s5.9 1.7 7.4 5.2"></path>';
 
   function build() {
@@ -223,8 +208,6 @@
             '<div class="ob-ptab">' +
               '<span class="is-on">' + svg(ICON_HOME) + "<em>首页</em></span>" +
               "<span>" + svg(ICON_CAL) + "<em>日历</em></span>" +
-              "<span>" + svg(ICON_ASSETS) + "<em>资产</em></span>" +
-              "<span>" + svg(ICON_CHART) + "<em>图表</em></span>" +
               "<span>" + svg(ICON_USER) + "<em>我的</em></span>" +
             "</div>" +
           "</div></div>" +
@@ -251,7 +234,7 @@
           '<div class="ob-tabs" role="tablist" aria-label="选择设置分类">' +
             tabButton("color", "颜色") + tabButton("glass", "流光") + tabButton("layout", "布局") +
           "</div>" +
-          '<button class="ob-cta" type="button" id="ob-start">开始记账 <span aria-hidden="true">→</span></button>' +
+          '<button class="ob-cta" type="button" id="ob-start">' + (welcomeGuest ? '继续登录' : '开始记账') + ' <span aria-hidden="true">→</span></button>' +
         "</div>" +
       "</div>";
     document.body.appendChild(overlay);
@@ -395,7 +378,7 @@
 
   function restoreSnapshot() {
     if (!snapshot) { return; }
-    applySkin(snapshot.skin, true);
+    applySkin(snapshot.skin, false);
     if (snapshot.glass === "liquid") { root.setAttribute("data-glass", "liquid"); }
     else { root.removeAttribute("data-glass"); }
     if (snapshot.layout === "compact") { root.setAttribute("data-layout", "compact"); }
@@ -411,10 +394,15 @@
       gateObserver.disconnect();
       gateObserver = null;
     }
-    if (pollTimer) { window.clearTimeout(pollTimer); pollTimer = 0; }
     document.body.classList.remove("ob-locked");
     if (overlay && overlay.parentNode) { overlay.parentNode.removeChild(overlay); }
     overlay = null;
+    if (welcomeGuest) loginGate = document.getElementById("auth-gate");
+    if (loginGate) {
+      loginGate.inert = false;
+      if (welcomeGuest && !loginGate.hidden) lastFocus = loginGate.querySelector("#auth-email");
+      loginGate = null;
+    }
     if (lastFocus && typeof lastFocus.focus === "function") {
       try { lastFocus.focus({ preventScroll: true }); } catch (error) { /* ignore */ }
     }
@@ -435,10 +423,12 @@
     /* 兜底：applySkin 已写 localStorage，这里再同步写一次，
        确保即使控制器把写入延后，磁盘上也是用户手选的 skin。 */
     lsSet(KEY_SKIN, state.skin);
+    if (welcomeGuest) lsSet(KEY_PENDING_SKIN, state.skin);
     if (state.glass === "liquid") { root.setAttribute("data-glass", "liquid"); }
     else { root.removeAttribute("data-glass"); }
     root.setAttribute("data-layout", state.layout);
     close();
+    if (welcomeGuest) return;
     try {
       if (typeof window.switchPage === "function") { window.switchPage("home"); }
       else {
@@ -456,7 +446,7 @@
     return !!(gate && !gate.hidden);
   }
 
-  function open() {
+  function open(guest) {
     if (state.open) { return; }
     snapshot = { skin: readSkin(), glass: readGlass(), layout: readLayout() };
     state.skin = snapshot.skin;
@@ -464,6 +454,9 @@
     state.layout = snapshot.layout;
     state.tab = "color";
     state.open = true;
+    welcomeGuest = guest;
+    loginGate = guest ? document.getElementById("auth-gate") : null;
+    if (loginGate) loginGate.inert = true;
     lastFocus = document.activeElement;
     build();
     bind();
@@ -482,7 +475,10 @@
     /* 若期间弹出登录遮罩（401 登录过期），立即撤掉引导且不记完成 */
     if (window.MutationObserver) {
       gateObserver = new MutationObserver(function () {
-        if (isGateVisible()) {
+        if (welcomeGuest && !loginGate) {
+          loginGate = document.getElementById("auth-gate");
+          if (loginGate) loginGate.inert = true;
+        } else if (!welcomeGuest && isGateVisible()) {
           restoreSnapshot();
           close();
         }
@@ -496,34 +492,25 @@
     }
   }
 
-  /* ---------------- 何时显示：已登录 + 未完成 ---------------- */
-  function whenReady(callback) {
-    if (!lsGet(KEY_TOKEN)) { return; }
-    if (lsGet(KEY_DONE) === "1") { return; }
-    var tries = 0;
-    function check() {
-      tries += 1;
-      if (isGateVisible()) {
-        /* 登录遮罩已弹出（未登录 / 登录过期），不再轮询 */
-        return;
-      }
-      if (!document.getElementById("app") && tries < 80) {
-        pollTimer = window.setTimeout(check, 150);
-        return;
-      }
-      if (tries > 80) { return; }
-      /* 让首屏数据先落地，再掀引导层 */
-      pollTimer = window.setTimeout(function () {
-        if (isGateVisible() || lsGet(KEY_DONE) === "1") { return; }
-        callback();
-      }, 360);
+  function start() {
+    var token = lsGet(KEY_TOKEN);
+    var pendingSkin = lsGet(KEY_PENDING_SKIN);
+    if (token && hasSkin(pendingSkin) && !isGateVisible()) {
+      applySkin(pendingSkin, true);
+      try { localStorage.removeItem(KEY_PENDING_SKIN); } catch (error) { /* ignore */ }
     }
-    check();
+    if (lsGet(KEY_DONE) === "1") return;
+    if (!token) {
+      open(true);
+      return;
+    }
+    // Existing signed-in browsers without a completion marker still get the guide once.
+    if (!isGateVisible()) open(false);
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { whenReady(open); });
+    document.addEventListener("DOMContentLoaded", start);
   } else {
-    whenReady(open);
+    start();
   }
 })();

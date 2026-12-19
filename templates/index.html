@@ -2698,7 +2698,7 @@
               },
               /* pendingPush: 是否还有没发出去的改动（防抖窗口内） */
               pendingPush: function () { return sync.pending; },
-              apply: function (skin, mode) { apply(skin, mode, true); }
+              apply: function (skin, mode, persist) { apply(skin, mode, persist !== false); }
             };
 
             /* 离开页面前把防抖窗口里那一次补发掉（只补一次，不重发已发出的） */

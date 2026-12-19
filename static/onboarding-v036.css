@@ -330,7 +330,7 @@
 .ob-ptab {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
   padding: 5px 4px 6px;
   background: var(--surface);
@@ -897,4 +897,69 @@ html[data-layout="compact"] #page-home .dash-grid {
 html[data-layout="compact"] #page-home .dash-center,
 html[data-layout="compact"] #page-home .dash-rail {
   gap: 10px;
+}
+
+/* Leave the fixed maintenance strip visible without letting it cover the title. */
+@media (max-width: 768px) {
+  body.has-global-marquee .ob-overlay {
+    inset-block-start: 24px;
+  }
+}
+
+/* The first welcome overlays the existing login view but leaves announcements visible. */
+.ob-overlay {
+  z-index: 6500;
+}
+.ob-colors {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ob-colors .ob-color {
+  min-width: 0;
+  padding: 6px;
+  text-align: start;
+  align-items: stretch;
+}
+.ob-colors .ob-color-chip {
+  width: 100%;
+  height: 42px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.ob-color-desc {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+body.has-global-marquee .ob-overlay {
+  inset-block-start: 28px;
+}
+@media (max-width: 768px) {
+  body.has-global-marquee .ob-overlay { inset-block-start: 24px; }
+}
+@media (min-width: 769px) {
+  html[data-glass="liquid"] body .app :is(.topbar, .sidebar) {
+    background: color-mix(in srgb, var(--surface) 72%, transparent) !important;
+    backdrop-filter: blur(18px) saturate(145%) !important;
+    -webkit-backdrop-filter: blur(18px) saturate(145%) !important;
+  }
+}
+
+.ob-colors {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 768px) {
+  .ob-colors {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(102px, 30%);
+    overflow-x: auto;
+    padding: 3px 2px 6px;
+    scroll-snap-type: x proximity;
+  }
+  .ob-colors .ob-color { scroll-snap-align: start; }
+}
+
+.ob-colors .ob-color[aria-checked="true"] .ob-color-chip::after {
+  content: none;
 }
