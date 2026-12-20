@@ -37,6 +37,10 @@ def create_contact_api():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="请求体必须是 JSON 对象"), 400
+    # 与 PUT 同一口径：四个字段传了就必须是字符串，否则 database 里 .strip() 会抛 500
+    for key in ("name", "identity", "phone", "wechat"):
+        if key in data and not isinstance(data[key], str):
+            return jsonify(error="%s 必须是字符串" % key), 400
 
     contact, error = database.create_contact(
         data.get("name"),
