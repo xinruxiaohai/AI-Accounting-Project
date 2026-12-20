@@ -7725,4 +7725,9 @@ def not_found(_error):
 # v0.16.48：24 条路由与 3 个校验辅助函数已抽到 life_api.py（蓝图 life_bp）。
 
 if __name__ == "__main__":
+    print("")
+    print("智汇账 本地服务：http://127.0.0.1:5000")
+    print("账本文件：%s" % database.DB_PATH)
+    print("按 Ctrl+C 停止服务；自测：python tools/reproduce.py")
+    print("")
     app.run(debug=False)
