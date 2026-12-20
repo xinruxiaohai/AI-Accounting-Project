@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **310 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **318 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -131,5 +131,11 @@
 | `9466ee8` | test | 新增 AI 闭环回归 `tests/test_ai_closed_loop.py`（8 项：SSE/纠错/改写/截图） | 47 项全过 |
 | `b705388` | chore | 签发 JWT 改用 timezone-aware UTC，消除 `utcnow` 弃用告警 | 47 项 0 warning |
 | `d429666` | chore | 版本号四处同步 bump 到 `v0.16.45` | `selfcheck --only version` PASS + Playwright 40 项 |
+| `452ec59` | refactor | 抽出 Phase 2 增效功能蓝图 `phase2_api.py`（25 路由 + 2 错误处理器：标签/预算/分账/分期/退款/合并/首页卡片/攒钱目标） | 路由表 238 条核对 + 47 项 |
+| `cc6d126` | refactor | 抽出登录态装饰器 `auth_guard.py` 与生活账务蓝图 `life_api.py`（24 路由：黄金/订阅/日程/多币种）；v0.16.24 校验辅助函数一并迁出 `phase2_api.py` | 55 项 + 路由表 238 条核对 |
+| `4852a6e` | test | 新增 `tests/test_life_phase2.py`（8 项） | 55 项全过 |
+| `8b9e741` | refactor | 抽出数据进出与周期业务蓝图 `data_ops_api.py`（16 路由：导出/排序/月度结账/周期模板/报销进阶/三端同步） | 62 项 + 路由表 238 条核对 |
+| `9720469` | test | 新增 `tests/test_data_ops.py`（7 项） | 62 项全过 |
+| `c4bbad9` | chore | 版本号四处同步 bump 到 `v0.16.49` | `selfcheck --only version` PASS |
 
 > 脱敏说明：脱敏前的历史提交哈希已全部改变（本地旧 `268f62f` → 新 `48e30a9` 等）；`docs/dev-log.md`、本表与 `docs/tech-report.md` 中引用的哈希均已按 `commit-map` 重映射。

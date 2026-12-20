@@ -4,13 +4,13 @@
 
 智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.45`（线上演示环境 `v0.16.38`，本批重构与修复待在线上重新部署）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
+**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.49`（线上演示环境 `v0.16.38`，本批重构与修复待在线上重新部署）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
 
 ## 线上实测（2026-12-20）
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.16.38`；本仓库代码为 `v0.16.45`（含模块化重构与脱敏误伤修复，尚未重新部署到线上） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.16.38`；本仓库代码为 `v0.16.49`（含模块化重构与脱敏误伤修复，尚未重新部署到线上） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.08 s |
 | 真实账本 | 1972 条账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 项目自查（本地） | `python tools/selfcheck.py`：8 项检查，0 FAIL（干净克隆下 `temp` / `delay` 为 SKIP；本机含 `temp` 提示共 10 行输出） |
@@ -87,6 +87,7 @@
 
 ```text
 app.py                  Flask 路由、鉴权与 SSE 推流（组合根）
+auth_guard.py           登录态装饰器 login_required（app.py 与各蓝图共用）
 database.py             SQL、事务、余额联动、用户隔离
 ai_service.py           AI 文本/视觉/语音适配与本地校验
 ai_media.py             图片解码/压缩/落盘公共函数（截图、凭证、图标共用）
@@ -95,6 +96,9 @@ debts_api.py            借贷/还款/报销蓝图（7 路由）
 fixed_deposits_api.py   定存蓝图（4 路由 + 上限校验）
 icons_api.py            图标素材库蓝图（6 路由）
 contacts_api.py         通讯录蓝图（4 路由）
+phase2_api.py           标签/预算/分账/分期/退款/合并/首页卡片/攒钱目标蓝图（25 路由）
+life_api.py             黄金/订阅/日程/多币种蓝图（24 路由）
+data_ops_api.py         导出/拖拽排序/月度结账/周期模板/报销进阶/三端同步蓝图（16 路由）
 insight_api.py          5 个只读财务洞察聚合接口
 cache_ext.py            进程内缓存、写后失效、共享代际号
 exchange_service.py     汇率；gold_service.py 金价；invest_eastmoney.py 行情
@@ -104,7 +108,7 @@ static/charts-v013.js   图表看板
 static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
-tests/                  pytest 回归（47 项，临时空库隔离运行，不碰 records.db）
+tests/                  pytest 回归（62 项，临时空库隔离运行，不碰 records.db）
 tools/selfcheck.py      项目自查
 docs/                   公开文档见 docs/README.md
 ```
@@ -206,7 +210,8 @@ python app.py
 ```bash
 # 1) Python 语法检查
 python -m py_compile app.py database.py ai_service.py insight_api.py cache_ext.py \
-  ai_media.py invoice_api.py debts_api.py fixed_deposits_api.py icons_api.py contacts_api.py
+  ai_media.py invoice_api.py debts_api.py fixed_deposits_api.py icons_api.py contacts_api.py \
+  auth_guard.py phase2_api.py life_api.py data_ops_api.py
 
 # 2) 前端语法检查（可选，需要 Node.js）
 node --check static/script.js
@@ -216,7 +221,7 @@ node --check static/voice-v017.js
 # 3) 项目自查：8 项（本机含 temp 提示共 10 行输出），0 FAIL；出现 FAIL 时退出码为 1
 python tools/selfcheck.py
 
-# 4) 仓库内核心 API 回归（47 项；自动使用临时空库，不碰本机 records.db）
+# 4) 仓库内核心 API 回归（62 项；自动使用临时空库，不碰本机 records.db）
 pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
 python -m pytest tests -q
 
@@ -230,7 +235,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`tools/selfcheck.py` 输出「总计: 8 项, FAIL 0」（本机含 `temp` 提示为 10 行输出）；`python -m pytest tests -q` 输出「47 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`tools/selfcheck.py` 输出「总计: 8 项, FAIL 0」（本机含 `temp` 提示为 10 行输出）；`python -m pytest tests -q` 输出「62 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 
@@ -252,4 +257,4 @@ curl -s http://127.0.0.1:5000/api/version
 
 ## 版本
 
-仓库当前版本为 `v0.16.45`（线上演示环境仍为 `v0.16.38`，本批模块化重构与修复待在线上重新部署）。版本显示优先级为 Git Tag > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
+仓库当前版本为 `v0.16.49`（线上演示环境仍为 `v0.16.38`，本批模块化重构与修复待在线上重新部署）。版本显示优先级为 Git Tag > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。

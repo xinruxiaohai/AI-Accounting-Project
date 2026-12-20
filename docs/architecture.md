@@ -21,7 +21,7 @@ flowchart LR
   subgraph FlaskProc["Flask 单体进程 app.py"]
     GUARD["before_request<br/>访问密码 / JWT / contextvar uid"]
     ROUTES["路由与响应编排<br/>REST + SSE + 模板"]
-    BP["业务蓝图<br/>insight_api / invoice_api / debts_api<br/>fixed_deposits_api / icons_api / contacts_api"]
+    BP["业务蓝图<br/>insight / invoice / debts / fixed_deposits / icons / contacts<br/>phase2 / life / data_ops"]
   end
 
   subgraph Biz["业务与适配层"]
@@ -226,7 +226,7 @@ sequenceDiagram
 
 | 阶段 | 动作 | 边界收益 |
 | --- | --- | --- |
-| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已起步**：v0.16.40–45 依次抽出 `ai_media.py` 与 5 个业务蓝图——`invoice_api` 4 路由、`debts_api` 7 路由、`fixed_deposits_api` 4 路由、`icons_api` 6 路由、`contacts_api` 4 路由；行为逐行等价，鉴权仍由 `app.py` 的 `before_request` 统一处理，47 项回归测试护航） | 路由可读，组合根变薄 |
+| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已起步**：v0.16.40–49 依次抽出 `ai_media.py`、`auth_guard.py` 与 8 个业务蓝图——`invoice_api` 4 路由、`debts_api` 7 路由、`fixed_deposits_api` 4 路由、`icons_api` 6 路由、`contacts_api` 4 路由、`phase2_api` 25 路由、`life_api` 24 路由、`data_ops_api` 16 路由，共 90 条路由迁出；行为逐行等价，鉴权仍由 `app.py` 的 `before_request` 统一处理，62 项回归测试护航） | 路由可读，组合根变薄 |
 | 2 | 在 `database.py` 外提 `UnitOfWork` / Repository 接口，保留现有 SQL 兼容层 | 事务边界显式化，便于测试 |
 | 3 | 把 Prompt、归一化、ASR/视觉适配拆成独立 AI 子域，补契约测试 | 模型输出与写库解耦 |
 | 4 | 引入 Redis 缓存 + 共享代际号，再放开多 worker | 消除单进程部署约束 |
@@ -250,7 +250,11 @@ sequenceDiagram
 | `fixed_deposits_api.py` | `_validate_fixed_deposit_payload` + 4 个视图 | 定存蓝图：本金/利率/存期上限 + inf/nan 拦截 |
 | `icons_api.py` | 6 个视图（图标库 + 用户图标覆盖） | 图标素材库蓝图：管理员 `?all=1` 与 16×16 下限校验 |
 | `contacts_api.py` | 4 个视图（联系人 CRUD） | 通讯录蓝图：重名 409、字段类型 400 |
-| `tests/` | `conftest.py` + 11 个测试文件（含 `test_refactor_blueprints.py`、`test_ai_closed_loop.py`） | 47 项回归：蓝图契约、AI 闭环（SSE/纠错/截图）、鉴权边界 |
+| `auth_guard.py` | `login_required` | 登录态装饰器（app.py 与各蓝图共用），未登录统一 401 `auth_required` |
+| `phase2_api.py` | `_p2_*` 校验小工具 + 25 个视图 + 2 个蓝图级 errorhandler | Phase 2 蓝图：标签/预算/分账/分期/退款/合并/首页卡片/攒钱目标；数据层未就绪 503、`RecordError` 400/404 |
+| `life_api.py` | `_v024_*` / `_validate_*` + 24 个视图 | 生活账务蓝图：黄金/订阅/日程/多币种；inf/nan、日期、HH:MM、枚举校验 |
+| `data_ops_api.py` | 16 个视图（导出/排序/BIZ-V0151/三端同步） | 数据进出蓝图：CSV BOM 导出、拖拽排序、月度结账/周期模板/报销进阶、同步协议 v1 |
+| `tests/` | `conftest.py` + 13 个测试文件（含 `test_refactor_blueprints.py`、`test_ai_closed_loop.py`、`test_life_phase2.py`、`test_data_ops.py`） | 62 项回归：蓝图契约、AI 闭环（SSE/纠错/截图）、鉴权边界、CSV/同步/周期业务 |
 | `static/auth-v012.js` | `window.fetch` 包装与 401 守卫 | fetch 包装注入 Bearer JWT 与 401 守卫 |
 | `static/script.js` | `api`、`renderCharts`、`exportCsv`、`runAiStream` | API 封装、图表渲染、CSV 导出、AI SSE 消费 |
 | `Dockerfile` / `requirements.txt` | `CMD`（`gunicorn -w 1 --threads 4`）/ 依赖清单 | 单 worker gthread 约束与依赖清单 |
