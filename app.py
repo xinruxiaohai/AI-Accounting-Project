@@ -62,6 +62,8 @@ import debts_api
 import exchange_service
 # v0.16.43 定存蓝图（/api/fixed-deposits*），行为不变
 import fixed_deposits_api
+# v0.16.44 图标素材库蓝图（/api/icons*、/api/user-icons*），行为不变
+import icons_api
 # v0.16.20 财务洞察聚合 API（B4 新建模块）：本文件对它的改动只有「这一行 import」
 # 和下面一次蓝图注册，既有路由 / 鉴权 / 缓存逻辑一行未动。
 import insight_api
@@ -113,6 +115,9 @@ app.register_blueprint(debts_api.debts_bp)
 
 # v0.16.43：定存蓝图（/api/fixed-deposits*）。鉴权仍由本文件 before_request 统一处理。
 app.register_blueprint(fixed_deposits_api.fixed_deposits_bp)
+
+# v0.16.44：图标素材库蓝图（/api/icons*、/api/user-icons*）。鉴权仍由本文件 before_request 统一处理。
+app.register_blueprint(icons_api.icons_bp)
 
 # ---------------- 全站访问密码（v0.11.1） ----------------
 
@@ -7822,101 +7827,6 @@ def delete_contact(contact_id):
     if error is not None:
         status = 404 if error == "联系人不存在" else 409
         return jsonify(error=error), status
-    return jsonify(ok=True)
-
-
-# ---------------- 图标素材库（v0.12.3） ----------------
-
-
-@app.route("/api/icons", methods=["GET"])
-def list_icons():
-    """图标列表：系统内置 + 自己上传；?all=1 仅管理员可看全站上传。"""
-    include_others = request.args.get("all") in ("1", "true", "yes")
-    if include_others and (g.current_user.get("id") != database.ADMIN_USER_ID):
-        return jsonify(error="只有管理员可以查看全部图标"), 403
-    items = database.list_icons(include_others=include_others)
-    return jsonify(items=items, total=len(items))
-
-
-@app.route("/api/icons", methods=["POST"])
-def create_icon():
-    """上传图标：body {name, image: dataURL}；管理员可传系统内置图标（is_system=1）。"""
-    data = request.get_json(silent=True) or {}
-    image = data.get("image")
-    if not isinstance(image, str) or not image.strip():
-        return jsonify(error="没有收到图标文件"), 400
-    if len(image) > 2 * 1024 * 1024:
-        return jsonify(error="图标太大，请压到 1MB 以内"), 413
-    raw, mime, error = _decode_ai_image(image, data.get("mime"))
-    if error is not None:
-        return jsonify(error=error), 400
-    if mime not in ("image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"):
-        return jsonify(error="图标只支持 png / jpg / webp / gif / svg"), 400
-    # 防止 1×1 占位图等无效小图进入图标库（曾导致图标预览始终显示默认文件夹）
-    try:
-        from PIL import Image as _PILImage
-        import io as _io
-        with _PILImage.open(_io.BytesIO(raw)) as _probe:
-            _w, _h = _probe.size
-        if _w < 16 or _h < 16:
-            return jsonify(error="图标图片太小（至少 16×16），请上传更清晰的图标"), 400
-    except Exception:
-        pass
-    path, error = _save_ai_image_to_disk(raw, mime)
-    if error is not None:
-        return jsonify(error=error), 400
-    is_system = bool(data.get("is_system")) and g.current_user.get("id") == database.ADMIN_USER_ID
-    try:
-        icon = database.add_icon(data.get("name") or "", path, is_system=is_system)
-    except database.RecordError as exc:
-        return jsonify(error=str(exc)), 400
-    return jsonify(icon), 201
-
-
-@app.route("/api/icons/<int:icon_id>", methods=["DELETE"])
-def delete_icon(icon_id):
-    """删自己上传的图标（系统图标删不掉）。"""
-    deleted, error = database.delete_icon(icon_id)
-    if error is not None:
-        return jsonify(error=error), 400
-    return jsonify(ok=True)
-
-
-@app.route("/api/user-icons", methods=["GET"])
-def list_user_icons():
-    """当前用户的图标覆盖：{category: {名称: {...}}, account: {...}}。"""
-    return jsonify(icons=database.list_user_icons())
-
-
-@app.route("/api/user-icons", methods=["PUT"])
-def set_user_icon():
-    """把分类/账户换成指定图标：{kind, name, icon_id}。"""
-    data = request.get_json(silent=True) or {}
-    kind = data.get("kind")
-    name = (data.get("name") or "").strip()
-    try:
-        icon_id = int(data.get("icon_id"))
-    except (TypeError, ValueError):
-        return jsonify(error="icon_id 必须是整数"), 400
-    if not name:
-        return jsonify(error="name 不能为空"), 400
-    try:
-        ok = database.set_user_icon(kind, name, icon_id)
-    except database.RecordError as exc:
-        return jsonify(error=str(exc)), 400
-    if not ok:
-        return jsonify(error="图标不存在"), 404
-    return jsonify(ok=True)
-
-
-@app.route("/api/user-icons", methods=["DELETE"])
-def clear_user_icon():
-    """恢复系统默认图标：?kind=category&name=餐饮。"""
-    kind = (request.args.get("kind") or "").strip()
-    name = (request.args.get("name") or "").strip()
-    if kind not in ("category", "account") or not name:
-        return jsonify(error="kind 与 name 都必填"), 400
-    database.clear_user_icon(kind, name)
     return jsonify(ok=True)
 
 
