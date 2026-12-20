@@ -18,8 +18,8 @@
 
 **两类调用的定义（以代码为准）：**
 
-1. **记账意图解析（短 prompt、结构化输出）**：`ai_service._chat()` 走 `MODEL`，`temperature=0.1`、`max_tokens=400`、`response_format={"type": "json_object"}`（`ai_service.py:1295-1308`）。输入是 `SYSTEM_PROMPT`（实测常量 **12,996 字符**，`ai_service.py:160`）拼接账户/纠错记忆/上一笔记录等动态块（`ai_service.py:768-778`），用户原文上限 200 字。
-2. **吉祥物聊天（长上下文、自由文本）**：`mascot_chat()` / `mascot_chat_stream()` 走同一个 `MODEL`，`temperature=0.8`、`max_tokens=200`（`MASCOT_REPLY_MAX_TOKENS`，`ai_service.py:1363`）。输入含 `MASCOT_SYSTEM_PROMPT`（795 字符）、最近约 8 条历史且总字数 **≤2,000**、预算口令与账目事实块、用户消息（≤300 字）（`ai_service.py:1357-1373`、`1696-1703`、`1814-1843`）。流式入口每轮只打 1 次模型；命中“记账候选”时改走 `mascot_parse_record()`（`MASCOT_PARSE_PROMPT` 3,111 字符、`max_tokens=300`，`ai_service.py:1651-1656`），量级同档。
+1. **记账意图解析（短 prompt、结构化输出）**：`ai_service._chat()` 走 `MODEL`，`temperature=0.1`、`max_tokens=400`、`response_format={"type": "json_object"}`（`ai_service.py` 的 `_chat()`）。输入是 `SYSTEM_PROMPT`（实测常量 **12,996 字符**，`ai_service.py` 顶部常量）拼接账户/纠错记忆/上一笔记录等动态块（`_build_messages()`），用户原文上限 200 字。
+2. **吉祥物聊天（长上下文、自由文本）**：`mascot_chat()` / `mascot_chat_stream()` 走同一个 `MODEL`，`temperature=0.8`、`max_tokens=320`（`MASCOT_REPLY_MAX_TOKENS`）。输入含 `MASCOT_SYSTEM_PROMPT`（4,315 字符）、最近约 8 条历史且总字数 **≤2,000**（`_mascot_history()`，`MASCOT_HISTORY_CHAR_BUDGET = 2000`）、预算口令与账目事实块、用户消息（≤300 字）。流式入口每轮只打 1 次模型；命中“记账候选”时改走 `mascot_parse_record()`（`MASCOT_PARSE_PROMPT` 3,111 字符、`max_tokens=300`），量级同档。
 
 ## 2. 当前单价查证结论
 
@@ -35,7 +35,7 @@
 | 调用类型 | 输入 token（估算） | 输出上限（代码） | 输出 token（估算） | 单次合计（基准） | 年调用次数 | 年 token 量 | 当前年成本 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 记账意图解析 | 约 8,000（静态 prompt 约 6,500–13,000 + 动态块） | 400 | 约 200 | **8,200** | 1,095,000 | **8,979 百万 token** | **0 元** |
-| 吉祥物聊天 | 约 3,000（长上下文，历史 ≤2,000 字） | 200 | 约 200 | **3,200** | 365,000 | **1,168 百万 token** | **0 元** |
+| 吉祥物聊天 | 约 3,000（长上下文，历史 ≤2,000 字） | 320 | 约 200 | **3,200** | 365,000 | **1,168 百万 token** | **0 元** |
 | 合计 | — | — | — | — | 1,460,000 次/年 | **10,147 百万 token/年** | **0 元** |
 
 月度校验：90,000 × 8,200 = 738 百万 token；30,000 × 3,200 = 96 百万 token；合计 **834 百万 token/月**（当前 0 元）。
@@ -57,7 +57,7 @@
 计算式：`年成本 = 年百万 token 数 × X`。例如 X=1 时：记账 8,979 × 1 = 8,979 元，聊天 1,168 × 1 = 1,168 元，合计 10,147 元。
 注：月合计按“年÷12”（365/12≈30.42 天）折算；第 3 节的 30 天速算月量对应 X=0.1 时约 83.4 元/月，因天数口径不同而与上表 84.56 元略有差异。
 
-**重试冗余**：记账桶在 SDK 层配 `max_retries=2`（`ai_service.py:538-542, 565-570`），失败重试会重复计费；聊天桶 `max_retries=0`。若整体按 **10% 重试/失败冗余**预留，年 token 由 10,147 增至 **11,161.7 百万**，X=0.1 时年成本由 1,014.7 元增至 **1,116.17 元**。实际重试率应以网关日志统计，不应把冗余当事实。
+**重试冗余**：记账桶在 SDK 层配 `max_retries=2`（`ai_service.py` 的 `_client()` 分桶参数：`_chat` 桶 `timeout=20s, max_retries=2`），失败重试会重复计费；聊天桶 `max_retries=0`。若整体按 **10% 重试/失败冗余**预留，年 token 由 10,147 增至 **11,161.7 百万**，X=0.1 时年成本由 1,014.7 元增至 **1,116.17 元**。实际重试率应以网关日志统计，不应把冗余当事实。
 
 ## 5. Flask-Caching 降本增效
 
@@ -65,15 +65,15 @@
 
 | 机制 | 代码位置 | 作用 |
 | --- | --- | --- |
-| 10 分钟 memoize | `cache_ext.py:63, 167-182`：`CACHE_TIMEOUT = 600`，真正被 `@cache.memoize(timeout=CACHE_TIMEOUT)` 装饰的是 `_statistics_cached` / `_recent_7_days_cached`；公开入口 `statistics_data(uid)` / `recent_7_days_data(uid)`（`cache_ext.py:185-190`）再包一层注入代际号 | 同一用户 10 分钟内的看板取数直接命中内存 |
-| 多用户隔离 | 被缓存函数的形参是 `(user_id, generation)`，代际号不参与 SQL；`database.get_statistics(user_id=user_id)` / `database.recent_7_days(user_id)` 用的是同一个 uid（`cache_ext.py:167-182`） | 缓存 key 天然含 uid，A 用户不会读到 B 用户数据；SQL 仍带 `WHERE user_id=?` |
-| 写后失效 | `invalidate_record_caches()` 先 `cache.delete_memoized(...)` 清本进程所有参数组合，再 `_bump_generation()` 递增共享代际号（`cache_ext.py:193-204`）；`app.py:1300/3765/3813/4188/4987` 在增删改/平账等写路径调用 | 缓存命中不会展示旧账；同机多 worker 也会因 key 换代而失效 |
-| 部署约束 | `Dockerfile:32-38` 固定 `gunicorn -w 1 --worker-class gthread --threads 4 ...`；`cache_ext.py:19-24` 说明 SimpleCache 是进程内缓存 | 单进程多线程让 `delete_memoized` 对全进程生效；若开多 worker/多机，必须切 `CACHE_TYPE=RedisCache`（`cache_ext.py:142-156`）并由代际号兜底 |
-| 依赖缺失降级 | `cache_ext.py:36-60`：`ImportError` 时用 `_NoCache`，`memoize` 退化为恒等装饰器、`delete_memoized` 空操作 | 不装 Flask-Caching 也能启动，失去加速但不报错 |
+| 10 分钟 memoize | `cache_ext.py`：`CACHE_TIMEOUT = 600`，真正被 `@cache.memoize(timeout=CACHE_TIMEOUT)` 装饰的是 `_statistics_cached` / `_recent_7_days_cached`；公开入口 `statistics_data(uid)` / `recent_7_days_data(uid)` 再包一层注入代际号 | 同一用户 10 分钟内的看板取数直接命中内存 |
+| 多用户隔离 | 被缓存函数的形参是 `(user_id, generation)`，代际号不参与 SQL；`database.get_statistics(user_id=user_id)` / `database.recent_7_days(user_id)` 用的是同一个 uid（`cache_ext.py` 的 `_statistics_cached` / `_recent_7_days_cached`） | 缓存 key 天然含 uid，A 用户不会读到 B 用户数据；SQL 仍带 `WHERE user_id=?` |
+| 写后失效 | `invalidate_record_caches()` 先 `cache.delete_memoized(...)` 清本进程所有参数组合，再 `_bump_generation()` 递增共享代际号（`cache_ext.py` 的 `invalidate_record_caches()`）；`app.py` 的记账增删改、导入、AI 落库、平账等写路径以及 `after_request` 兜底（`_invalidate_caches_after_write`）都会调用 | 缓存命中不会展示旧账；同机多 worker 也会因 key 换代而失效 |
+| 部署约束 | `Dockerfile` 的 `CMD` 固定 `gunicorn -w 1 --threads 4 ...`；`cache_ext.py` 模块头说明 SimpleCache 是进程内缓存 | 单进程多线程让 `delete_memoized` 对全进程生效；若开多 worker/多机，必须切 `CACHE_TYPE=RedisCache`（`cache_ext.py` 的 `_cache_config()`）并由代际号兜底 |
+| 依赖缺失降级 | `cache_ext.py` 的 `try/except ImportError` 分支：缺依赖时用 `_NoCache`，`memoize` 退化为恒等装饰器、`delete_memoized` 空操作 | 不装 Flask-Caching 也能启动，失去加速但不报错 |
 
 ### 5.2 缓存收益量化（补充假设）
 
-假设每 DAU 每天打开看板 3 次，每次触发 `/api/statistics` 与 `/api/recent-7-days` 各 1 次（`app.py:4963/4970`），即 **2 次取数/次访问**：
+假设每 DAU 每天打开看板 3 次，每次触发 `/api/statistics` 与 `/api/records/recent_7_days` 各 1 次（`app.py` 对应路由，读路径走 `cache_ext.statistics_data` / `recent_7_days_data`），即 **2 次取数/次访问**：
 
 | 指标 | 日 | 月（30 天） | 年（365 天） |
 | --- | --- | --- | --- |

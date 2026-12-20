@@ -21,7 +21,7 @@ flowchart LR
   subgraph FlaskProc["Flask 单体进程 app.py"]
     GUARD["before_request<br/>访问密码 / JWT / contextvar uid"]
     ROUTES["路由与响应编排<br/>REST + SSE + 模板"]
-    BP["版本化蓝图<br/>insight_api 等"]
+    BP["业务蓝图<br/>insight_api / invoice_api / debts_api<br/>fixed_deposits_api / icons_api / contacts_api"]
   end
 
   subgraph Biz["业务与适配层"]
@@ -46,6 +46,7 @@ flowchart LR
   ROUTES --> AI
   ROUTES --> CACHE
   ROUTES --> BP
+  BP --> MEDIA["ai_media.py<br/>图片解码 / 压缩 / 落盘"]
   ROUTES --> OTHER
   AI --> EXT
   AI --> DB
@@ -225,7 +226,7 @@ sequenceDiagram
 
 | 阶段 | 动作 | 边界收益 |
 | --- | --- | --- |
-| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已起步**：v0.16.40 抽出 `invoice_api.py` 发票蓝图，4 条路由 + 金额校验，行为逐行等价，33 项回归测试护航） | 路由可读，组合根变薄 |
+| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已起步**：v0.16.40–45 依次抽出 `ai_media.py` 与 5 个业务蓝图——`invoice_api` 4 路由、`debts_api` 7 路由、`fixed_deposits_api` 4 路由、`icons_api` 6 路由、`contacts_api` 4 路由；行为逐行等价，鉴权仍由 `app.py` 的 `before_request` 统一处理，47 项回归测试护航） | 路由可读，组合根变薄 |
 | 2 | 在 `database.py` 外提 `UnitOfWork` / Repository 接口，保留现有 SQL 兼容层 | 事务边界显式化，便于测试 |
 | 3 | 把 Prompt、归一化、ASR/视觉适配拆成独立 AI 子域，补契约测试 | 模型输出与写库解耦 |
 | 4 | 引入 Redis 缓存 + 共享代际号，再放开多 worker | 消除单进程部署约束 |
@@ -235,16 +236,22 @@ sequenceDiagram
 
 | 文件 | 关键位置 | 支撑结论 |
 | --- | --- | --- |
-| `app.py` | 56–93、163–180、296–324 | Flask 实例、缓存初始化、建表、蓝图注册、访问密码与 JWT 守卫 |
-| `app.py` | 662–712、1307–1367 | 登录签发 JWT；普通记账校验与写库 |
-| `app.py` | 1896–2118、2386–2518 | AI 文字/SSE、截图识别落库链路 |
-| `app.py` | 2988–3149、6254–6288、7794–7831 | 导入、统计缓存、写后失效兜底、CSV 导出 |
-| `database.py` | 209–277、619–717 | 连接层、用户上下文、余额影响与事务内应用 |
-| `database.py` | 5701–5969、6343–6448 | 增改删账目与统计/趋势取数 |
-| `ai_service.py` | 201–453、1558–1682、2434–2692 | 文本/视觉 Prompt、意图路由、归一化与解析入口 |
-| `cache_ext.py` | 1–25、63–204 | 进程内缓存、代际号、按 uid 缓存与失效 |
-| `invoice_api.py` | 1–98 | 模块化第一步：发票 4 路由 + `math.isfinite` 金额校验，蓝图注册见 `app.py` |
-| `static/auth-v012.js` | 1–108 | fetch 包装注入 Bearer JWT 与 401 守卫 |
-| `static/script.js` | 1018–1057、4205–4224、13970–14006、15927–16060 | API 封装、图表渲染、CSV 导出、AI SSE 消费 |
-| `Dockerfile` / `requirements.txt` | 32–39 / 1–25 | 单 worker gthread 约束与依赖清单 |
+| `app.py` | 顶部常量与蓝图注册；`_access_guard` / `_identity_guard`（`before_request`） | Flask 实例、缓存初始化、建表、蓝图注册、访问密码与 JWT 守卫 |
+| `app.py` | `auth_login`、`_issue_token`；`create_record`、`_parse_record` | 登录签发 JWT；普通记账校验与写库 |
+| `app.py` | `create_record_by_ai` / `create_record_by_ai_stream`；`create_record_by_ai_image` | AI 文字/SSE、截图识别落库链路 |
+| `app.py` | `import_parse` / `import_confirm`；`_invalidate_caches_after_write`；`export_records` | 导入、统计缓存、写后失效兜底、CSV 导出 |
+| `database.py` | `get_conn`、`_uid`、`_balance_effects`、`_apply_effects`、`_transfer_problem` | 连接层、用户上下文、余额影响与事务内应用 |
+| `database.py` | `add_record` / `update_record` / `delete_record` / `soft_delete_record`；`get_statistics` / `recent_7_days` | 增改删账目与统计/趋势取数 |
+| `ai_service.py` | `SYSTEM_PROMPT` / `VISION_PROMPT`；`_build_messages`、`_chat`；`parse_intent` / `parse_image` | 文本/视觉 Prompt、意图路由、归一化与解析入口 |
+| `cache_ext.py` | `CACHE_TIMEOUT`、`_generation_file` / `_bump_generation`、`statistics_data` / `recent_7_days_data`、`invalidate_record_caches` | 进程内缓存、代际号、按 uid 缓存与失效 |
+| `ai_media.py` | `_decode_ai_image` / `_compress_ai_image` / `_save_ai_image_to_disk` / `_remove_saved_image` | 截图、借贷凭证、图标共用同一套图片校验与落盘口径 |
+| `invoice_api.py` | `_validate_invoice_payload` + 4 个视图 | 模块化第一步：发票 4 路由 + `math.isfinite` 金额校验 |
+| `debts_api.py` | 7 个视图（借贷 CRUD / 结清 / 还款 / 报销） | 借贷与报销闭环蓝图，凭证截图走 `ai_media` |
+| `fixed_deposits_api.py` | `_validate_fixed_deposit_payload` + 4 个视图 | 定存蓝图：本金/利率/存期上限 + inf/nan 拦截 |
+| `icons_api.py` | 6 个视图（图标库 + 用户图标覆盖） | 图标素材库蓝图：管理员 `?all=1` 与 16×16 下限校验 |
+| `contacts_api.py` | 4 个视图（联系人 CRUD） | 通讯录蓝图：重名 409、字段类型 400 |
+| `tests/` | `conftest.py` + 11 个测试文件（含 `test_refactor_blueprints.py`、`test_ai_closed_loop.py`） | 47 项回归：蓝图契约、AI 闭环（SSE/纠错/截图）、鉴权边界 |
+| `static/auth-v012.js` | `window.fetch` 包装与 401 守卫 | fetch 包装注入 Bearer JWT 与 401 守卫 |
+| `static/script.js` | `api`、`renderCharts`、`exportCsv`、`runAiStream` | API 封装、图表渲染、CSV 导出、AI SSE 消费 |
+| `Dockerfile` / `requirements.txt` | `CMD`（`gunicorn -w 1 --threads 4`）/ 依赖清单 | 单 worker gthread 约束与依赖清单 |
 | `docs/archive/*.mermaid` | 序列图与类图 | 早期设计已确立“before_request 注入 uid → AI 解析 → 分类补建 → add_record”链路 |

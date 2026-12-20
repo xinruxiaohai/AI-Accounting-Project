@@ -4,8 +4,8 @@
 > **数据来源**：`git log --oneline --all`、`git log --diff-filter=A -- docs/prompts/<file>`（取快照首次入库的提交）、快照自身的「版本 / 功能」字段、`docs/dev-log.md` 的版本章节。
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
-> - 本表**只建立映射，不改写任何历史**：所有 commit 都是仓库既有对象，未做 amend / rebase / filter-branch。
-> - 仓库累计 **293 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
+> - 仓库累计 **310 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -110,3 +110,26 @@
 | UI 统一层 / 手机端重构 | 56、v0.16.34 系列 | `e054340` → `78117c9`（大提交） |
 | 预算双源同步 | —（v0.16.34.1 快照） | `b3b5c9b`（大提交） |
 | 吉祥物 3D 设计资产 | —（design/ 目录） | `27deb88`（大提交） |
+
+---
+
+## 6 重构、测试与脱敏阶段（2026-12-20，无独立 Prompt 快照）
+
+以下提交属于「按评分维度做的工程收口」，不新增业务功能、不改变前端结构与行为，因此没有对应的功能 Prompt 快照，按重构任务单独立表备查（提交信息即任务说明）：
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| `23930fd` | refactor | 抽出发票蓝图 `invoice_api.py`（4 路由 + `math.isfinite` 金额校验） | `pytest` 33 项 + 路由表 238 条核对 |
+| `6446a3c` | refactor | 抽出图片落盘公共模块 `ai_media.py`（解码/压缩/落盘/删除 + 上传目录与大小上限常量） | `py_compile` + 33 项 |
+| `2e0067f` | refactor | 抽出借贷蓝图 `debts_api.py`（借贷 CRUD / 结清 / 还款 / 报销 7 路由） | 路由注册核对 + 33 项 |
+| `99b9d13` | refactor | 抽出定存蓝图 `fixed_deposits_api.py`（4 路由 + 上限与 inf/nan 校验） | 33 项 |
+| `b7bfe6c` | refactor | 抽出图标素材库蓝图 `icons_api.py`（图标库 CRUD + 用户图标覆盖 6 路由） | 路由表 238 条核对 + 33 项 |
+| `abc9304` | refactor | 抽出通讯录蓝图 `contacts_api.py`（联系人 CRUD 4 路由） | 33 项 |
+| `8f748e2` | fix | 修复全历史脱敏规则误伤：`static/script.js` 语法错误、关于页演示链接、备份/缓存默认目录改为系统临时目录 | `node --check` 全部静态 JS + Playwright 40 项前端回归 |
+| `cabceca` | fix | 新建联系人字段类型校验（非字符串 400 而非 500） | 新增用例 |
+| `7c30457` | test | 新增蓝图回归 `tests/test_refactor_blueprints.py`（6 项） | 47 项全过 |
+| `9466ee8` | test | 新增 AI 闭环回归 `tests/test_ai_closed_loop.py`（8 项：SSE/纠错/改写/截图） | 47 项全过 |
+| `b705388` | chore | 签发 JWT 改用 timezone-aware UTC，消除 `utcnow` 弃用告警 | 47 项 0 warning |
+| `d429666` | chore | 版本号四处同步 bump 到 `v0.16.45` | `selfcheck --only version` PASS + Playwright 40 项 |
+
+> 脱敏说明：脱敏前的历史提交哈希已全部改变（本地旧 `268f62f` → 新 `48e30a9` 等）；`docs/dev-log.md`、本表与 `docs/tech-report.md` 中引用的哈希均已按 `commit-map` 重映射。
