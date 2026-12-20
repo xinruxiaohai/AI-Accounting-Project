@@ -6,6 +6,8 @@
 
 **在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.49`（线上演示环境 `v0.16.38`，本批重构与修复待在线上重新部署）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
 
+**提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
+
 ## 线上实测（2026-12-20）
 
 | 核验项 | 结果 |
@@ -109,42 +111,44 @@ static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
 tests/                  pytest 回归（62 项，临时空库隔离运行，不碰 records.db）
+tools/quickstart.py     一键本地启动（装依赖 / 生成 .env / 可选写演示数据 / 启动服务）
+tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
 tools/selfcheck.py      项目自查（8 个检查函数：git/版本/隔离/产物/文档等）
 tools/reproduce.py      一键本地自测：语法 + 前端语法 + 自查 + 回归（只读/隔离）
 docs/                   公开文档见 docs/README.md
 ```
 
-## 快速开始（纯操作约 1 分钟，依赖下载占约 49 秒）
+## 10 分钟轻松复现
 
-### 1. 环境准备
+> 目标：不配任何密钥、不装数据库、不用 npm —— 从「打开仓库」到「亲手记一笔 + 跑通全部自测」不超过 10 分钟。
 
-- Python 3.10+（本地默认 SQLite，不需要单独安装数据库）。
-- 可选：Node.js（只用于前端语法检查）；Docker（只用于容器化部署样例，本地复现不需要）。
+### 路线 A：直接看线上（0 分钟）
 
-### 2. 安装依赖
+打开 <https://8.148.195.195> 注册即可体验（线上环境为 `v0.16.38`，本仓库为 `v0.16.49`，差异见「版本」一节）。
 
-在项目根目录执行：
+### 路线 B：本地一条命令（约 1 分钟；全新环境首次装依赖另加约 30–60 秒）
+
+前置只有一项：Python 3.10+。在项目根目录执行：
+
+```bash
+python tools/quickstart.py --demo
+```
+
+这一条命令会依次完成：校验 Python 版本 → 缺依赖时自动执行 `pip install -r requirements.txt` → 没有 `.env` 时从 `.env.example` 复制（所有项都可留空）→ 往本地账本写入演示账号与约 140 条示例账目 → 启动 <http://127.0.0.1:5000> 并打印访问地址。
+
+- **演示账号**：`demo@zhizhang.local` / `Demo@2026!`（只写本地 `records.db`；幂等，重复执行会跳过写入）
+- 不想写演示数据：`python tools/quickstart.py`，打开首页自行注册
+- 只做准备不启动：`python tools/quickstart.py --demo --no-start`
+- 想用独立账本：先设环境变量 `ZHZ_SQLITE_PATH` 指向临时文件，再执行同一条命令
+
+### 路线 C：手动方式（想自己控制 venv / .env）
 
 ```bash
 python -m venv venv
-
-# Windows
-.\venv\Scripts\activate
-# macOS / Linux
-source venv/bin/activate
-
+# Windows: .\venv\Scripts\activate    macOS / Linux: source venv/bin/activate
 pip install -r requirements.txt
-```
-
-### 3. 配置 `.env`
-
-先复制模板：
-
-```bash
-# Windows
-copy .env.example .env
-# macOS / Linux
-cp .env.example .env
+copy .env.example .env      # macOS / Linux: cp .env.example .env
+python app.py
 ```
 
 `.env.example` 已列出全部可选项（全部不填也能启动）：
@@ -181,13 +185,30 @@ XUNFEI_API_SECRET=your_api_secret
 - **都不配也能启动**：模板里的 `your_*` 是占位符，不是真实凭证；未配置、占位未替换或调用失败都会回退到浏览器识别，不影响其他功能。Web Speech 需要 Chrome/Edge 等支持该 API 的浏览器与网络，中文精度和稳定性不如讯飞。
 - 修改 `.env` 后需重启 Flask 进程才会生效；真实密钥不要提交到 Git。
 
-### 4. 启动与体验
+打开 <http://127.0.0.1:5000> 即可体验：首次启动自动建库 `records.db` 并写入默认分类；本机账本与线上环境相互独立。想直接看有数据的界面，可先执行 `python tools/seed_demo.py`（写入与路线 B 相同的演示账号）。
 
-```bash
-python app.py
-```
+### 10 分钟时间表（评委视角）
 
-打开 <http://127.0.0.1:5000>。首次启动会自动建库 `records.db` 并写入默认分类；本机账本与线上环境相互独立，注册后即可体验。
+| 时间 | 做什么 | 命令 / 入口 | 预期看到 |
+| --- | --- | --- | --- |
+| 0:00–1:00 | 读本页「主线」三节 | 本页 | 产品要解决什么问题、闭环怎么转 |
+| 1:00–2:00 | 一条命令启动 | `python tools/quickstart.py --demo` | 终端打印本地地址与演示账号 |
+| 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
+| 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
+| 5:00–7:00 | 跑一键自测 | `python tools/reproduce.py` | `4 步, FAIL 0`，62 项回归通过（约 25–30 秒） |
+| 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
+| 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
+
+### 常见问题（复现排障）
+
+| 现象 | 原因 / 处理 |
+| --- | --- |
+| 提示端口 5000 被占用 | 换端口：把 `app.py` 末尾改为 `app.run(debug=False, port=5001)`，或先结束占用 5000 的进程 |
+| `pip install` 很慢或超时 | 换国内镜像：`python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple` |
+| 没有配置 `ZHIPU_API_KEY` | 正常：手动记账、本地简单句式快记、图表/预算/借贷/导入导出等全部可用；只有复杂 AI 解析、截图识别与账小幽聊天需要 Key |
+| 没装 Node.js / Docker | 不影响：Node 只用于可选的前端语法检查，Docker 只用于容器化部署样例 |
+| 想重置本地账本 | 停止服务后删除项目根目录 `records.db`（可选同时删 `.jwt_secret`），再次启动会自动重建空库 |
+| 想确认不会写线上数据 | 本仓库脚本只读写本机 SQLite；`tests/` 用临时空库，`seed_demo.py` 只写 `ZHZ_SQLITE_PATH` 或本机 `records.db` |
 
 ## 系统容错与降级机制
 
@@ -246,6 +267,7 @@ curl -s http://127.0.0.1:5000/api/version
 | 文档 | 内容 |
 | --- | --- |
 | [docs/README.md](docs/README.md) | 公开文档导航（推荐下一站） |
+| [docs/提交材料对照.md](docs/提交材料对照.md) | 最终提交材料对照：官方 5 项提交物、评分维度自评、数字核对命令 |
 | [docs/architecture.md](docs/architecture.md) | 架构速览（评委 5 分钟版） |
 | [docs/tech-report.md](docs/tech-report.md) | 技术报告：过程与方法、意图控制与证据口径（PDF 版：[docs/tech-report.pdf](docs/tech-report.pdf)） |
 | [docs/commit-prompt-map.md](docs/commit-prompt-map.md) | Prompt 编号 ↔ 功能模块 ↔ Commit 映射（过程溯源） |
