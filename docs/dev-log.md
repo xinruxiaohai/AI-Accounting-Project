@@ -16,7 +16,7 @@
 ————————————————————————
 
 v0.01-DEV 2026-10-25 项目基建与基础 CRUD
-对应提交：54b13fc → da15180
+对应提交：f56bbf0 → 03f9f22
 
 技术路径：
 1. 用 winget 安装 Python 3.12.10。项目根目录建 venv，安装 Flask 3.1.3，依赖锁进 requirements.txt。
@@ -629,24 +629,24 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **AI 图像识别 + 压缩顺序（Agent D）**：VISION_PROMPT 加转账判定、双时间禁令（取转账时间不取收款时间）、人名逐字照抄、category 非空、单号抗干扰、真实图 few-shot + 视觉专用 JSON 容错；5 张真实财付通截图准确率 4/10→10/10。链路改「前端原图直传（readOriginalImageFile）→ 视觉模型识别原图 → 识别成功后服务端 Pillow 压缩落盘（21.2%）」，5MB 改告警线、20MB 硬上限，Pillow 缺失降级原图不回滚账目；端到端 15/15。
 - **投资 K 线（Agent E）**：新增 `/api/invest/kline`（日/周/月 klt=101/102/103、前复权）、`/api/invest/quote`、`POST /api/invest/quotes/sync` + 30 分钟进程缓存 + 东财失败降级 mock（永不 500）；ECharts candlestick + 成交量副图、三周期 Tab、双 Y 轴/tooltip OHLC+涨跌幅/dataZoom、涨红跌绿；30 分钟自动同步（页面隐藏跳过）+ 手动刷新防抖。接口 38/38、uid 隔离与「只改 current_price 不碰余额」断言通过；真机 CDP 待补。
 - **踩坑**：多 agent 并行改同一文件（`ai_service.py`/`app.py`）被覆盖两次——收尾必须 grep 自身标记 + 对方标记双向确认；app.py 图片区与 K 线区共存时，任一 agent 不得整段覆盖对方区块。
-- **版本 / 缓存**：`APP_VERSION_FALLBACK` = v0.15，SW `ai-accounting-v0.15`，模板与 manifest 27 处 `?v=0.15`，旧标记 0；commit `47b50ec` 推 main，云端已部署并核验 `{"version":"v0.15"}`。
+- **版本 / 缓存**：`APP_VERSION_FALLBACK` = v0.15，SW `ai-accounting-v0.15`，模板与 manifest 27 处 `?v=0.15`，旧标记 0；commit `d2381b9` 推 main，云端已部署并核验 `{"version":"v0.15"}`。
 - **依赖**：requirements 新增 `Pillow>=10.0`（不装则压缩降级原图落盘）。
 
 ## v0.15.2（多智能体并行三轮收尾：移动端二级页 / 文本召回 / 图像去重 / 图标体系 / 资产页布局）
 
-- **移动端二级页（Agent A，`587e65e`）**：账户详情不再"在下方堆叠出流水"，改为点账户给 `#page-assets` 加 `.is-account-open`，CSS 把**已有的** `.assets-right` 变 `position:fixed;inset:0;z-index:1052`（复用同一份 DOM，不复制详情页）；`.assets-left` 用 `visibility:hidden` 保高度。返回栈统一收敛到 `history.back()` 单一入口 + `popstate` 判定，连点两次只入栈一层；行内三按钮收敛进 `⋯` 菜单；`.main` 与 `#page-assets` 双滚动容器都记录/恢复。P1 让 `#record-detail-modal`/`#stat-detail-modal` 在 ≤768px 全屏化。32/32 断言。
-- **AI 文本识别（Agent B，`7c5e4f5`）**：账户/联系人召回 83.3%→**100%**（包含关系兜底 + 支付宝余额/屈臣氏 few-shot）；unknown 示例 confidence 95→20；无金额改 `need_confirm` 不 502；多轮补改加 `is_revision` 让 `amount=0` 交后端继承，不猜数。
-- **AI 图像识别 + 去重（Agent D，`48a0e5e`+`12467c0`）**：31 张真实截图 字段级 94.5%→**97.3%**、类型 100%、500/502=0；分类改「闭集白名单（取自 `/api/categories`）+ `_clamp_vision_category()` 确定性收敛」，空 0 / 闭集外 0；`trade_no` 入 VISION 输出并落库（28 位漏位仍 72.2%，读错回落三元组不影响正确性）；去重三层落地：`sha256` exact / 三元组 possible / 单号优先，**实测同一笔截图 dHash=4、不同账单 dHash=0，证明整图相似度不可用作判据**；真浏览器 `DOM.setFileInputFiles` 连传两次 6/6。
-- **图标体系（Agent F，`2d34144`）**：`static/icons/entity/{account,category}/*.svg` 15+60 个本地矢量，微信 `#07c160` 双气泡、支付宝 `#1677ff` 方块为官方 logo；`ENTITY_ICON_FILES` + `iconSrcOf()` + `has-logo/is-tiny`，优先级「用户上传图 > 本地 SVG > 旧 `ICON_PATHS` 兜底（21 key 保留）」；静态断言 11/11、CDP 59/59、entity 图标零 404。
-- **资产页布局修复（Agent G 二轮，`1184858`）**：`#biz-v0151-root` 固定 880px 把 `.assets-split` 挤成 0，1440×900 下「我的账户」整块不可见。修法：≥1024px 时 `#page-assets.active{overflow-y:auto}` + `.assets-split{flex:0 0 auto;height:calc(100vh - var(--topbar-h) - 48px)}`，业务面板顺排到下方由整页滚动揭示；顺带修移动端 `.account-row-sub` 被 `white-space:normal` 拆成「储蓄账/户」。
+- **移动端二级页（Agent A，`12bff12`）**：账户详情不再"在下方堆叠出流水"，改为点账户给 `#page-assets` 加 `.is-account-open`，CSS 把**已有的** `.assets-right` 变 `position:fixed;inset:0;z-index:1052`（复用同一份 DOM，不复制详情页）；`.assets-left` 用 `visibility:hidden` 保高度。返回栈统一收敛到 `history.back()` 单一入口 + `popstate` 判定，连点两次只入栈一层；行内三按钮收敛进 `⋯` 菜单；`.main` 与 `#page-assets` 双滚动容器都记录/恢复。P1 让 `#record-detail-modal`/`#stat-detail-modal` 在 ≤768px 全屏化。32/32 断言。
+- **AI 文本识别（Agent B，`118b7fc`）**：账户/联系人召回 83.3%→**100%**（包含关系兜底 + 支付宝余额/屈臣氏 few-shot）；unknown 示例 confidence 95→20；无金额改 `need_confirm` 不 502；多轮补改加 `is_revision` 让 `amount=0` 交后端继承，不猜数。
+- **AI 图像识别 + 去重（Agent D，`73eedd2`+`6207582`）**：31 张真实截图 字段级 94.5%→**97.3%**、类型 100%、500/502=0；分类改「闭集白名单（取自 `/api/categories`）+ `_clamp_vision_category()` 确定性收敛」，空 0 / 闭集外 0；`trade_no` 入 VISION 输出并落库（28 位漏位仍 72.2%，读错回落三元组不影响正确性）；去重三层落地：`sha256` exact / 三元组 possible / 单号优先，**实测同一笔截图 dHash=4、不同账单 dHash=0，证明整图相似度不可用作判据**；真浏览器 `DOM.setFileInputFiles` 连传两次 6/6。
+- **图标体系（Agent F，`6ff6ba5`）**：`static/icons/entity/{account,category}/*.svg` 15+60 个本地矢量，微信 `#07c160` 双气泡、支付宝 `#1677ff` 方块为官方 logo；`ENTITY_ICON_FILES` + `iconSrcOf()` + `has-logo/is-tiny`，优先级「用户上传图 > 本地 SVG > 旧 `ICON_PATHS` 兜底（21 key 保留）」；静态断言 11/11、CDP 59/59、entity 图标零 404。
+- **资产页布局修复（Agent G 二轮，`441435a`）**：`#biz-v0151-root` 固定 880px 把 `.assets-split` 挤成 0，1440×900 下「我的账户」整块不可见。修法：≥1024px 时 `#page-assets.active{overflow-y:auto}` + `.assets-split{flex:0 0 auto;height:calc(100vh - var(--topbar-h) - 48px)}`，业务面板顺排到下方由整页滚动揭示；顺带修移动端 `.account-row-sub` 被 `white-space:normal` 拆成「储蓄账/户」。
 - **踩坑**：① `.is-entering` 动画的 `transform` 会让 `#page-assets` 成为 `fixed` 包含块，开二级页前必须移除；② `#global-marquee` `z-index:7000` 贴顶 24px，fixed 层需 `--zhz-stack-top-extra` 单独补；③ 手动 patch 模板丢一个 `-->` 会吞掉整段 section；④ `import app` 未设 `ZHZ_SQLITE_PATH` 会重写主库（G/F 各踩一次，均用 `records.db.bak-*` 逐字恢复）；⑤ 多 agent 并行提交导致 `main` 与并行分支分叉，收口必须 ff 对齐后再 bump。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = v0.15.2，SW `ai-accounting-v0.15.2` / `ASSET_VERSION=0.15.2`，模板与 manifest 共 33 处 `?v=0.15.2`，旧串残留 0。
 
 ## v0.15.3（2026-11-18）
 
-- **默认分类扩充（Agent F，`2b13304`）**：`CATEGORY_SEEDS` 8→20 个一级、二级 57 个，`其他` 保持 0 子项兜底；二级子分类在记账浮层加 22px 图标（复用 `entityIconHtml("category", name, 22)`），新增 `show`/`cloud` 两个 twemoji 图标；`CATEGORY_ICON_RULES` 补齐「宠物/演出/洗车/宽带/机票/纸尿裤」等优先规则。收入侧维持 6 条不变（「转账」是 `TRANSFER_CATEGORY` 常量，不是收入分类，刻意不加）。
-- **设置页与主题（Agent A，`fb9b10c`）**：主题从一维 `data-skin` 升级为二维 `data-skin × data-mode`，5 主题 × 2 模式共 10 套令牌（补齐 `midnight+light`、`classic/amber/mint/violet + dark`），正文对比度 12.8–14.7:1；品牌图标由 55 款收敛为 8 款（`logo-main.png` + `logo-theme-1..7.png`），47 个 `brand-*.svg` 删除并加 `brandLogoFile()` 回落；用户端整块移除「权限管理」面板与 `bootPermissions()` 调用（不再请求 `/api/admin/admins`）；设置弹窗 ≥1024 固定 920×680、≤768 全屏（必须同时打平 `.modal-dialog-centered` 的 `min-height`）；侧边栏 5 个导航图标换成可区分的线性图标。
-- **K 线副图修复（Agent E，`8dab683`）**：定位到「偶尔异常」的真因——场外基金走净值聚合，`_aggregate_fund_nav` 里 `volume` 恒为 0，全 0 数据配 `yAxis.scale:true` 被 ECharts 算成 0~1，于是底部出现 `0/0.5/1` 刻度。修法：无成交量时整块不生成副图（grid/xAxis/yAxis/bar 均不落地，dataZoom 只挂主轴），有成交量时副图 `axisLabel.show:false` + `min:0`，grid 按画布实测高度分配，dataZoom 固定底部。基金 41/41 断言、ETF 双图正常。
+- **默认分类扩充（Agent F，`336b6b2`）**：`CATEGORY_SEEDS` 8→20 个一级、二级 57 个，`其他` 保持 0 子项兜底；二级子分类在记账浮层加 22px 图标（复用 `entityIconHtml("category", name, 22)`），新增 `show`/`cloud` 两个 twemoji 图标；`CATEGORY_ICON_RULES` 补齐「宠物/演出/洗车/宽带/机票/纸尿裤」等优先规则。收入侧维持 6 条不变（「转账」是 `TRANSFER_CATEGORY` 常量，不是收入分类，刻意不加）。
+- **设置页与主题（Agent A，`2416af3`）**：主题从一维 `data-skin` 升级为二维 `data-skin × data-mode`，5 主题 × 2 模式共 10 套令牌（补齐 `midnight+light`、`classic/amber/mint/violet + dark`），正文对比度 12.8–14.7:1；品牌图标由 55 款收敛为 8 款（`logo-main.png` + `logo-theme-1..7.png`），47 个 `brand-*.svg` 删除并加 `brandLogoFile()` 回落；用户端整块移除「权限管理」面板与 `bootPermissions()` 调用（不再请求 `/api/admin/admins`）；设置弹窗 ≥1024 固定 920×680、≤768 全屏（必须同时打平 `.modal-dialog-centered` 的 `min-height`）；侧边栏 5 个导航图标换成可区分的线性图标。
+- **K 线副图修复（Agent E，`645db1b`）**：定位到「偶尔异常」的真因——场外基金走净值聚合，`_aggregate_fund_nav` 里 `volume` 恒为 0，全 0 数据配 `yAxis.scale:true` 被 ECharts 算成 0~1，于是底部出现 `0/0.5/1` 刻度。修法：无成交量时整块不生成副图（grid/xAxis/yAxis/bar 均不落地，dataZoom 只挂主轴），有成交量时副图 `axisLabel.show:false` + `min:0`，grid 按画布实测高度分配，dataZoom 固定底部。基金 41/41 断言、ETF 双图正常。
 - **存量用户分类补种（协调方）**：v0.14.0 的补种标记已用过一次，20 组新分类对存量用户不可见（终审阻断项 B-2）。新增 `_migrate_v0153_new_categories()` + `schema_migrations.taxonomy_v0153` 标记，**只补 `V0153_NEW_DEFAULT_CATEGORIES` 里的名字**，不重跑全量补种（否则用户删掉的旧分类会复活）；新行 `sort_order` 按 id 回填。隔离库实测：uid1/90/93 一级 9→21、uid76 8→20，二次运行 0 条（幂等），主库 md5 不变。
 - **迁移备份目录平台化（协调方）**：`MIGRATION_BACKUP_DIR` 原写死 `<LOCAL_WORKDIR>/temp/db-backup`，Linux 云端建出字面量目录且备份从不落地。改为 `ZHZ_MIGRATION_BACKUP_DIR` 可覆盖、POSIX 默认 `/opt/backups/db`、Windows 维持原路径。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK=v0.15.3`、SW `ai-accounting-v0.15.3`、`ASSET_VERSION=0.15.3`、49 处 `?v=0.15.3`、`docker-compose` 镜像标签同步，旧 `?v=0.15.2` 残留 0。
@@ -664,43 +664,43 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 ## v0.16（2026-12-04 · 对标木桐记补齐 7 项功能）
 
 - **功能要点**：标签 / 预算 / 分账 / 分期 / 合并 / 首页卡片 / 退款七项记账能力落地；同批补齐记一笔常用金额与最近分类、账单筛选 chip 与单边金额筛选、移动端账单卡片流、图表视图记忆与"较上期"对比及全屏查看、借贷 / 定存 / 发票台账、手机端 8 项 UI 修复。
-- **验收**：发版提交 `c416d6c` 入库；功能点对照本系列逐版本记录核对，版本四项一致。
+- **验收**：发版提交 `faf9281` 入库；功能点对照本系列逐版本记录核对，版本四项一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16`，SW `CACHE_NAME` = `ai-accounting-v0.16`，`ASSET_VERSION` = `0.16`，模板 / manifest `?v=0.16`。
 
 ## v0.16.1（2026-12-05 · 移动端地址与校验提示修正）
 
 - **功能要点**：移动端默认 API 地址改为新服务器；本地校验失败提示不再拼网络错误文案（`toastValidation` + exclusive 屏蔽随机副文案）；发票台账汇总条类名统一。
-- **验收**：提交 `a51bf94`、`61e5da7` 后由 `e1927ac` 发版；提交说明明确以「一次刷新生效」为发版检查目标，四项已从提交核对一致。
+- **验收**：提交 `0403ea2`、`cd2c0a4` 后由 `75fb1f7` 发版；提交说明明确以「一次刷新生效」为发版检查目标，四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.1`，SW `CACHE_NAME` = `ai-accounting-v0.16.1`，`ASSET_VERSION` = `0.16.1`，模板 / manifest `?v=0.16.1`。
 
 ## v0.16.2（2026-12-05 · 投资总览上线）
 
 - **功能要点**：新增投资总览聚合能力，"我的"页加入口与弹窗，展示市值 / 成本 / 盈亏 / 账户分组 / 持仓明细，遵循国内习惯涨红跌绿。
-- **验收**：功能提交 `f38ef0c`，发版提交 `a7e0d6d` 说明 CACHE_NAME / ASSET_VERSION / 全站 `?v=` 同步；四项已从提交核对一致。
+- **验收**：功能提交 `ef4b565`，发版提交 `ba228f3` 说明 CACHE_NAME / ASSET_VERSION / 全站 `?v=` 同步；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.2`，SW `CACHE_NAME` = `ai-accounting-v0.16.2`，`ASSET_VERSION` = `0.16.2`，模板 / manifest `?v=0.16.2`。
 
 ## v0.16.3（2026-12-05 · 账小幽交互上线）
 
 - **功能要点**：吉祥物设计稿定稿（Z+4 复合品牌标、圆钝矮耳、小椭圆鼓包手、5.5px 描边、三姿态）；聊天接口复用记账语言模型自由对话、不落库；交互集成气泡头像 / 聊天面板 / 抚摸 / 拖拽 / 四套表情 / 设置项 / 主题适配 / AI 按钮跟主题。
-- **验收**：设计 `539a403`、接口 `9572fc7`、造型 `aa54fd0`、集成 `b52ab53` 后由 `79706f3` 发版；四项已从提交核对一致。
+- **验收**：设计 `4de0668`、接口 `38e7d01`、造型 `76fc11e`、集成 `e70426e` 后由 `5930e4e` 发版；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.3`，SW `CACHE_NAME` = `ai-accounting-v0.16.3`，`ASSET_VERSION` = `0.16.3`，模板 / manifest `?v=0.16.3`。
 
 ## v0.16.4（2026-12-05 · FAB 定稿造型 + 大小调节修复）
 
 - **功能要点**：悬浮按钮换定稿完整造型（手 + Z4 胸标 + 细描边）；大小调节 40/48/54 改走变量，刷新后设置保持。
-- **验收**：功能提交 `682b936`，发版提交 `75320aa` 说明全站 `?v=` 同步；四项已从提交核对一致。
+- **验收**：功能提交 `06122c0`，发版提交 `270eacc` 说明全站 `?v=` 同步；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.4`，SW `CACHE_NAME` = `ai-accounting-v0.16.4`，`ASSET_VERSION` = `0.16.4`，模板 / manifest `?v=0.16.4`。
 
 ## v0.16.5（2026-12-06 · 造型统一与后端加固）
 
 - **功能要点**：造型统一、细描边、青绿胸标、暗色对比度修复、表情线条收细；尺寸按视口比例缩放且 resize 幂等；面板关闭 / 右键降透明；聊天后端加 10/min、60/h、并发 2 限制、502 分层错误与双桶重试。
-- **验收**：功能提交 `f3e7031`，发版提交 `4f0b922` 说明 CACHE_NAME / ASSET_VERSION / 全站 `?v=` 同步；四项已从提交核对一致。
+- **验收**：功能提交 `5fefdb7`，发版提交 `63c1fb5` 说明 CACHE_NAME / ASSET_VERSION / 全站 `?v=` 同步；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.5`，SW `CACHE_NAME` = `ai-accounting-v0.16.5`，`ASSET_VERSION` = `0.16.5`，模板 / manifest `?v=0.16.5`。
 
 ## v0.16.6（2026-12-06 · 发现性、对话式记账与无障碍）
 
 - **功能要点**：首次展开一次性手势引导（7 天过期）；移动端四入口径向短标签；设置页账小幽分组前置；读屏状态播报与键盘替代操作；对话式记账先解析预览、用户确认才写库，confidence<70 黄牌提示；聊天本地持久化 16 轮、预算情境白名单；待机立体旋转；后端 parse-record 零写库、非 JSON 降级闲聊、429 加 code。
-- **验收**：功能提交 `6a9741d`，发版提交 `c73b897`；四项已从提交核对一致。
+- **验收**：功能提交 `4339647`，发版提交 `1fde733`；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.6`，SW `CACHE_NAME` = `ai-accounting-v0.16.6`，`ASSET_VERSION` = `0.16.6`，模板 / manifest `?v=0.16.6`。
 
 > `0.16.7` / `0.16.8` 为跳号，未单独发版；版本序列从 `v0.16.6` 直接到 `v0.16.9`。
@@ -708,103 +708,103 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 ## v0.16.9（2026-12-06 · 真实数据流式聊天与传图记账）
 
 - **功能要点**：聊天接入真实账目事实块与首页预算，逐字流式输出；立体侧转；传图记账；吉祥物尺寸无级调节；设置二级导航。
-- **验收**：提交 `47554aa` 直接携带版本号；四项已从提交核对一致。
+- **验收**：提交 `dbc23b1` 直接携带版本号；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.9`，SW `CACHE_NAME` = `ai-accounting-v0.16.9`，`ASSET_VERSION` = `0.16.9`，模板 / manifest `?v=0.16.9`。
 
 ## v0.16.10（2026-12-06 · 真 3D 吉祥物与图片面板）
 
 - **功能要点**：真 WebGL 3D 形象（胸标 Z+4 浮雕、耳内淡薄荷）；FAB / 聊天头像按设计稿补色；手机端四按钮改球心等距圆环，修复按钮错位；应用内图片选择器（白名单 + multiple + objectURL 容错）。
-- **验收**：提交 `c0ce984` 说明全站版本号与 CACHE_NAME / ASSET_VERSION 同步；四项已从提交核对一致。
+- **验收**：提交 `8793393` 说明全站版本号与 CACHE_NAME / ASSET_VERSION 同步；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.10`，SW `CACHE_NAME` = `ai-accounting-v0.16.10`，`ASSET_VERSION` = `0.16.10`，模板 / manifest `?v=0.16.10`。
 
 ## v0.16.11（2026-12-07 · 修复吉祥物发灰）
 
 - **功能要点**：3D 待机暖光导致白身渲成米灰（225,220,212）；身体渐变硬编码设计稿色并去主题变量，关闭 3D 待机、恒显 SVG，去亮度 / 灰影 / 降透明。
-- **验收**：提交 `9198b40` 记录修复后身体中心 RGB 255,255,255，与设计稿通道差 0，V8 独立 19 项全过；四项已从提交核对一致。
+- **验收**：提交 `845bad4` 记录修复后身体中心 RGB 255,255,255，与设计稿通道差 0，V8 独立 19 项全过；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.11`，SW `CACHE_NAME` = `ai-accounting-v0.16.11`，`ASSET_VERSION` = `0.16.11`，模板 / manifest `?v=0.16.11`。
 
 ## v0.16.12（2026-12-07 · 恢复扇形四入口）
 
 - **功能要点**：恢复左上 90° 固定偏移表（正左 / 左上 30° / 上偏左 60° / 正上），删掉 8 方向评分布局；改圆形最小间隔判据，避免按钮叠在一起；聊天徽标恢复 18px 小圆标并用 CSS calc 固定在球右上 6px，热区 44px。
-- **验收**：提交 `1552d7f` 记录 app.py / service-worker.js / index / admin 同步；四项已从提交核对一致。
+- **验收**：提交 `2c199be` 记录 app.py / service-worker.js / index / admin 同步；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.12`，SW `CACHE_NAME` = `ai-accounting-v0.16.12`，`ASSET_VERSION` = `0.16.12`，模板 / manifest `?v=0.16.12`。
 
 ## v0.16.13（2026-12-07 · 扇形收紧与底部导航避让）
 
 - **功能要点**：半径改为按相邻 30° 弦长加约 0.22 倍球径计算（桌面空隙 108px→61px，手机 55px→46px）；按钮比例 0.6→0.78、下限 34→36（手机 34→43px，桌面 50→64px）；`mascotClamp` 计入底部导航高度。
-- **验收**：提交 `7415577` 实测 200% 档球底 779.5 < 导航顶 785；四项已从提交核对一致。
+- **验收**：提交 `3c94ccd` 实测 200% 档球底 779.5 < 导航顶 785；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.13`，SW `CACHE_NAME` = `ai-accounting-v0.16.13`，`ASSET_VERSION` = `0.16.13`，模板 / manifest `?v=0.16.13`。
 
 ## v0.16.14（2026-12-07 · 提示气泡跟随定位）
 
 - **功能要点**：按吉祥物圆心与按钮矩形算四向候选位，夹进视口并避开球体；气泡栈改 JS 写 left/top，短句不再拉伸；手机气泡 328px→258px。
-- **验收**：提交 `6afa39f` 记录 Node mock DOM 跑 5 视口 × 5 球位 × 2 气泡高度 = 50 组，断言「在视口内 / 不压幽灵 / 距球 ≤20px」50/50 PASS；四项已从提交核对一致。
+- **验收**：提交 `34198ce` 记录 Node mock DOM 跑 5 视口 × 5 球位 × 2 气泡高度 = 50 组，断言「在视口内 / 不压幽灵 / 距球 ≤20px」50/50 PASS；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.14`，SW `CACHE_NAME` = `ai-accounting-v0.16.14`，`ASSET_VERSION` = `0.16.14`，模板 / manifest `?v=0.16.14`。
 
 ## v0.16.15（2026-12-07 · 公告横幅与桌面首击修复）
 
 - **功能要点**：首页公告横幅收起态一行 + 详情展开，文案与 `docs/停服公告.md` 逐字一致，收起态用会话存储记忆并补焦点管理；修复桌面 hover 已展开时首次点击误收起；清理 5 个扇面死函数、3 个死字段及被覆盖的样式规则（约 68 行）。
-- **验收**：提交 `fe433f4` 说明交接文档上传清单 8→10（补 style.css / script.js）；四项已从提交核对一致。
+- **验收**：提交 `23ff2f6` 说明交接文档上传清单 8→10（补 style.css / script.js）；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.15`，SW `CACHE_NAME` = `ai-accounting-v0.16.15`，`ASSET_VERSION` = `0.16.15`，模板 / manifest `?v=0.16.15`。
 
 ## v0.16.16（2026-12-07 · 聊天徽标可发现性）
 
 - **功能要点**：首访徽标呼吸两次 + 渐隐光环（一次性标记，reduced-motion 静态光环）；AI 主动消息 / 长任务完成时显示数字角标，点开清空；补 aria 属性和焦点归还；C1 验收 P2 把 `chatHintPulse` 改用 `transform: scale`，避免与 hover 缩放相乘。
-- **验收**：提交 `8e9777f` 记录三条红线未碰（无圆环、徽标仍 CSS 固定、球不自由拖拽），几何四函数与公告横幅未动；四项已从提交核对一致。
+- **验收**：提交 `005b3bc` 记录三条红线未碰（无圆环、徽标仍 CSS 固定、球不自由拖拽），几何四函数与公告横幅未动；四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.16`，SW `CACHE_NAME` = `ai-accounting-v0.16.16`，`ASSET_VERSION` = `0.16.16`，模板 / manifest `?v=0.16.16`。
 
 ## v0.16.17（2026-12-08 · 语音记账、流式 UI、高级看板与成本文档）
 
 - **功能要点**：麦克风入口 + 语音转文字填入输入框（不自动入账）；打字机式流式回复；预算卡"距离月底还有 X 天，今日建议消费不超过 Y 元"动态提示、消费人格标签、图表月底预测虚线；补充 `docs/cost-analysis.md` 成本口径文档。
-- **验收**：发版提交 `4bb09dd` 入库；本系列最新已发布版本，四项已从提交核对一致。
+- **验收**：发版提交 `17a7fdc` 入库；本系列最新已发布版本，四项已从提交核对一致。
 - **版本 / 缓存**：`APP_VERSION_FALLBACK` = `v0.16.17`，SW `CACHE_NAME` = `ai-accounting-v0.16.17`，`ASSET_VERSION` = `0.16.17`，模板 / manifest `?v=0.16.17`。
 
 ## v0.16.18（2026-12-08 · 讯飞 WAV 全链路与公告形态）
 
 - **功能要点**：语音从浏览器录音重采样为 16kHz/16bit/mono WAV，后端接讯飞 IAT，识别文字只填输入框、用户确认才入账；补齐用户版更新公告。补丁 `.18.1` 把停服公告从整块横幅改为单行滚动通知，避免长期占首屏。
-- **验收**：提交 `b8ef633` / `24c3960`；语音全链路证据见 `docs/语音记账交付报告-v0.16.19.5.md`。
+- **验收**：提交 `98d8670` / `7ddebdb`；语音全链路证据见 `docs/语音记账交付报告-v0.16.19.5.md`。
 - **版本 / 缓存**：四处版本位均同步 `0.16.18` / `0.16.18.1`。
 
 ## v0.16.19（2026-12-08 · AI 功能设置与语音可见性）
 
 - **功能要点**：新增 AI 功能设置面板，聊天面板加大，聊天语音与识别文字状态条可见；修讯飞 IAT v2 帧格式与 WAV 头剥离、错误码透传（`.19.1`）；气泡贴球对齐由 197px 修到 12px（`.19.2`）；金额改 Barlow 字体、手机底部中央加严格居中的记账键（`.19.4`）。补丁 `.19.5` 修 AI 弹窗语音按钮上半部按不住：状态条常驻占位 + `setPointerCapture` + `pointerleave` 12px 容差，五个高度点全部可录、按钮位移 0。
-- **验收**：提交 `1dcaa9a` / `c566baa` / `0eb8ccb` / `5bf2a45` / `cd2fd8d`；独立浏览器验收 11/11，真实讯飞音频闭环非 mock。
+- **验收**：提交 `9508c95` / `95f2be5` / `a4bdec6` / `22f52db` / `7d6b32e`；独立浏览器验收 11/11，真实讯飞音频闭环非 mock。
 - **版本 / 缓存**：四处版本位同步到 `0.16.19.5`。
 
 ## v0.16.20（2026-12-08 · 财务洞察与月度结单）
 
 - **功能要点**：新增商业级财务洞察报表（趋势预测、6 月对比、桑基图、消费人格卡）与沉浸式月度结单、一键导出 PNG。
-- **验收**：提交 `1ede42d`；图表与结单均按双端截图逐项核对。
+- **验收**：提交 `a6580b2`；图表与结单均按双端截图逐项核对。
 - **版本 / 缓存**：四处版本位同步 `0.16.20`。
 
 ## v0.16.21（2026-12-08 · 全站统计口径统一）
 
 - **功能要点**：账单「不计入收支」后全站统计口径一致；手动账隐藏 AI 纠错入口；关闭叉左对齐、入口卡增密、通讯录内新增、结单风格统一、饼图环形切换、翻页快捷键、吉祥物嘴 logo 分离、说话动画按输出触发、公告并入黄条、账小幽只讲近 6 月事实。补丁 `.21.1` 修小头像嘴 logo 净距到 2px+，并让月份范围表述与真实数据一致。
-- **验收**：提交 `7b38eae` / `66bfd1e` / `0c58617`；移除未引用的 `motion-v0154.*`（本地保留、页面零加载）。
+- **验收**：提交 `cbee495` / `ede21c5` / `2389f35`；移除未引用的 `motion-v0154.*`（本地保留、页面零加载）。
 - **版本 / 缓存**：四处版本位同步到 `0.16.21.1`。
 
 ## v0.16.22（2026-12-09 · 卡片体系与封面）
 
 - **功能要点**：我的页卡片统一、结单改 720×900 小窗、攒钱省钱目标与首付去硬编码、借贷汇总卡三态切换、整卡可点、八款官方封面可由用户直接点击设置、跑马灯回归管理端。
-- **验收**：提交 `9fcd2ca`；卡片等高校验 0px 偏差。
+- **验收**：提交 `79dde55`；卡片等高校验 0px 偏差。
 - **版本 / 缓存**：四处版本位同步 `0.16.22`。
 
 ## v0.16.23（2026-12-09 · 资产与订阅扩展）
 
 - **功能要点**：黄金每日金价、订阅自动扣款与 5 天提醒、日程农历与节假日、账户三类型（普通/信贷/亲情）、投资收益卡、资产明细浮层、账户管理表单与编辑卡片布局。补丁 `.23.1` 修账户余额提示三态（普通账户不再误显亲情文案）、切换即时刷新，并把黄金/投资收益卡注册进封面库。
-- **验收**：提交 `1a8e47e` / `c951d1c`；双端 DOM 断言无 4xx/5xx。
+- **验收**：提交 `7b1a42d` / `5985737`；双端 DOM 断言无 4xx/5xx。
 - **版本 / 缓存**：四处版本位同步到 `0.16.23.1`。
 
 ## v0.16.25（2026-12-09 · 手机端重排与账小幽治理）
 
 - **功能要点**：按竞品规范重排手机端（一屏入口 4.5→15）、深色模式对比度修复、账小幽 P1/P2/P3 治理（编造金额硬校验、prompt 示例泄漏、占位符白名单与口令复述）、日历农历与白边修复。U14「滚动收菜单」维持现状。
-- **验收**：提交 `f0300a8`；M2 独立验收深色 P0 修复后复验通过。
+- **验收**：提交 `7f47ad2`；M2 独立验收深色 P0 修复后复验通过。
 - **版本 / 缓存**：四处版本位同步 `0.16.25`。
 
 ## v0.16.26（2026-12-09 · 五卡封面与避让）
 
 - **功能要点**：结单/黄金/投资收益封面入口补齐，五卡全通；根治 `background` 简写 + `!important` 静默覆盖背景图（同一坑出现 4 次）；资产 hero 改暖琥珀；吉祥物静止态按遮挡降透明、滚动态淡出并保留四护栏；双 ¥ 符号与触控 44px。
-- **验收**：提交 `8dc481b`；F1 终验 27/27 PASS，线上 `/api/version` = v0.16.26，主库 sha256 `b3a71862…a5c557` 零变化。
+- **验收**：提交 `7a6f2fb`；F1 终验 27/27 PASS，线上 `/api/version` = v0.16.26，主库 sha256 `b3a71862…a5c557` 零变化。
 - **版本 / 缓存**：四处版本位同步 `0.16.26`。
 
 ## v0.16.27（2026-12-10 · 多币种、投资收益历史、手机端收口）
@@ -990,25 +990,25 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **附带修复（验收时发现）**：`.bills-tree-all` **完全没有 CSS 定义**、`.bills-tree-year-head` 漏了 `border:0`/`background`，两个都落到浏览器默认「2px outset + ButtonFace 灰底」。补齐后全站扫「默认样式按钮」= **0**。
 - **验收**：verify_dual 17/19（2 项为我脚本误报：在 charts 页测 home 元素、第 6 项被 overflow 祖先裁剪），verify_dual2 用正确方法复验**真溢出 0 / 横滑可用**；多币种回归 CNY ¥736,298.30 与 USD $110,363.75/$41,343.53 双通过、7 canvas、0 JS 错误；selfcheck 0 FAIL。
 - **版本 / 缓存**：四段式补丁 `v0.16.32.14`，四处版本位同步（bump 脚本内置旧版本串再次失效，改用精确替换）。
-- **v0.16.32.17（2026-12-16 18:20 上线，commit `c649d6a`）**：网页端 .15→.17 三连发：首页默认顺序改为「本月收支→近7天→预算→图表→全部账单→日历」且加常驻账单按钮（手机热区 44px）；手机记账弹窗紧凑化 + 键盘首次点击错位修复 + 账单月树去 336px 最小高度 + AI 快记 44px；离线冷启动不再把离线误报空账本（hero 显示「—」、列表提示联网、联网后自动恢复）；首页支出金额与币种符号共用汇率（`formatHeroExpense`/`__heroExpenseCny`），隐藏金额时停止数字动画防覆盖；selfcheck 0 FAIL，Q3 真浏览器 CNY ¥163.50 / USD $24.44 双通、0 JS 错误；`git archive HEAD` 部署，线上 `/api/version` = v0.16.32.17、6 文件 md5 一致、JWT 密钥未变、records 1969 条/integrity=ok（部署前后一致，SQLite 内部页变化导致 db sha 变动），备份 `/opt/backups/pre_v0.16.32.17_20261216-181554.tgz`，本地 main 领先 origin 4 提交未 push。
-- **v0.16.34（2026-12-18 01:25 上线，commit `9b0749c`）**：商业级 UI 统一层。GPT 落盘合入（图标预览库重构 + 手机端设置全屏子页，commit `13934ef`）；新增 `static/ui-v032.css`（最后加载，586 行）：令牌（圆角/阴影/焦点环/动效/品牌渐变）、侧栏顶栏、面板卡片、按钮/表单/表格、弹窗、Toast/空态、深浅双主题（`[data-theme=dark]` + `[data-mode=dark]` 双写）、`prefers-reduced-motion` 降级、手机 ≤768 触控热区（伪元素扩 44px）；对比度修正：`.btn-outline-primary` #0d6efd(3.7:1)→#1d4ed8、`.btn-outline-secondary` #6c757d→#475569（深色 #cbd5e1），并去掉 `.btn-light` 背景覆盖；hover 位移只在 `(hover:hover)` 生效；SW 预缓存清单加 ui-v032.css；版本四处 bump v0.16.33.3→v0.16.34。验收：selfcheck 10 项 0 FAIL；8 视口×浅/深×6 页 96 行审计 0 控制台错误 / 0 横向溢出 / 0 低对比度 / 0 触控热区不足 / 文字重叠 20（均为既有：预算改按钮文本裁切、资产页数字滚动双层、toast 文案箭头）；改前基线留 temp/20261217_UI升级/base。部署：备份 `/opt/backups/pre_v0.16.34_20261218-012420.tgz`，records.db sha256 `2ec9635b…`，记录 1972/用户 6/integrity ok 前后一致，JWT md5 `d36e60ac…` 未变，5 个改动文件本地/线上 md5 一致，线上 /api/version=v0.16.34。
-- **v0.16.34.1（2026-12-18 02:05 上线，commit `d776e49`）**：E2 遗留 P2 预算双源同步——`saveBudget()` 写 localStorage 后同步 `POST /api/budgets {scope:'total',period:'YYYY-MM',amount}`，`refresh()` 末尾 `syncBudgetFromServer()` 读 `/api/budgets/status` 的 `total.has_budget/amount` 覆盖 localStorage 并重绘（离线/无预算回退 localStorage，纯前端、不改表结构）；账单页月度分组行对比度 #64748b→#556274（浅色 4.34→5.4:1）。实测：saveBudget→服务端 amount=1234、重载后服务端值覆盖旧 localStorage(999→1234)；selfcheck 0 FAIL；8 视口 quick 审计 0 控制台错误/0 溢出/0 低对比度（残留 48 裁切 + 8 重叠 + 98 小热区为既有：日历格 40px 宽几何约束、预算改按钮文本、吉祥物气泡）。部署：备份 `/opt/backups/pre_v0.16.34.1_20261218-020503.tgz`，6 文件本地/线上 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.1。
-- **v0.16.34.2（2026-12-18 08:57 上线，commit `4766a6e`）**：弹窗统一层。37 个弹窗 × 2 视口（390/1440）逐个打开审计（只测弹窗内部）：0 溢出/0 裁切/0 控制台错误；修 `.profile-logout` 橙底白字 2.26→AA（#c2410c/#9a3412 渐变）、弹窗按钮（.modal .btn/.app-modal .btn/.btn-close/.settings-tab/.debt-filter-chip/.cat-op/.cat-del/.settings-forgot-link/.app-modal-close）手机 44px 伪元素热区、弹窗输入框/下拉 min-height 44；账单年月树 .feed-year/.feed-month/.feed-day + .pager-btn 44px 热区。审计残留：弹窗 small 167→22、overlap 12（record-modal 数字键盘/滚动遮挡、settings-modal 2）、页面 quick 审计 0 溢出/0 裁切/0 重叠/0 低对比度（small 62 全为日历格 40px 宽，touch-target-v031 已注明的几何约束）。部署：备份 `/opt/backups/pre_v0.16.34.2_20261218-085636.tgz`，5 文件 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.2。
-- **v0.16.34.3（2026-12-18 10:20 上线，commit `773f7ab`）**：优化收口。① 弹窗残留小热区 22→4→0（持仓下拉/余额勾选/分类禁用区开关/个人中心编辑复制/主题胶囊/记账账户下拉/mtc-chip-new/cur-pref-select/自定义开关 label 扩 44px 命中区，只扩命中不改视觉）；② 对比度补漏：`.btn-outline-warning` 黄字 1.63:1→#92400e(AA)、记账分段未选中态 #64748b(4.34)→#556274(5.4)；③ 审计脚本校准（排除 opacity0/pointer-events:none/1px/visually-hidden/btn-check 隐藏控件、FAB 浮层与跨滚动区重叠假阳性）；④ 核心流程 E2E `e2e_core.py` **22/22 PASS**（登录/六页/记一笔/编辑/删除/回收站/预算读写/导出/搜索/图表/日历/设置全屏页/账户详情抽屉/0 控制台错误，隔离库 + teardown）；⑤ 测试数据修复：fixture 库现金账户 balance=-inf（致 JSON 解析失败、账户列表卡加载）修 0。验收：8 视口×浅深×6 页 96 行 0 溢出/0 裁切/0 重叠/0 低对比度/0 错误；37 弹窗×2 视口 0 溢出/0 裁切/0 低对比度/0 热区/0 错误（残留 8 重叠=record-modal 键盘吸底覆盖分类区 + settings-modal，既有交互，非本次引入）；selfcheck 0 FAIL；node/AST 通过。
-- **v0.16.34.4（2026-12-18 13:05 上线，commit `4ff9e26`）**：GPT 落盘合入分类图标预览修复（纯前端渲染逻辑，保存逻辑未动）。改 `entityIconHtml` 加 `useDefault` 参数（预览系统默认时跳过已应用自定义图标）、`guardIconImage` 加 onDegrade 回调、`fillIconPreviewSlot` 改为只替换仍属于本轮选项的节点（防异步竞态回退错图）、`renderIconPreview` 统一三槽渲染（左侧选中图标 / 右侧分类下拉选分类时显示该分类当前实际图标，坏图回退到该对象系统默认 SVG 并提示）。四关验收：A 静态（diff 只在 static/script.js，node --check 过，版本未动）；B 真机（桌面 1440 + 手机 390 默认预览/选图标/分类预览/文案同步/坏图回退三槽有图形、0 横向溢出、0 JS 错误，14 项断言全 PASS）；C 证据（GPT results.json + 截图核对）；D 盲评低风险未开。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.4_20261218-130509.tgz`，5 文件 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.4。
-- **v0.16.34.5（2026-12-18 13:40 上线，commit `0c78066`）**：① 删除系统图标「v0123图标」（生产库 icons 1→0，无用户引用，删除前备份 `/opt/backups/records.db.bak-delicon-20261218-133827`，records 1972 不变、integrity ok）；② 手机吉祥物 FAB 小按钮错位修复——根因是 v0.16.34.3 优化时给 `.fab-action` 误加 `position:relative`（ui-v032.css 第 15/20 节热区扩区），使四枚按钮从 absolute 同心退化为文档流纵向堆叠（offsetTop 8/48/88/128），JS 扇面 transform 叠加错位；移除该规则后四枚恢复 absolute 同心，另加 `mascotFanBottomInset()` 让手机档避开 61px 底部 tab 栏。真机 390×844 四页（charts/home/assets/bills）实测：0 重叠 / 0 压 tab 栏 / 0 出界，四枚对称分布（record 正左 / ai 左上 / shot 右上 / help 左下）。E2E 22/22 PASS，selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.5_20261218-134022.tgz`，5 文件 md5 一致，JWT md5 未变，线上 /api/version=v0.16.34.5。
+- **v0.16.32.17（2026-12-16 18:20 上线，commit `f0fba6b`）**：网页端 .15→.17 三连发：首页默认顺序改为「本月收支→近7天→预算→图表→全部账单→日历」且加常驻账单按钮（手机热区 44px）；手机记账弹窗紧凑化 + 键盘首次点击错位修复 + 账单月树去 336px 最小高度 + AI 快记 44px；离线冷启动不再把离线误报空账本（hero 显示「—」、列表提示联网、联网后自动恢复）；首页支出金额与币种符号共用汇率（`formatHeroExpense`/`__heroExpenseCny`），隐藏金额时停止数字动画防覆盖；selfcheck 0 FAIL，Q3 真浏览器 CNY ¥163.50 / USD $24.44 双通、0 JS 错误；`git archive HEAD` 部署，线上 `/api/version` = v0.16.32.17、6 文件 md5 一致、JWT 密钥未变、records 1969 条/integrity=ok（部署前后一致，SQLite 内部页变化导致 db sha 变动），备份 `/opt/backups/pre_v0.16.32.17_20261216-181554.tgz`，本地 main 领先 origin 4 提交未 push。
+- **v0.16.34（2026-12-18 01:25 上线，commit `78117c9`）**：商业级 UI 统一层。GPT 落盘合入（图标预览库重构 + 手机端设置全屏子页，commit `ff5c3f6`）；新增 `static/ui-v032.css`（最后加载，586 行）：令牌（圆角/阴影/焦点环/动效/品牌渐变）、侧栏顶栏、面板卡片、按钮/表单/表格、弹窗、Toast/空态、深浅双主题（`[data-theme=dark]` + `[data-mode=dark]` 双写）、`prefers-reduced-motion` 降级、手机 ≤768 触控热区（伪元素扩 44px）；对比度修正：`.btn-outline-primary` #0d6efd(3.7:1)→#1d4ed8、`.btn-outline-secondary` #6c757d→#475569（深色 #cbd5e1），并去掉 `.btn-light` 背景覆盖；hover 位移只在 `(hover:hover)` 生效；SW 预缓存清单加 ui-v032.css；版本四处 bump v0.16.33.3→v0.16.34。验收：selfcheck 10 项 0 FAIL；8 视口×浅/深×6 页 96 行审计 0 控制台错误 / 0 横向溢出 / 0 低对比度 / 0 触控热区不足 / 文字重叠 20（均为既有：预算改按钮文本裁切、资产页数字滚动双层、toast 文案箭头）；改前基线留 temp/20261217_UI升级/base。部署：备份 `/opt/backups/pre_v0.16.34_20261218-012420.tgz`，records.db sha256 `2ec9635b…`，记录 1972/用户 6/integrity ok 前后一致，JWT md5 `d36e60ac…` 未变，5 个改动文件本地/线上 md5 一致，线上 /api/version=v0.16.34。
+- **v0.16.34.1（2026-12-18 02:05 上线，commit `b3b5c9b`）**：E2 遗留 P2 预算双源同步——`saveBudget()` 写 localStorage 后同步 `POST /api/budgets {scope:'total',period:'YYYY-MM',amount}`，`refresh()` 末尾 `syncBudgetFromServer()` 读 `/api/budgets/status` 的 `total.has_budget/amount` 覆盖 localStorage 并重绘（离线/无预算回退 localStorage，纯前端、不改表结构）；账单页月度分组行对比度 #64748b→#556274（浅色 4.34→5.4:1）。实测：saveBudget→服务端 amount=1234、重载后服务端值覆盖旧 localStorage(999→1234)；selfcheck 0 FAIL；8 视口 quick 审计 0 控制台错误/0 溢出/0 低对比度（残留 48 裁切 + 8 重叠 + 98 小热区为既有：日历格 40px 宽几何约束、预算改按钮文本、吉祥物气泡）。部署：备份 `/opt/backups/pre_v0.16.34.1_20261218-020503.tgz`，6 文件本地/线上 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.1。
+- **v0.16.34.2（2026-12-18 08:57 上线，commit `169ab96`）**：弹窗统一层。37 个弹窗 × 2 视口（390/1440）逐个打开审计（只测弹窗内部）：0 溢出/0 裁切/0 控制台错误；修 `.profile-logout` 橙底白字 2.26→AA（#c2410c/#9a3412 渐变）、弹窗按钮（.modal .btn/.app-modal .btn/.btn-close/.settings-tab/.debt-filter-chip/.cat-op/.cat-del/.settings-forgot-link/.app-modal-close）手机 44px 伪元素热区、弹窗输入框/下拉 min-height 44；账单年月树 .feed-year/.feed-month/.feed-day + .pager-btn 44px 热区。审计残留：弹窗 small 167→22、overlap 12（record-modal 数字键盘/滚动遮挡、settings-modal 2）、页面 quick 审计 0 溢出/0 裁切/0 重叠/0 低对比度（small 62 全为日历格 40px 宽，touch-target-v031 已注明的几何约束）。部署：备份 `/opt/backups/pre_v0.16.34.2_20261218-085636.tgz`，5 文件 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.2。
+- **v0.16.34.3（2026-12-18 10:20 上线，commit `9fb21ec`）**：优化收口。① 弹窗残留小热区 22→4→0（持仓下拉/余额勾选/分类禁用区开关/个人中心编辑复制/主题胶囊/记账账户下拉/mtc-chip-new/cur-pref-select/自定义开关 label 扩 44px 命中区，只扩命中不改视觉）；② 对比度补漏：`.btn-outline-warning` 黄字 1.63:1→#92400e(AA)、记账分段未选中态 #64748b(4.34)→#556274(5.4)；③ 审计脚本校准（排除 opacity0/pointer-events:none/1px/visually-hidden/btn-check 隐藏控件、FAB 浮层与跨滚动区重叠假阳性）；④ 核心流程 E2E `e2e_core.py` **22/22 PASS**（登录/六页/记一笔/编辑/删除/回收站/预算读写/导出/搜索/图表/日历/设置全屏页/账户详情抽屉/0 控制台错误，隔离库 + teardown）；⑤ 测试数据修复：fixture 库现金账户 balance=-inf（致 JSON 解析失败、账户列表卡加载）修 0。验收：8 视口×浅深×6 页 96 行 0 溢出/0 裁切/0 重叠/0 低对比度/0 错误；37 弹窗×2 视口 0 溢出/0 裁切/0 低对比度/0 热区/0 错误（残留 8 重叠=record-modal 键盘吸底覆盖分类区 + settings-modal，既有交互，非本次引入）；selfcheck 0 FAIL；node/AST 通过。
+- **v0.16.34.4（2026-12-18 13:05 上线，commit `42675a9`）**：GPT 落盘合入分类图标预览修复（纯前端渲染逻辑，保存逻辑未动）。改 `entityIconHtml` 加 `useDefault` 参数（预览系统默认时跳过已应用自定义图标）、`guardIconImage` 加 onDegrade 回调、`fillIconPreviewSlot` 改为只替换仍属于本轮选项的节点（防异步竞态回退错图）、`renderIconPreview` 统一三槽渲染（左侧选中图标 / 右侧分类下拉选分类时显示该分类当前实际图标，坏图回退到该对象系统默认 SVG 并提示）。四关验收：A 静态（diff 只在 static/script.js，node --check 过，版本未动）；B 真机（桌面 1440 + 手机 390 默认预览/选图标/分类预览/文案同步/坏图回退三槽有图形、0 横向溢出、0 JS 错误，14 项断言全 PASS）；C 证据（GPT results.json + 截图核对）；D 盲评低风险未开。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.4_20261218-130509.tgz`，5 文件 md5 一致，JWT md5 未变，records 1972/6/ok，线上 /api/version=v0.16.34.4。
+- **v0.16.34.5（2026-12-18 13:40 上线，commit `97ac804`）**：① 删除系统图标「v0123图标」（生产库 icons 1→0，无用户引用，删除前备份 `/opt/backups/records.db.bak-delicon-20261218-133827`，records 1972 不变、integrity ok）；② 手机吉祥物 FAB 小按钮错位修复——根因是 v0.16.34.3 优化时给 `.fab-action` 误加 `position:relative`（ui-v032.css 第 15/20 节热区扩区），使四枚按钮从 absolute 同心退化为文档流纵向堆叠（offsetTop 8/48/88/128），JS 扇面 transform 叠加错位；移除该规则后四枚恢复 absolute 同心，另加 `mascotFanBottomInset()` 让手机档避开 61px 底部 tab 栏。真机 390×844 四页（charts/home/assets/bills）实测：0 重叠 / 0 压 tab 栏 / 0 出界，四枚对称分布（record 正左 / ai 左上 / shot 右上 / help 左下）。E2E 22/22 PASS，selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.5_20261218-134022.tgz`，5 文件 md5 一致，JWT md5 未变，线上 /api/version=v0.16.34.5。
 - **2026-12-18 14:45 派工登记（严格回归项目大脑 1.2 分工）**：主控本轮不亲自写前端代码，回归「大脑只定契约/派工/验收/部署」。三张卡：① E=测试只读 `worker-e2e`（E2E 全链路补跑，只写 temp/20261217_UI升级/e2e_full.py，运行中）；② 前端 GPT（方式 C 文件交接）`temp/20261218_图标三风格_派工卡.md`（62 分类图标做水墨/科技/经典三风格，经典重做，设置外观 tab 切换+localStorage 持久化，避开账户图标与修改保存逻辑）；③ 前端 GPT（方式 C）`temp/20261218_视觉收口_派工卡.md`（record-modal 键盘遮挡/日历格 44 热区/重复数字，只写 ui-v032.css 追加段，避开 script.js 图标区 9550-10050 行）。三卡写域互不重叠，均自带 frontend-design/webapp-testing skill 要求、thinking=low、不碰版本四处、不 push。验收者≠实现者，四关全适用。
 - **2026-12-18 15:00 E2E 全链路补跑验收（E=worker-e2e，大脑四关复跑）**：worker-e2e 交付 `temp/20261217_UI升级/e2e_full.py` + `e2e_full_result.json`，17/17 PASS（登录注入/搜索接口+浮窗/导入预览微信CSV/回收站创建-删除-恢复-清理/图表周期切换/日历选日明细/发票CRUD全套/0控制台错误）。4 个初始 FAIL 均定位为测试脚本问题（列名不符/桌面元素隐藏/选择器/登录前401噪声），按 app.py 真实契约校准，非功能缺陷。大脑 B 关复跑同结果 17/17，A 关 git status 干净（工人只写 temp 未碰生产代码），C 关证据时间戳 14:58:44 逐条含真实响应体，D 关低风险未开。判定 PASS。测试服务已关。
 - **2026-12-18 15:20 后端/前端优化排查（无改动，留证避免重复）**：主控按用户要求找优化点，实测 6 项均无收益/无问题，未改任何代码：① records 索引——月度聚合单次 0.024ms（1668 条），加复合索引无实际收益；② 首屏 41 CSS+41 JS 共 82 请求，合并会动覆盖层顺序（红线4），风险高放弃；③ 静态资源无重复引用（CSS/JS 各 41 去重仍 41）；④ 后端无裸异常堆栈/str(e) 泄露；⑤ JWT 密钥原子写入 .jwt_secret、debug=False，安全配置正常；⑥ 分类图标 61 规则 key / 62 配色 / 62 文件映射 / 62 实际 SVG 完全一致，无缺图无闲置。结论：常规优化点已到位，不再为交差强改。索引优化留档：若记录数增长到万级再考虑 idx_records(user_id,date,deleted_at,type)。
-- **v0.16.34.6（2026-12-18 16:07 上线，commit `9bf128f`）**：分类图标三风格（GPT 交付，主控+2 verifier 四关验收 PASS）——新增 `static/icons/entity/category/ink|tech|classic/` 各 62 SVG（水墨墨黑+朱砂飞白/科技深蓝+青描边发光/经典品牌蓝渐变高光），`iconSrcOf()` 按 localStorage 风格返回目录，设置外观 tab 三预览卡切换即时刷新；viewBox 用 32+scale 映射（与旧图标库画布约定一致，验收裁决 PASS）。视觉收口：记一笔键盘展开不遮挡分类区 / 360 日历格命中 44 / 重复数字确认为审计误报。后端：导入 NaN 修复（`_import_text()` 挡 pandas NaN/None/NaT，`_import_amount` 挡 nan/inf，根治生产库 876 条 note='nan'）+ 股票报价 30s 缓存（30s TTL/128上限，降级结果也缓存避免反复 4s 超时）。验收：verifier-front 真机 22/22、verifier-back A/B/C 全过、E2E 全链路 17/17、selfcheck 0 FAIL、node/AST 通过。部署备份 `/opt/backups/pre_v0.16.34.6_20261218-160647.tgz`，5 文件 md5 一致，JWT 未变，records 1972/6/ok，三图标目录 HTTP 200。
+- **v0.16.34.6（2026-12-18 16:07 上线，commit `d784ad3`）**：分类图标三风格（GPT 交付，主控+2 verifier 四关验收 PASS）——新增 `static/icons/entity/category/ink|tech|classic/` 各 62 SVG（水墨墨黑+朱砂飞白/科技深蓝+青描边发光/经典品牌蓝渐变高光），`iconSrcOf()` 按 localStorage 风格返回目录，设置外观 tab 三预览卡切换即时刷新；viewBox 用 32+scale 映射（与旧图标库画布约定一致，验收裁决 PASS）。视觉收口：记一笔键盘展开不遮挡分类区 / 360 日历格命中 44 / 重复数字确认为审计误报。后端：导入 NaN 修复（`_import_text()` 挡 pandas NaN/None/NaT，`_import_amount` 挡 nan/inf，根治生产库 876 条 note='nan'）+ 股票报价 30s 缓存（30s TTL/128上限，降级结果也缓存避免反复 4s 超时）。验收：verifier-front 真机 22/22、verifier-back A/B/C 全过、E2E 全链路 17/17、selfcheck 0 FAIL、node/AST 通过。部署备份 `/opt/backups/pre_v0.16.34.6_20261218-160647.tgz`，5 文件 md5 一致，JWT 未变，records 1972/6/ok，三图标目录 HTTP 200。
 - **2026-12-18 17:20 预览选择交互验收 PASS（worker-preview 实现 + verifier-preview 独立四关）**：三点要求落地——①风格/分类选择器移入 .icon-preview-side 与预览窗同列紧邻（水平间距0）；②预览分类改一级网格+29项二级角标、默认折叠、点一级弹二级浮层（独立 preview-cat-* id，记账 category-grid/category-flyout 未动，id/函数行号与 HEAD 完全一致）；③点一级即预览一级、点二级切二级、「只预览一级分类」按钮回一级。verifier A关 PASS（diff仅3前端文件、版本四处仍v0.16.34.6、node --check过、!important 835→835）；B关真机 Edge 390×844+1440×900 **27/27 PASS**（三风格URL逐个200、0溢出、0控制台错误）；C关证据17张PNG时间戳吻合非旧图；D关低风险未开。改动未提交，等合入。
-- **v0.16.34.7（2026-12-18 18:33 上线，commit `752cdc4`）**：① 预览选择交互（worker-preview 实现 + verifier-preview 27/27 PASS）：风格/分类选择器移入 .icon-preview-side 紧邻预览窗；预览分类改一级网格+29角标、默认折叠二级、点一级弹二级浮层（独立 preview-cat-* id，记账网格未动）；点一级预览一级/点二级切二级/「只预览一级」回退。② 吉祥物气泡随比例缩放 + 红点状态机（worker-mascot 实现 + verifier-mascot 13/13 + verifier-redfix 11/11 FIXED）：气泡/svg/角标尺寸改 calc(var(--mascot-w)) 比例（1440: bubble 18→45px、390: 18→28px）；红点拆 chatUnreadAway（回前台清）+chatUnreadPanelClosed（开聊天清）双计数，修复盲评发现的「回前台全清误删前台真未读」中风险漏洞——复验断言：前台A(panelClosed=1)保留、后台B(away1→0)清、红点 text='1'。四关：A静态 node --check过/!important 835→835/版本未动；B真机多视口全过；C证据时间戳吻合；D盲评发现漏洞→修复→复验FIXED。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.7_20261218-183315.tgz`，6文件md5一致，JWT未变，records 1972/6/ok。
-- **v0.16.34.8（2026-12-18 22:17 上线，commit `12db455`）**：设置页重构（GPT 交付 + verifier-settings 独立验收 PASS：A/B/D PASS，B 真机 101/101，C 关为 GPT 证据目录指旧目录，非功能缺陷）。① 多币种设置独立成组：子 tab 增「多币种」，#cur-pref-group 带 data-settings-group=currency（不再裸挂个性化页末尾）；② 账户图标与分类图标彻底分离：子 tab 分「分类图标」「账户图标」，icon-kind 改 hidden input，编辑器按 subtab 在 settings-category-icons/settings-account-icons 间搬移（账户图标不显示预览分类/风格卡）；③ 图标设置区空白修复：桌面左=实际显示预览 右=风格卡+图标库（两栏并排 gap=0），手机 预览→风格→图标库；④ 分类图标风格 3 套→5 套（classic/ink/tech/line/sticker），ink/tech 重做，新增 line/sticker 各 62 SVG。验收：node --check 两文件过、!important 835→835、版本合入前未动、0 控制台错误、0 横向溢出（1440×900/390×844/360×800）。部署备份 `/opt/backups/pre_v0.16.34.8_20261218-221730.tgz`，7 文件 md5 一致，JWT 未变，records 1972/6/ok，5 个图标目录 HTTP 200。
-- **v0.16.34.10（2026-12-18 23:58 上线，commit `95006be`）**：手机端首批小补丁——①首次启动引导页（onboarding-v036.css/js：大标题「今天，从喜欢开始」+ 颜色/流光/布局三 tab + 手机预览 + 开始记账；localStorage zhz_onboarding_v1_done 只显示一次；颜色复用 __zhzTheme.apply 切 5 套 skin；流光写 data-glass=liquid；布局写 data-layout）；②手机结构裁剪（mobile-struct-v036.css：隐藏顶栏主题/通知/记一笔/AI 按钮、底栏图表 tab、相册独立按钮/封面触发键，桌面零变化）；③数据可视化优化（mobile-viz-v036.css/js）。主控真机验证 6/8（未做的胶囊 2 项 FAIL 属预期），桌面回归 PASS、0 业务错误；node --check、selfcheck 10 项 0 FAIL 通过。部署备份 `/opt/backups/pre_v0.16.34.10_20261218-235840.tgz`，8 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源 200。
-- **v0.16.34.11（2026-12-19 00:34 上线，commit `f9a0dfa`）**：手机端第二批重构——①胶囊顶栏/底栏（mobile-pill-v036.css/js：顶栏左侧页标题+右侧 3 键胶囊 搜索/账单/图表，底栏 4 项 home/calendar/assets/profile + 中央记账键，data-nav-key 可配置顺序，JS 复用既有行为）；②液态玻璃/经典双模式（mobile-glass-v036.css：默认不透明，`data-glass=liquid` 时 blur+半透明，含顶栏/底栏/胶囊/工具条）；③卡片间距全站收紧（mobile-compact-v036.css：chart-main 28→8、dash-center 14→8、profile-grid 12→6、asset-stats 8→6 等，桌面逐字节一致）；④日历页重构（mobile-calendar-v036.css/js：周日起始、今日绿圆「今」、农历/节气、卡底月结余、当日明细空态、年视图，桌面零变化）；⑤账单/资产/我的三页文字排版（mobile-text-v036.css：12/12 例 0 裁切/0 重叠/0 溢出）。gap 冲突已通过 link 顺序（compact 在 text 后）修复。主控综合真机 17/17 PASS、selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.11_20261219-003436.tgz`，7 关键文件 md5 一致，JWT 未变，records 1972/6/ok，7 个新资源全 200。
-- **v0.16.34.12（2026-12-19 01:20 上线，commit `31b0adb`）**：本轮验收不通过项全部修复（4 个 fix worker + 主控综合真机 10/10 PASS）。① 日历顶栏串页 bug：mobile-calendar-v036.js 的 sync() 改为只在「手机 + #page-calendar.active」注入 .mc-topbar，离开日历页 remove()；MutationObserver 监听 .page class 变化；真机验证首页/我的无 mc-calendar-page、topbar 恢复 flex、日历页往返正常。② 底栏改 3 tab（mobile-pill-v036.js/css）：DEFAULT_TAB_ORDER=[home,calendar,profile]、去掉中央加号 #mtab-add-record、3 等分列，21/21 断言 PASS，记账走 FAB。③ 首页顶部两按钮删除（mobile-struct-v036.css）：#home-bills-link 与 #mtc-home-tools（JS 注入的编辑卡片按钮）display:none，桌面零变化。④ 我的页功能卡回 2 列（mobile-text-v036.css）：profile-grid repeat(2,minmax(0,1fr))、gap6、身份卡跨 2 列。⑤ 引导主题不生效（onboarding-v036.js）：根因是 __zhzTheme.apply 的异步 PUT + load 后 pullServer 用服务端旧值覆盖本地；改为先写 KEY_SKIN 为真源、调 ctl.apply 后强制压回、450ms 延时再压一次、finish 兜底写；真机选 mint/amber 均生效且刷新保持，0 控制台错误。selfcheck 0 FAIL、node --check 过。部署备份 `/opt/backups/pre_v0.16.34.12_20261219-012021.tgz`，9 文件 md5 一致，JWT 未变，records 1972/6/ok。
-- **v0.16.34.13（2026-12-19 11:17 上线，commit `3cec389`）**：桌面端也隐藏首页「查看全部账单」按钮——static/ui-v032.css 末尾追加全局规则 `.home-bills-shortcut,#home-bills-link{display:none!important}`（不删 DOM，避免 JS 依赖报错；账单入口走桌面侧栏 a[data-page=bills] / 手机顶栏胶囊）。fix-bills-desktop worker 真机 11/11 PASS，主控独立复核桌面1440/手机390 按钮均 display:none、侧栏入口仍可见、0 溢出、0 控制台错误。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.13_20261219-111744.tgz`，JWT 未变，records 1972/ok。
-- **v0.16.35（2026-12-19 17:29 上线，commit `19d6839`）**：大版本 UI 升级——8 个动效组件（iOS 液态底栏/聊天气泡/吸顶分类栏/滚轮日期选择器/服务器仪表盘/纸飞机发送/日夜开关/伸缩搜索框）+ 我的页重构 + 设计检查 54 项修复 + 后续标注项（编辑卡片按钮源头删除、手机顶栏头像恢复、跑马灯关闭、聊天按钮不挡吉祥物、日期去 yyyy/undefined、手机搜索移顶部+顶栏修复、液态玻璃全局+选中态、图标页填空）。GPT 通过 Codex 直接改的 auth-v012.js（顶栏头像开个人中心）、schedule-v024.js（日程前置）、account-page-v031.css/js（亮色模式侧栏文字修复）一并合入。全部 JS 语法通过、selfcheck 0 FAIL、各 worker 真机断言全过。备份 `/opt/backups/pre_v0.16.35_20261219-172930.tgz`，8 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。
-- **v0.16.36（2026-12-19 20:00 上线，commit `274f9b9`）**：GPT 迭代合入——桌面弹窗统一 945:612 比例（desktop-dialog-frame.css，内容多时只滚内部、外框不随内容变化）、记账弹窗重构（record-composer.css 698 行 + record-keypad-v031.js 大改 + app.py 支持记一笔图片附件）、账单/图表桌面排版优化（desktop-ledger-polish.css）、手机端细节微调（eff-iosbar/mobile-calendar/profile-redesign/fix-search-mobile）。主控四关验收：node --check 全过、Python AST 过、selfcheck 0 FAIL、真机 15/15 PASS（桌面弹窗比例/记账弹窗/页面切换/手机回归）。备份 `/opt/backups/pre_v0.16.36_20261219-200008.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。
-- **v0.16.37（2026-12-19 21:05 上线，commit `7f4a877`）**：桌面弹窗等比放大一倍（945×612 → 1890×1224，保持比例，2559 宽屏实测 1890×1224、1440 自适应 1340×868）；顶栏页面标题文字隐藏（用户要求顶部不显示「首页」）；侧栏品牌 logo 与文字垂直居中对齐；Enter 触发纸飞机动画（eff-send-v036.js 给 mascot-chat-input 绑 keydown，Enter 时只播动画不重复发消息，script.js 原发送逻辑保留）。node --check、selfcheck 10 项 0 FAIL、真机验证通过。备份 `/opt/backups/pre_v0.16.37_20261219-210513.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok。
-- **v0.16.38（2026-12-20 00:05 上线，commit `3e6e99c`）**：①吉祥物换成新 3D 小幽灵图片（mascot-image-v037.css/js：FAB 主视觉用 35dd3d3d 图替换内联 SVG，scale 1.42 放大裁切去留白 + radial mask 羽化 + drop-shadow 轮廓 + 球底径向渐变承接浅底，深浅主题各一套；点击旋转/拖拽/尺寸滑块/显示开关/聊天气泡头像全部保留）；②空态插画（empty-state-v038.css/js：用 b9b78463 图预裁出 zhz-empty-mascot.png 只保留插画、去掉原图内自带的假「记一笔」按钮，MutationObserver 注入到 .feed-empty/.empty-cell 等空态，文案按场景 6 条规则变化，**注入真实 <button> 点击打开记一笔弹窗**）。真机验收 390+1440 全 PASS（吉祥物生效、4 个空态注入、真按钮能开记账弹窗、0 溢出 0 错误）；selfcheck 0 FAIL。备份 `/opt/backups/pre_v0.16.38_20261220-000518.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。
+- **v0.16.34.7（2026-12-18 18:33 上线，commit `97f48b4`）**：① 预览选择交互（worker-preview 实现 + verifier-preview 27/27 PASS）：风格/分类选择器移入 .icon-preview-side 紧邻预览窗；预览分类改一级网格+29角标、默认折叠二级、点一级弹二级浮层（独立 preview-cat-* id，记账网格未动）；点一级预览一级/点二级切二级/「只预览一级」回退。② 吉祥物气泡随比例缩放 + 红点状态机（worker-mascot 实现 + verifier-mascot 13/13 + verifier-redfix 11/11 FIXED）：气泡/svg/角标尺寸改 calc(var(--mascot-w)) 比例（1440: bubble 18→45px、390: 18→28px）；红点拆 chatUnreadAway（回前台清）+chatUnreadPanelClosed（开聊天清）双计数，修复盲评发现的「回前台全清误删前台真未读」中风险漏洞——复验断言：前台A(panelClosed=1)保留、后台B(away1→0)清、红点 text='1'。四关：A静态 node --check过/!important 835→835/版本未动；B真机多视口全过；C证据时间戳吻合；D盲评发现漏洞→修复→复验FIXED。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.7_20261218-183315.tgz`，6文件md5一致，JWT未变，records 1972/6/ok。
+- **v0.16.34.8（2026-12-18 22:17 上线，commit `3705e0a`）**：设置页重构（GPT 交付 + verifier-settings 独立验收 PASS：A/B/D PASS，B 真机 101/101，C 关为 GPT 证据目录指旧目录，非功能缺陷）。① 多币种设置独立成组：子 tab 增「多币种」，#cur-pref-group 带 data-settings-group=currency（不再裸挂个性化页末尾）；② 账户图标与分类图标彻底分离：子 tab 分「分类图标」「账户图标」，icon-kind 改 hidden input，编辑器按 subtab 在 settings-category-icons/settings-account-icons 间搬移（账户图标不显示预览分类/风格卡）；③ 图标设置区空白修复：桌面左=实际显示预览 右=风格卡+图标库（两栏并排 gap=0），手机 预览→风格→图标库；④ 分类图标风格 3 套→5 套（classic/ink/tech/line/sticker），ink/tech 重做，新增 line/sticker 各 62 SVG。验收：node --check 两文件过、!important 835→835、版本合入前未动、0 控制台错误、0 横向溢出（1440×900/390×844/360×800）。部署备份 `/opt/backups/pre_v0.16.34.8_20261218-221730.tgz`，7 文件 md5 一致，JWT 未变，records 1972/6/ok，5 个图标目录 HTTP 200。
+- **v0.16.34.10（2026-12-18 23:58 上线，commit `7aeed9d`）**：手机端首批小补丁——①首次启动引导页（onboarding-v036.css/js：大标题「今天，从喜欢开始」+ 颜色/流光/布局三 tab + 手机预览 + 开始记账；localStorage zhz_onboarding_v1_done 只显示一次；颜色复用 __zhzTheme.apply 切 5 套 skin；流光写 data-glass=liquid；布局写 data-layout）；②手机结构裁剪（mobile-struct-v036.css：隐藏顶栏主题/通知/记一笔/AI 按钮、底栏图表 tab、相册独立按钮/封面触发键，桌面零变化）；③数据可视化优化（mobile-viz-v036.css/js）。主控真机验证 6/8（未做的胶囊 2 项 FAIL 属预期），桌面回归 PASS、0 业务错误；node --check、selfcheck 10 项 0 FAIL 通过。部署备份 `/opt/backups/pre_v0.16.34.10_20261218-235840.tgz`，8 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源 200。
+- **v0.16.34.11（2026-12-19 00:34 上线，commit `2ba946f`）**：手机端第二批重构——①胶囊顶栏/底栏（mobile-pill-v036.css/js：顶栏左侧页标题+右侧 3 键胶囊 搜索/账单/图表，底栏 4 项 home/calendar/assets/profile + 中央记账键，data-nav-key 可配置顺序，JS 复用既有行为）；②液态玻璃/经典双模式（mobile-glass-v036.css：默认不透明，`data-glass=liquid` 时 blur+半透明，含顶栏/底栏/胶囊/工具条）；③卡片间距全站收紧（mobile-compact-v036.css：chart-main 28→8、dash-center 14→8、profile-grid 12→6、asset-stats 8→6 等，桌面逐字节一致）；④日历页重构（mobile-calendar-v036.css/js：周日起始、今日绿圆「今」、农历/节气、卡底月结余、当日明细空态、年视图，桌面零变化）；⑤账单/资产/我的三页文字排版（mobile-text-v036.css：12/12 例 0 裁切/0 重叠/0 溢出）。gap 冲突已通过 link 顺序（compact 在 text 后）修复。主控综合真机 17/17 PASS、selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.11_20261219-003436.tgz`，7 关键文件 md5 一致，JWT 未变，records 1972/6/ok，7 个新资源全 200。
+- **v0.16.34.12（2026-12-19 01:20 上线，commit `5963bcf`）**：本轮验收不通过项全部修复（4 个 fix worker + 主控综合真机 10/10 PASS）。① 日历顶栏串页 bug：mobile-calendar-v036.js 的 sync() 改为只在「手机 + #page-calendar.active」注入 .mc-topbar，离开日历页 remove()；MutationObserver 监听 .page class 变化；真机验证首页/我的无 mc-calendar-page、topbar 恢复 flex、日历页往返正常。② 底栏改 3 tab（mobile-pill-v036.js/css）：DEFAULT_TAB_ORDER=[home,calendar,profile]、去掉中央加号 #mtab-add-record、3 等分列，21/21 断言 PASS，记账走 FAB。③ 首页顶部两按钮删除（mobile-struct-v036.css）：#home-bills-link 与 #mtc-home-tools（JS 注入的编辑卡片按钮）display:none，桌面零变化。④ 我的页功能卡回 2 列（mobile-text-v036.css）：profile-grid repeat(2,minmax(0,1fr))、gap6、身份卡跨 2 列。⑤ 引导主题不生效（onboarding-v036.js）：根因是 __zhzTheme.apply 的异步 PUT + load 后 pullServer 用服务端旧值覆盖本地；改为先写 KEY_SKIN 为真源、调 ctl.apply 后强制压回、450ms 延时再压一次、finish 兜底写；真机选 mint/amber 均生效且刷新保持，0 控制台错误。selfcheck 0 FAIL、node --check 过。部署备份 `/opt/backups/pre_v0.16.34.12_20261219-012021.tgz`，9 文件 md5 一致，JWT 未变，records 1972/6/ok。
+- **v0.16.34.13（2026-12-19 11:17 上线，commit `37aabc4`）**：桌面端也隐藏首页「查看全部账单」按钮——static/ui-v032.css 末尾追加全局规则 `.home-bills-shortcut,#home-bills-link{display:none!important}`（不删 DOM，避免 JS 依赖报错；账单入口走桌面侧栏 a[data-page=bills] / 手机顶栏胶囊）。fix-bills-desktop worker 真机 11/11 PASS，主控独立复核桌面1440/手机390 按钮均 display:none、侧栏入口仍可见、0 溢出、0 控制台错误。selfcheck 0 FAIL。部署备份 `/opt/backups/pre_v0.16.34.13_20261219-111744.tgz`，JWT 未变，records 1972/ok。
+- **v0.16.35（2026-12-19 17:29 上线，commit `b97ff0b`）**：大版本 UI 升级——8 个动效组件（iOS 液态底栏/聊天气泡/吸顶分类栏/滚轮日期选择器/服务器仪表盘/纸飞机发送/日夜开关/伸缩搜索框）+ 我的页重构 + 设计检查 54 项修复 + 后续标注项（编辑卡片按钮源头删除、手机顶栏头像恢复、跑马灯关闭、聊天按钮不挡吉祥物、日期去 yyyy/undefined、手机搜索移顶部+顶栏修复、液态玻璃全局+选中态、图标页填空）。GPT 通过 Codex 直接改的 auth-v012.js（顶栏头像开个人中心）、schedule-v024.js（日程前置）、account-page-v031.css/js（亮色模式侧栏文字修复）一并合入。全部 JS 语法通过、selfcheck 0 FAIL、各 worker 真机断言全过。备份 `/opt/backups/pre_v0.16.35_20261219-172930.tgz`，8 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。
+- **v0.16.36（2026-12-19 20:00 上线，commit `c523035`）**：GPT 迭代合入——桌面弹窗统一 945:612 比例（desktop-dialog-frame.css，内容多时只滚内部、外框不随内容变化）、记账弹窗重构（record-composer.css 698 行 + record-keypad-v031.js 大改 + app.py 支持记一笔图片附件）、账单/图表桌面排版优化（desktop-ledger-polish.css）、手机端细节微调（eff-iosbar/mobile-calendar/profile-redesign/fix-search-mobile）。主控四关验收：node --check 全过、Python AST 过、selfcheck 0 FAIL、真机 15/15 PASS（桌面弹窗比例/记账弹窗/页面切换/手机回归）。备份 `/opt/backups/pre_v0.16.36_20261219-200008.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。
+- **v0.16.37（2026-12-19 21:05 上线，commit `b1cbae9`）**：桌面弹窗等比放大一倍（945×612 → 1890×1224，保持比例，2559 宽屏实测 1890×1224、1440 自适应 1340×868）；顶栏页面标题文字隐藏（用户要求顶部不显示「首页」）；侧栏品牌 logo 与文字垂直居中对齐；Enter 触发纸飞机动画（eff-send-v036.js 给 mascot-chat-input 绑 keydown，Enter 时只播动画不重复发消息，script.js 原发送逻辑保留）。node --check、selfcheck 10 项 0 FAIL、真机验证通过。备份 `/opt/backups/pre_v0.16.37_20261219-210513.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok。
+- **v0.16.38（2026-12-20 00:05 上线，commit `dbf7bcd`）**：①吉祥物换成新 3D 小幽灵图片（mascot-image-v037.css/js：FAB 主视觉用 35dd3d3d 图替换内联 SVG，scale 1.42 放大裁切去留白 + radial mask 羽化 + drop-shadow 轮廓 + 球底径向渐变承接浅底，深浅主题各一套；点击旋转/拖拽/尺寸滑块/显示开关/聊天气泡头像全部保留）；②空态插画（empty-state-v038.css/js：用 b9b78463 图预裁出 zhz-empty-mascot.png 只保留插画、去掉原图内自带的假「记一笔」按钮，MutationObserver 注入到 .feed-empty/.empty-cell 等空态，文案按场景 6 条规则变化，**注入真实 <button> 点击打开记一笔弹窗**）。真机验收 390+1440 全 PASS（吉祥物生效、4 个空态注入、真按钮能开记账弹窗、0 溢出 0 错误）；selfcheck 0 FAIL。备份 `/opt/backups/pre_v0.16.38_20261220-000518.tgz`，6 文件 md5 一致，JWT 未变，records 1972/6/ok，新资源全 200。

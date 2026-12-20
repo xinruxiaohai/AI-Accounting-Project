@@ -185,10 +185,10 @@ flowchart TD
 
 ## 6 安全实践（无密钥入库）
 
-1. **密钥不入库**：`.gitignore` 排除 `.env`、`.env.*`（保留 `.env.example`）、`.jwt_secret`、`*.db`、`temp/`、`static/uploads/`；`git ls-files` 核验无密钥类文件被跟踪，仓库另有脱敏提交 `f702a1f`（移除提示词里的 SSH 私钥本地路径）。
+1. **密钥不入库**：`.gitignore` 排除 `.env`、`.env.*`（保留 `.env.example`）、`.jwt_secret`、`*.db`、`temp/`、`static/uploads/`；`git ls-files` 核验无密钥类文件被跟踪，仓库另有脱敏提交 `bc875fb`（移除提示词里的 SSH 私钥本地路径）。
 2. **运行时读取**：`ZHIPU_API_KEY` 等一律 `os.getenv` 读取（`ai_service.py:53,569-613`），不打印、不进日志；上游异常文案固定，绝不带入含 token 的 URL 或响应原文（ASR 部分 `ai_service.py:626-634` 明确）。
 3. **鉴权与隔离**：JWT HS256，未登录统一 401 `auth_required`；多用户按 `user_id` 物理隔离；邮箱验证码只存 `sha256(JWT_SECRET:code)`；`int(user_id or ADMIN_USER_ID)` 越权后门已修为只判 `None`（早期归档快照（公开版已移除）§3.1）。
-4. **前端安全**：`debug=False`、去掉硬编码 JWT（`cf4e846` 安全加固提交）；全站禁 `alert()` 统一 Toast；本地校验失败不拼网络错误副文案。
+4. **前端安全**：`debug=False`、去掉硬编码 JWT（`8365716` 安全加固提交）；全站禁 `alert()` 统一 Toast；本地校验失败不拼网络错误副文案。
 
 ---
 
