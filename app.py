@@ -54,6 +54,9 @@ from ai_media import (
     _remove_saved_image,
     _save_ai_image_to_disk,
 )
+
+# v0.16.46 登录态装饰器（app.py 与各业务蓝图共用）
+from auth_guard import login_required
 import cache_ext
 # v0.16.45 通讯录蓝图（/api/contacts*），行为不变
 import contacts_api
@@ -354,18 +357,6 @@ def _identity_guard():
 
     database.set_current_user(user["id"] if user else 1)
     return None
-
-
-def login_required(view):
-    """装饰器版保护：路由内部再确认一次，防止被绕过 before_request。"""
-
-    @functools.wraps(view)
-    def wrapped(*args, **kwargs):
-        if g.get("current_user") is None:
-            return jsonify(error="请先登录", code="auth_required"), 401
-        return view(*args, **kwargs)
-
-    return wrapped
 
 
 def _normalize_email(value):
