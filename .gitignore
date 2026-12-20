@@ -8,6 +8,7 @@ Release/
 # Python 运行产生的缓存
 __pycache__/
 *.py[cod]
+.pytest_cache/
 
 # 本地数据库文件（账目数据不进 Git）
 *.db

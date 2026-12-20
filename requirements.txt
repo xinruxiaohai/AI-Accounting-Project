@@ -23,3 +23,6 @@ Pillow>=10.0
 # websocket-client：讯飞实时语音转写 IAT WebSocket v2 握手与分帧收发；
 # 未安装时 is_xunfei_configured() 返回 False，自动降级 Web Speech。
 websocket-client>=1.6
+# --- 测试 ---
+# 仓库内核心 API 回归测试（tests/）；评委 pip install -r requirements.txt 后可直接 pytest
+pytest>=8

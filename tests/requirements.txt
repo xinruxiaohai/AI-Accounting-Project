@@ -1,0 +1,4 @@
+# 核心回归测试依赖
+# 用法：pip install -r tests/requirements.txt
+# 然后：python -m pytest -q tests
+pytest>=8
