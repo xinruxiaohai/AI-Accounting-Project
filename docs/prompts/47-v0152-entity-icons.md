@@ -1,15 +1,15 @@
-# 47 · v0.15.2 实体图标体系（账户 / 分类）· Agent F
+# 47 · v0.15.2 实体图标体系（账户 / 分类）· 开发者 F
 
-> 交付对象：**Agent F**（沿用原 F 模块，不新开代号）。F 原任务「六主题 + 图标库 8→40+ + 可访问性」中的**应用图标部分作废**（55 款已有，够用），本轮只做「账户 + 分类」实体图标，六主题/可访问性顺带微调。
-> 背景：D / G / F 三个并行 Agent 额度耗尽未交付；应用图标（侧边栏 55 款品牌底纹、PWA 图标）**已经够用，明确不要再动**。
+> 交付对象：**开发者 F**（沿用原 F 模块，不新开代号）。F 原任务「六主题 + 图标库 8→40+ + 可访问性」中的**应用图标部分作废**（55 款已有，够用），本轮只做「账户 + 分类」实体图标，六主题/可访问性顺带微调。
+> 背景：D / G / F 三个并行开发者额度耗尽未交付；应用图标（侧边栏 55 款品牌底纹、PWA 图标）**已经够用，明确不要再动**。
 > 用户原话：「生成新的账户还有分类图标就好了，原有的大部分太简陋了，可以直接使用微信或者支付宝的 logo。」
 
 ---
 
 ## 一、开工前必读
 
-1. 先读 `docs/HANDOFF.md` 的「二、并行 Agent 协作声明」（白名单 / 串行 / 禁自行 bump 版本 / 测试隔离 / git 只 add 自己文件）。
-2. 你是 **Agent F**，与 A（移动端交互重构）、B（AI 文本识别）、D（AI 图像识别）可能同时在跑。**冲突红线见第二节**。
+1. 先读历史交接文档（公开版已移除）的「并行协作声明」（白名单 / 串行 / 禁自行 bump 版本 / 测试隔离 / git 只 add 自己文件）。
+2. 你是 **开发者 F**，与 A（移动端交互重构）、B（AI 文本识别）、D（AI 图像识别）可能同时在跑。**冲突红线见第二节**。
 
 ## 二、白名单与红线
 
@@ -23,7 +23,7 @@
 - `ai_service.py`、`app.py`、`database.py`、`invest_*.py`、表结构、任何 SQL。
 - `static/icons/brand-*.svg`（48 个品牌底纹）、`static/images/logo-theme-*.png`（7 张应用图标）、侧边栏 55 款 logo 选择器、`manifest.json`、`service-worker.js`、PWA 图标 —— **这些就是"应用图标"，已明确不改**。
 - 版本号（`APP_VERSION_FALLBACK` / 模板 `?v=` / `CACHE_NAME` / `ASSET_VERSION`）—— 统一由架构侧最后 bump。
-- `docs/HANDOFF.md`、`git push`、`git add -A`。
+- 历史交接文档（公开版已移除）、`git push`、`git add -A`。
 - 用 AI 生图（ImageGen）做图标：logo 必须矢量、可无损缩放、离线可用。
 - A 本轮新增的 `static/mobile-stack-v0152.js` / `.css`（移动端二级页）与你无关，**不要动、不要删、不要"顺手重构"**。
 
@@ -93,22 +93,22 @@ Iconify API 在本机可达，直连即可下载：
 
 ## 六、验收（必须给出数字，不接受"看起来好了"）
 
-1. **断言脚本**（放 `<LOCAL_WORKDIR>\temp\entity-icons\`，用 `venv` Python + `requests`/`urllib`）：
+1. **断言脚本**（放 `<WORKSPACE>/temp/entity-icons/`，用 `venv` Python + `requests`/`urllib`）：
    - `ENTITY_ICON_FILES` 账户 key ≥ 14、分类 key ≥ 40，且每个对应文件存在、`<svg` 开头、含 `viewBox`、< 8KB → 逐条断言。
    - 22 个真实分类名 + 12 个真实账户名走 `iconKeyOf`，**100% 命中非兜底 key**（列出未命中清单）。
    - 断言旧 `ICON_PATHS` 21 个 key 仍然存在（兜底没被删）。
-2. **真实浏览器 CDP**（`<LOCAL_WORKDIR>\temp\entity-icons\cdp.mjs`，无头 Chrome + `Emulation.setDeviceMetricsOverride` 1440×900 与 390×844）：
+2. **真实浏览器 CDP**（`<WORKSPACE>/temp/entity-icons/cdp.mjs`，无头 Chrome + `Emulation.setDeviceMetricsOverride` 1440×900 与 390×844）：
    - 7 个渲染位逐一截图：首页卡片、首页流水、账单列表、资产页账户行、分类管理行、记账弹窗分类网格、统计 Top 分类。
    - Network 断言：`/static/icons/entity/*` **零 404**、页面 **零 console error**。
    - 尺寸断言：22/26/34/38/42 五个尺寸下 `<img>` 的 `naturalWidth>0`、渲染宽高差 ≤ 1px、不被裁切（`object-fit:contain` 生效）。
 3. **数据零污染**：`records.db` 测前测后 md5 一致；测试库用 `ZHZ_SQLITE_PATH` 指向副本。
-4. **测试账号铁律**：只用 `<TEST_EMAIL>`（本地 uid 93）与 `temp_cdp_v0140@example.com`（uid 90），JWT `sub` 必须是字符串；**严禁 `/register`**；测试产生的数据在 teardown 清理。
+4. **测试账号铁律**：只用 `<TEST_ACCOUNT>`（本地 uid 93）与 `<TEST_ACCOUNT_ALT>`（uid 90），JWT `sub` 必须是字符串；**严禁 `/register`**；测试产生的数据在 teardown 清理。
 5. 视觉自检：截图里微信必须是绿双气泡、支付宝必须是蓝方块支字标 —— 如果出来还是线稿气泡，说明改了 `ICON_PATHS` 却没接上 `ENTITY_ICON_FILES`。
 
 ## 七、交付格式
 
 1. 文件清单（新增/修改 + 行数）。
 2. 断言统计：`账户 key N/14`、`分类 key M/40`、`分类名命中 22/22`、`404:0`、`console error:0`。
-3. 截图路径清单（`<LOCAL_WORKDIR>\temp\entity-icons\shots\*.png`）。
+3. 截图路径清单（`<WORKSPACE>/temp/entity-icons/shots/*.png`）。
 4. 遗留 / 风险（例如某品牌无官方矢量、22px 下细节取舍）。
 5. `git add` 仅自己改的文件，**不要 push**，不要 bump 版本，提交信息 `feat(icons): v0.15.2 账户与分类图标体系（品牌 logo + 40+ 分类图标）`。

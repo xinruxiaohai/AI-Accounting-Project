@@ -1,7 +1,7 @@
 # AI 记账管家 · v0.13.3-DEV 增量系统设计
 ## 投资账户体系、双视图看板与 AI 深度适配
 
-> 作者：高见远（架构师） ｜ 输入：`docs/HANDOFF.md` + 用户原始需求 Step 2 / 3 / 4 + 现有代码实测
+> 作者：高见远（架构师） ｜ 输入：历史交接文档（公开版已移除）+ 用户原始需求 Step 2 / 3 / 4 + 现有代码实测
 > 基线：v0.13.1-DEV（已打 tag）+ 工作区 v0.13.2 前端体验优化改动（静态资源版本串现状为 `?v=0.13.3`）
 > 本文只做设计，不含实现代码。实测结论均来自本机 `records.db` 与源码核对，行号为**当前工作区**行号。
 
@@ -70,7 +70,7 @@
 | `static/invest-v0133.js` | **新增** | 看板渲染、双 Tab、平台折叠、防抖搜索、建仓提交、事件委托；对外只暴露 `window.renderInvestBoard / window.investOnAccountsChanged / window.investOnRecordChanged` |
 | `static/script.js` | `:688 state`、`selectAccount():1976`、`clearDetail():1967`、`runAiStream():10339` 的 done 分支、`switchPage():6043` | 新增 `state.invest`（含 `activeTab` 会话态）；`selectAccount` 加 type 判定分支；气泡新增 `need_confirm` 处理分支；**合计 ≤ 40 行**，其余全部在新文件里 |
 | `static/style.css` | **文件末尾追加** | `.invest-*` 全部新样式（双 Tab、大数字、平台折叠、持仓行、搜索下拉、盈亏占位灰字），含 `[data-mode="dark"]` 深色适配（沿用 v0.13.1 `data-mode` 钩子纪律） |
-| `docs/dev-log.md`、`docs/prompts/39-v0133-invest-board.md`、`docs/HANDOFF.md` | 末尾 / 新增 / 第 19、五段 | 封版必做（HANDOFF 红线 3、6） |
+| `docs/dev-log.md`、`docs/prompts/39-v0133-invest-board.md`、历史交接文档（公开版已移除） | 末尾 / 新增 / 第 19、五段 | 封版必做（历史交接文档红线 3、6） |
 | `temp/test_v0133_migration.py`、`temp/test_v0133_api.py` | **新增（禁止进项目目录）** | 幂等迁移验证 + API 契约回归；并在 `temp/index.md` 补索引 |
 
 ---
@@ -166,7 +166,7 @@
    - `SELECT COUNT(*) FROM accounts` 与 `SUM(balance)` 三次执行**完全相等**；
    - `SELECT COUNT(*) FROM invest_platforms / holdings / dca_plans` 三次执行**不增长**（步 9 幂等）；
    - 手工把某投资账户的 `type` 改成 `'normal'` → 重启 App（第二次启动）后**必须仍是 `'normal'`**（验证步 2 只在首次执行）；
-   - `<LOCAL_WORKDIR>\temp\db-backup` 目录在一次启动中**只新增 1 个**备份文件。
+   - `<WORKSPACE>/temp/db-backup` 目录在一次启动中**只新增 1 个**备份文件。
 
 ### 3.6 AI 意图（`ai_service.py`）字段扩展
 
@@ -523,13 +523,13 @@ sequenceDiagram
 
 ---
 
-## 5. 待明确事项（需 team-lead / 用户拍板）
+## 5. 待明确事项（需开发者 / 用户拍板）
 
 | # | 事项 | 为什么必须明确 | 推荐答案（架构侧建议） |
 |---|---|---|---|
 | **U1** | **子平台如何引用投资账户**：需求原文写 `invest_platforms.account_id`，但**实测 `accounts` 表没有单列 id**（主键 `(user_id, name)`） | 选错要么要重建 accounts 表（高风险），要么 API 语义与需求文档不一致 | **推荐：列名 `account`，用账户名引用**（与 `records.account / debts.account` 全项目口径一致，零重建表风险）。若坚持要 `account_id`，必须**新增事务 T00**：RENAME accounts → 重建带 `id INTEGER PRIMARY KEY AUTOINCREMENT` 的表 → 迁移 → 重挂 accounts 的所有引用与其他派生逻辑，工作量翻倍且回归风险高 |
 | **U2** | `accounts.type` 要不要 CHECK 约束 | 影响迁移写法的统一性 | **推荐：不要 CHECK。** ① SQLite 的 ALTER TABLE ADD COLUMN 对 CHECK 支持有限且不可靠；② 更关键的是会造成「新库（CREATE 带 CHECK）vs 老库（ALTER 无 CHECK）」**双形态分化**，违反幂等迁移必须让新旧库一致结构的纪律；③ 改由应用层白名单 `ACCOUNT_TYPES` 校验 + 步 3 净化兜底，与现有 `records.type`（无 CHECK）风格一致 |
-| **U3** | **`invest_buy` 到底动不动 `accounts.balance`** | team-lead 点名必须在设计里给出明确答案，否则工程师必返工 | **推荐：动，且必须动。** 理由：若不扣，`accounts.balance`（已含转入的钱）+ 持仓市值会**重复计算同一笔钱**，净资产凭空翻倍。具体口径 = D5：balance 是「可用资金」，买入把它换成持仓 |
+| **U3** | **`invest_buy` 到底动不动 `accounts.balance`** | 开发者点名必须在设计里给出明确答案，否则工程师必返工 | **推荐：动，且必须动。** 理由：若不扣，`accounts.balance`（已含转入的钱）+ 持仓市值会**重复计算同一笔钱**，净资产凭空翻倍。具体口径 = D5：balance 是「可用资金」，买入把它换成持仓 |
 | **U4** | 买入要不要同时写 `records`？写什么 type？ | 决定数据可解释性与对统计口径的污染程度 | **推荐：写，且用现有 `type='expense'`、`category='投资买入'`**（不加第四种 type）。理由：`_balance_effects('expense')` 天然等于 `[(account, -amount)]`，**records 表零结构改动**；代价是「本月支出」会包含投资买入金额。备选「新增 `type='invest'`」需改 `RECORD_TYPES`（database.py:54 + ai_service.py:53）与前端 TYPE_LABELS / TYPE_BADGES / isTransferType / balanceSnapshots / reverseBalanceEffects / summarize / 图表过滤等约 8–10 处分叉，回归面大。**请用户认可「支出含投资」这一取舍** |
 | **U5** | PUT 持仓能否改份额 / 成本 | 改了就可能出现「balance + records + holdings 三者漂移」且不可逆 | **推荐：不允许。** PUT 只允许改元信息（name/ticker/asset_type/platform_id）；涉及金额一律「清仓（DELETE）后重建」，DELETE 会对称写一条 income 并回滚 balance，账永远能对上。若产品坚持要「修改份额」，需额外设计 records 的定向修正接口（本期不建议） |
 | **U6** | 同一标的多次买入：合并一行还是一笔一行 | 决定 UI 呈现与加仓算法 | **推荐：合并一行 + 加权平均成本**（`shares/cost_total/cost_price` 三件套）。这也使 UI 上「一个平台下一个标的一行」符合券商 App 直觉 |
@@ -550,7 +550,7 @@ sequenceDiagram
 
 ## 7. 任务列表（按依赖顺序，共 5 个）
 
-> **交付纪律**：所有测试脚本、DB 备份、截图一律落 `<LOCAL_WORKDIR>\temp` 并在 `temp/index.md` 建索引；**禁止写进项目目录**（HANDOFF 红线）。每个任务收尾必须 `py_compile` + `node --check` + 接口自测。
+> **交付纪律**：所有测试脚本、DB 备份、截图一律落 `<WORKSPACE>/temp` 并在 `temp/index.md` 建索引；**禁止写进项目目录**（历史交接文档红线）。每个任务收尾必须 `py_compile` + `node --check` + 接口自测。
 
 ### **T01 — 投资数据层与幂等迁移（地基）**
 
@@ -608,7 +608,7 @@ sequenceDiagram
 
 ### **T05 — 集成联调、账户类型 UI 与封版**
 
-- **涉及文件**：`templates/index.html`（`#account-modal` 的「账户类型」下拉接线 + 版本串终值）、`static/script.js`（新建/编辑账户表单的 type 读写，需用 `patch_*` 脚本时放 `<LOCAL_WORKDIR>\temp`）、`docs/dev-log.md`、`docs/prompts/39-v0133-invest-board.md`（**新建**）、`docs/HANDOFF.md`（**仅**「当前版本」「下一步计划」段，红线 2 保护的核心规则不动）、`temp/test_v0133_e2e.py`（**新建**）
+- **涉及文件**：`templates/index.html`（`#account-modal` 的「账户类型」下拉接线 + 版本串终值）、`static/script.js`（新建/编辑账户表单的 type 读写，需用 `patch_*` 脚本时放 `<WORKSPACE>/temp`）、`docs/dev-log.md`、`docs/prompts/39-v0133-invest-board.md`（**新建**）、历史交接文档（公开版已移除）（**仅**「当前版本」「下一步计划」段，红线 2 保护的核心规则不动）、`temp/test_v0133_e2e.py`（**新建**）
 - **改动要点**：
   1. 新建/编辑账户弹窗支持切换为投资账户（切换即自动补「默认」平台），并在账户行加「投资」小角标
   2. 端到端：新建投资账户 → 从微信转入 5000 → AI「买入 1000 元易方达蓝筹」确认 → 看板市值与可用资金正确 → 切【流水】看到 transfer + expense 两条 → 删除持仓 → 可用资金回到 5000
@@ -658,7 +658,7 @@ graph LR
 | **交互纪律** | 全站禁用 `alert()`，统一 `toast()` / `confirmAction()`；弹窗 Enter 提交、Esc 关闭；全中文文案；表格防挤压；候选下拉最多 8 条 |
 | **localStorage** | 统一 `ai-accounting-*` 前缀；本期新增 `ai-accounting-invest-platform-collapse`（折叠态），且必须过 `userScopedKey()` 做用户隔离 |
 | **聊天气泡** | `invest_buy` 的 SSE 事件序列是 `thinking → extracting_amount → resolving_invest → need_confirm`（**到此不写库**），用户确认后由前端直接 POST。**`need_confirm` 不得出现在其它 action 的事件序列里** |
-| **测试产物** | 脚本 / 备份 / 截图全部落 `<LOCAL_WORKDIR>\temp`，`temp/index.md` 建索引，**禁止写进项目目录**；自动化用例不得盲删真实数据 |
+| **测试产物** | 脚本 / 备份 / 截图全部落 `<WORKSPACE>/temp`，`temp/index.md` 建索引，**禁止写进项目目录**；自动化用例不得盲删真实数据 |
 
 ---
 

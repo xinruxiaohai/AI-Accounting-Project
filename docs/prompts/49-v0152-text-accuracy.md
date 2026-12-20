@@ -1,12 +1,12 @@
-# 49 · v0.15.2 AI 文本识别准确率收尾 · Agent B
+# 49 · v0.15.2 AI 文本识别准确率收尾 · 开发者 B
 
-> 交付对象：**Agent B**（沿用原 B 模块）。上一轮已改 SYSTEM_PROMPT（中文口语金额 / confidence 分档 / 微信零钱与转账人名 few-shot），但**尚未复跑对照**，本轮以复跑数据为唯一依据继续提准确率。
+> 交付对象：**开发者 B**（沿用原 B 模块）。上一轮已改 SYSTEM_PROMPT（中文口语金额 / confidence 分档 / 微信零钱与转账人名 few-shot），但**尚未复跑对照**，本轮以复跑数据为唯一依据继续提准确率。
 
 ## 必读
-- `docs/HANDOFF.md`「二、并行 Agent 协作声明」
-- `<LOCAL_WORKDIR>\temp\ai-qa-v01434\accuracy_report.md`（66 case 基线：51/66 = 77.3%）
-- `<LOCAL_WORKDIR>\temp\ai-qa-v01434\PROMPT_SUGGESTIONS.md`（A1–A6 建议清单）
-- `<LOCAL_WORKDIR>\temp\ai-qa-v01434\compare_test.py` + `cases.jsonl`（现成对照脚本）
+- 历史交接文档（公开版已移除）的「并行协作声明」
+- `<WORKSPACE>/temp/ai-qa-v01434/accuracy_report.md`（66 case 基线：51/66 = 77.3%）
+- `<WORKSPACE>/temp/ai-qa-v01434/PROMPT_SUGGESTIONS.md`（A1–A6 建议清单）
+- `<WORKSPACE>/temp/ai-qa-v01434/compare_test.py` + `cases.jsonl`（现成对照脚本）
 
 ## 基线短板（必须盯死）
 | 指标 | 基线 | 目标 |
@@ -33,8 +33,8 @@
 
 ## 红线
 - 不改表结构 / 路由 / 前端；**不动 `VISION_PROMPT`（D 的地盘）**；不 bump 版本号。
-- 测试隔离：`ZHZ_SQLITE_PATH` 指向 `<LOCAL_WORKDIR>\temp\ai-qa-v0152-text\` 副本，teardown 清理，主库 `records.db` md5 前后一致。
-- 禁 `/register`，只用 `<TEST_EMAIL>`（本地 uid 93）/ `temp_cdp_v0140@example.com`（uid 90），JWT `sub` 字符串。
+- 测试隔离：`ZHZ_SQLITE_PATH` 指向 `<WORKSPACE>/temp/ai-qa-v0152-text/` 副本，teardown 清理，主库 `records.db` md5 前后一致。
+- 禁 `/register`，只用 `<TEST_ACCOUNT>`（本地 uid 93）/ `<TEST_ACCOUNT_ALT>`（uid 90），JWT `sub` 字符串。
 - 真实调用智谱 API，Key 从 `.env` 读，**绝不写死**。
 
 ## 验收

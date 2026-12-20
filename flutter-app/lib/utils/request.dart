@@ -22,11 +22,12 @@ class ApiClient {
   static const String tokenKey = 'ai_accounting_token';
   static const String emailKey = 'ai_accounting_email';
 
-  /// 默认指向线上服务器；局域网/本地调试用 dart-define 覆盖：
-  /// flutter run --dart-define=ZHZ_API_BASE=http://192.168.1.10:5000/api
+  /// API 根地址，运行/构建时通过 dart-define 注入，仓库内不保存真实服务器地址：
+  /// flutter run --dart-define=ZHZ_API_BASE=http://<SERVER_HOST>:5000/api
+  /// 未注入时使用不可路由的占位符 <SERVER_HOST>，不会回退到真实线上服务器。
   static const String baseUrl = String.fromEnvironment(
     'ZHZ_API_BASE',
-    defaultValue: 'http://<DEMO_HOST>/api',
+    defaultValue: 'http://<SERVER_HOST>/api',
   );
 
   static final Dio dio = Dio(

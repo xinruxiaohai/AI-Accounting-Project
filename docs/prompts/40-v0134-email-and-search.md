@@ -53,7 +53,7 @@ if not delivered and MAIL_CONFIGURED:      # 配了却发不出：作废 + 502
 - 浏览器会缓存 `static/invest-v0133.js?v=0.13.4`（版本串没变），改了 JS 必须换 profile 或清 SW 缓存，
   否则测的还是旧文件。
 - `.env` 实测没有 `MAIL_*`，真实投递无法验收：接口层 502/429/哈希/过期全部可测，但"真的收到邮件"
-  只能等凭据补齐后跑 `<LOCAL_WORKDIR>\temp\test_v0134_send_real.py`。
+  只能等凭据补齐后跑 `<WORKSPACE>/temp/test_v0134_send_real.py`。
 
 ---
 

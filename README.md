@@ -1,170 +1,233 @@
-# 智汇账 (SmartLedger) - 基于多模态大模型的 AI 资产管家
+# 智汇账
 
-一个本地部署的多用户资产管家：手动记账、AI 自然语言/截图识别入账、多账户与往来账、投资持仓、图表看板、多用户隔离。
+**话 / 图 / 音，3 秒记一笔 → 纠错反馈越用越准 → 月底 AI 消费洞察**
 
-后端 Flask + sqlite3，前端原生 JS/CSS + Bootstrap 5 + ECharts，无构建步骤，起服务即用。
+智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-> **在线体验网址**：https://<DEMO_HOST>
-> **演示视频链接**：[点击前往 B站观看](请填入你的B站链接)
+**在线体验**：<https://<DEMO_HOST>>　·　**当前线上版本**：`v0.16.38`　·　**演示视频：待上传后替换**（录制脚本见 [docs/video-script.md](docs/video-script.md)）
 
-## 🚀 10 分钟极速复现指南
+## 线上实测（2026-12-20）
+
+| 核验项 | 结果 |
+| --- | --- |
+| 线上版本 | `/api/version` 返回 `v0.16.38` |
+| 可用性与响应 | `https://<DEMO_HOST>` HTTP 200，约 0.08 s |
+| 真实账本 | 1972 条账单 · 6 位用户 · 数据完整性 `integrity=ok` |
+| 项目自查（本地） | `python tools/selfcheck.py`：10 项检查，0 FAIL（WARN 仅提示工作区/临时目录状态） |
+
+> 以上为线上环境在 2026-12-20 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
+
+## 主线：从「记一笔」到「看懂这个月」
+
+### 01 话 / 图 / 音，3 秒记一笔
+
+| 入口 | 用户怎么用 | 背后做了什么 |
+| --- | --- | --- |
+| **话** | 在 AI 快记里说一句「昨天打车 30」 | 简单句式由前端 `aiQuickCommand()` 本地正则直接生成账单并走 `/api/records` 落库，不调用模型；复杂句式走 SSE 流式解析 `/api/records/ai/stream`，逐段回传识别进度 |
+| **图** | 上传支付截图或小票，可一次多张 | 先识别高清原图，再压缩保存凭证；`glm-4v-flash` 逐张串行识别，结果进入可确认气泡；10 分钟内相似账目先做防重检查 |
+| **音** | 按住麦克风说一句，识别文字填入输入框，确认后入账 | 讯飞 IAT 优先，百度短语音可选；任一方未配置、依赖缺失或调用失败都会自动回退到浏览器 Web Speech，并在状态条说明当前模式 |
+
+- **先给确定性的快路径**：能本地完成的简单句不绕大模型；复杂句、截图和语音才进入模型链路。
+- **入账前保留确认权**：低置信度会黄牌提示核对；AI 只负责理解与抽字段，金额、日期、类型、账户还会在服务端再校验，写库统一回到 `database.py` 的高层 API。
+- **「3 秒」是交互目标**：实际耗时取决于网络与模型响应；模型服务不可用时，简单句式仍可用本地正则快记。
+
+### 02 纠错反馈，越用越准
+
+记错不用重来。AI 气泡里可以直接说「改成微信零钱」「金额 50」，账单详情里也能打开 AI 纠错表单，改金额、分类、账户、备注和日期。
+
+- **改得对账**：自然语言修改会继承未提及的原字段；跨账户修改先撤回旧账影响、再落新账，两个账户的余额一起校正。
+- **留得下痕**：每次纠错都写入 `ai_correction_log`（改前/改后快照、来源、置信度）；分类被纠正时，额外把「原话 → 纠正结果」写入 `ai_memory`。
+- **用得上一次的经验**：下一次解析前，按当前输入从记忆库挑最相关的 3 条作为 Few-Shot 注入 Prompt；记忆检索失败退回最近 3 条，仍失败就按无记忆解析，不阻塞记账。
+- **看得见、管得住**：管理后台的「AI 大脑管理」可查看、补充、删除纠错记忆，并核对纠错审计中的改前/改后差异。
+
+边界：「越用越准」指分类识别会参考可解释、可删除的共享纠错记忆，不是在线训练基础模型；金额、账户、日期等其他字段的修改只进入审计日志，不作为 Few-Shot。
+
+### 03 月底 AI 消费洞察
+
+数值先由确定性代码算清，AI 再把数字讲成人话。
+
+- **图表页**：本月每日支出与月底预测、近 6 个月收支对比、资金流向桑基图、支出分类排行、消费人格标签。
+- **月度结单**：收入、支出、净结余、分类 Top、同比变化、连续记账与消费人格，一页看完并可一键存成图片。
+- **账小幽问答**：回答只基于当轮事实块（`_mascot_facts` 的只读聚合结果）；回复中的每个金额/百分比必须能在事实块中找到，收入/支出与月份归属还要通过硬校验；不通过先重试一次，仍不通过就用只引用事实原文的确定性兜底，不把编造的数字发给用户。
+
+## 闭环支撑
+
+主线之外，这些模块负责让「记一笔」能长期坚持、让「月底洞察」有可信的数据底座：
+
+| 支撑模块 | 在闭环中的角色 |
+| --- | --- |
+| 多账户与资产 | 账户分组、余额联动、转账与手续费；投资持仓、黄金、多币种与汇率、净资产与外币视图 |
+| 预算与目标 | 月预算、今日建议消费、储蓄目标，把「月底才知道」变成「每天有数」 |
+| 往来与报销 | 借入/借出、待报销/已报销进度，让代买与垫付不漏记 |
+| 日历与定期 | 月视图/年视图、农历与节气、定期账单提醒 |
+| 分类与图标 | 两级分类、支出/收入隔离、停用与合并（只改分类，不动金额与余额）、可定制图标风格 |
+| 导入导出 | CSV / Excel 导入导出，保留截图凭证与报销字段 |
+| 多用户与后台 | JWT HS256（7 天）与 `user_id` 级隔离；通知发布、AI 记忆库、纠错审计、反馈工单 |
+| 使用体验 | 桌面/手机响应式、深浅主题、多套主题色、PWA 外壳缓存、`prefers-reduced-motion` 降级 |
+
+## 工程约束：让 AI 不碰坏账本
+
+- **余额唯一真相**：任何账单增删改、转账、报销与平账都通过事务联动 `accounts.balance`；AI 不直接改余额。
+- **模型只提案、不写库**：模型输出先经过本地 `_normalize_*` 校验（金额、日期、类型、账户、分类闭集），再走统一的写库 API。
+- **隔离默认开启**：业务 SQL 显式按 `user_id` 过滤，缓存 key 含 uid；未登录 API 统一 401 `auth_required`。
+- **交互一致**：错误以中文 Toast 和气泡呈现，不弹系统 `alert()`；支持键盘操作与减弱动效偏好。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| 后端 | Flask + SQLite（默认，单文件 `records.db`）+ PyJWT；提供 MySQL 兼容配置与 Docker Compose 样例 |
+| AI | 智谱 GLM：`glm-4-flash`（文本/意图）+ `glm-4v-flash`（视觉）；OpenAI 兼容 SDK；SSE 流式 |
+| 语音 | 讯飞实时语音转写 IAT（优先）/ 百度短语音 REST（可选）/ 浏览器 Web Speech（兜底） |
+| 前端 | 原生 JS/CSS + Bootstrap 5 + ECharts；无 npm、无构建步骤 |
+| 数据 | pandas / openpyxl（导入导出、统计） |
+| PWA | `manifest.json` + `service-worker.js` |
+
+## 目录结构
+
+```text
+app.py                  Flask 路由、鉴权与 SSE 推流
+database.py             SQL、事务、余额联动、用户隔离
+ai_service.py           AI 文本/视觉/语音适配与本地校验
+insight_api.py          5 个只读财务洞察聚合接口
+cache_ext.py            进程内缓存、写后失效、共享代际号
+exchange_service.py     汇率；gold_service.py 金价；invest_eastmoney.py 行情
+templates/index.html    主应用；templates/admin.html 管理后台
+static/script.js        前端主逻辑
+static/charts-v013.js   图表看板
+static/voice-v017.js    语音输入与降级状态条
+static/auth-v012.js     JWT 注入与 401 登录守卫
+static/service-worker.js PWA 缓存
+tools/selfcheck.py      项目自查
+docs/                   公开文档见 docs/README.md
+```
+
+## 快速开始（纯操作约 1 分钟，依赖下载占约 49 秒）
 
 ### 1. 环境准备
 
-- 确保已安装 **Python 3.10+** 及 **Git**。
-- 准备一个智谱 AI 的 API Key（用于 AI 记账功能，选填）。
+- Python 3.10+（本地默认 SQLite，不需要单独安装数据库）。
+- 可选：Node.js（只用于前端语法检查）；Docker（只用于容器化部署样例，本地复现不需要）。
 
-### 2. 克隆代码与安装依赖
+### 2. 安装依赖
 
-打开终端，依次执行以下命令：
+在项目根目录执行：
 
 ```bash
-# 1. 克隆仓库
-git clone https://github.com/xinruxiaohai/AI-Accounting-Project.git
-cd AI-Accounting-Project
-
-# 2. 创建并激活虚拟环境
 python -m venv venv
 
-# Windows 激活：
+# Windows
 .\venv\Scripts\activate
-
-# Mac/Linux 激活：
+# macOS / Linux
 source venv/bin/activate
 
-# 3. 安装依赖清单
 pip install -r requirements.txt
 ```
 
-### 3. 配置环境变量 (`.env` 模板)
+### 3. 配置 `.env`
 
-在项目根目录新建 `.env` 文件（AI 相关 Key 可选，缺了只是 AI 记账不可用）：
+先复制模板：
 
-```env
-ZHIPU_API_KEY=你的智谱API_Key
-# 如需邮箱验证码功能，请填入 SMTP 配置
-MAIL_SERVER=smtp.qq.com
-MAIL_PORT=465
-MAIL_USER=你的邮箱@qq.com
-MAIL_PASSWORD=你的邮箱授权码
+```bash
+# Windows
+copy .env.example .env
+# macOS / Linux
+cp .env.example .env
 ```
 
-**注意**：`.env` 换 Key 后必须彻底结束旧 Flask 进程再启动，否则读的还是旧的。
+模板中的六项与 `.env.example` 一致：
+
+```env
+# 百度智能云「短语音识别标准版」（可选）
+BAIDU_ASR_APPID=
+BAIDU_ASR_API_KEY=
+BAIDU_ASR_SECRET_KEY=
+
+# 讯飞开放平台「实时语音转写 IAT」（语音链路优先使用）
+XUNFEI_APP_ID=your_app_id
+XUNFEI_API_KEY=your_api_key
+XUNFEI_API_SECRET=your_api_secret
+```
+
+- **讯飞**：三项必须同时非空，并确保 `requirements.txt` 里的 `websocket-client` 可用；否则 `/api/asr/xunfei` 返回 `fallback=web_speech`，前端自动切到浏览器识别。
+- **百度**：三项必须同时填写；任一项留空自动降级到浏览器 Web Speech API。
+- **都不配也能启动**：模板里的 `your_*` 是占位符，不是真实凭证；未配置、占位未替换或调用失败都会回退到浏览器识别，不影响其他功能。Web Speech 需要 Chrome/Edge 等支持该 API 的浏览器与网络，中文精度和稳定性不如讯飞。
+- **AI 文本/截图记账**：还需要 `ZHIPU_API_KEY`。当前 `.env.example` 未列出该项，请在 `.env` 中追加一行 `ZHIPU_API_KEY=你的智谱API_Key`；不配置时 AI 记账与账小幽聊天不可用，但手动记账、本地简单句式快记和其他功能不受影响。
+- 修改 `.env` 后需重启 Flask 进程才会生效；真实密钥不要提交到 Git。
 
 ### 4. 启动与体验
-
-打开终端，执行：
 
 ```bash
 python app.py
 ```
 
-打开浏览器访问 http://127.0.0.1:5000 。首次启动会自动建库 `records.db` 并写入默认分类。
-
----
-
-## 技术栈
-
-| 层   | 选型                                         |
-| --- | ------------------------------------------ |
-| 后端  | Flask + sqlite3（单文件 `records.db`）+ PyJWT   |
-| 前端  | 原生 JS/CSS + Bootstrap 5 + ECharts          |
-| 数据  | pandas / openpyxl（导入导出、统计）                 |
-| 认证  | JWT HS256，7 天有效期；未登录统一 401 `auth_required` |
-| PWA | `manifest.json` + `service-worker.js`      |
-
-**没有 npm、没有构建、没有打包**——改 `static/` 和 `templates/` 后刷新即可生效（注意静态资源带 `?v=` 版本号，大改动要同步 bump，否则浏览器吃旧缓存）。
-
-## 目录结构
-
-```text
-app.py                 Flask 路由（主入口）
-database.py            全部 SQL 与表迁移（init_db 两段式：先 DDL 建表，再 DML 补种子）
-ai_service.py          AI 记账 / 意图识别 / 截图识别
-templates/
-  index.html           主应用（五个页面都在这一份里，靠 .page 切换）
-  admin.html           通知发布台
-static/
-  script.js            前端主逻辑（渲染、交互、状态管理）
-  charts-v013.js       图表看板（独立脚本，切到该页才懒加载）
-  auth-v012.js         JWT fetch 封装 + 登录遮罩
-  style.css            全站样式（语义色令牌在 :root）
-  service-worker.js    PWA 缓存
-docs/                  见下
-records.db             SQLite 数据库（不入库）
-```
-
-## 核心功能
-
-- **记账**：手动 / AI 自然语言 / AI 截图识别，支持覆盖更新与纠错反馈（Few-Shot 记忆库）
-- **分类**：两级分类，支出/收入严格隔离，可停用、可合并（合并只改分类，绝不动金额与余额）
-- **账户**：分组管理、批量操作、合并、转账与手续费
-- **投资**：接入东方财富免鉴权 API 实现股票基金搜索，持仓联动总资产重算
-- **往来与报销**：借入/借出、待报销/已报销进度
-- **图表看板**：年/季/月/周四周期、趋势线、分类饼图、markLine 最高/最低/均值
-- **多用户**：JWT 隔离，分类/账目/账户全部按 `user_id` 隔离；本机偏好（折叠、显隐）也按用户分开存
-- **导入导出**：CSV / Excel，含截图与报销字段
-- **通知中心**：草稿/发布 + 定时可见
-
-## 开发纪律（很重要）
-
-完整规则见 `docs/HANDOFF.md`，这里列最容易踩的几条：
-
-1. **任何账单增删改都必须联动 `accounts.balance`**，只改 `records` 会让余额对不上
-2. **改 UI 后必须同步改旧测试断言**——`temp/` 下的老测试会断言 HTML/CSS 字面量
-3. **全站禁用 `alert()`**，统一 Toast；弹窗 Enter 提交、Esc 关闭；文案全中文
-4. **CSS 同权重靠文件末尾覆盖**，深色主题补丁写在后面才生效
-5. **测试脚本、截图一律放 `<LOCAL_WORKDIR>\temp\`**，禁止写进项目目录，并在 `temp/index.md` 建索引
-6. **自动化测试不得盲删真实数据**，用唯一备注定位测试数据并在结束后清理
-7. 分类网格点击后**不要重建 DOM**（只切 `.is-active`），否则 `event.target` 被摘出文档，外部点击监听会误收浮层
+打开 <http://127.0.0.1:5000>。首次启动会自动建库 `records.db` 并写入默认分类；本机账本与线上环境相互独立，注册后即可体验。
 
 ## 系统容错与降级机制
 
-> 只列**代码中真实存在**的机制（核对基线：`ai_service.py` / `app.py` / `cache_ext.py` / `static/script.js` / `static/auth-v012.js`）。项目**没有独立 Mock 服务**；下面的“保底”指本地正则快记、固定话术与不缓存降级。
+> 只列代码中真实存在的机制（核对文件：`ai_service.py` / `app.py` / `cache_ext.py` / `static/script.js` / `static/voice-v017.js` / `static/auth-v012.js`）。项目没有独立 Mock 服务；下面的「保底」指本地正则快记、固定话术、浏览器语音识别与不缓存降级。外部行情不可用时，投资模块会回落到内置的本地证券字典（`invest_mock.py`）。
 
 | 故障场景 | 系统行为（代码依据） | 用户感知 | 局限 |
 | --- | --- | --- | --- |
-| 未配置 `ZHIPU_API_KEY` / 密钥失效 | `_client()` 无 key 时抛 `AIServiceError`，`is_configured()` 不发网络请求（`ai_service.py:528-530, 548-557`）；聊天路由未配置回 503（`app.py:3538-3542`），记账接口捕获 `AIServiceError` 回 502（`app.py:1848-1850`） | 聊天气泡提示“模型还没配好，我先帮不上；想记账可以用「AI 快记」”（`static/script.js:18724-18725`）；记账失败走错误气泡 | 需正确配置 Key 并**重启进程**才恢复（`.env` 是启动时读取） |
-| 大模型超时 / 网络断开 / 网关异常 | **有 SDK 层自动重试**：记账桶 `timeout=20s, max_retries=2`，聊天桶 `timeout=15s, max_retries=0`（`ai_service.py:538-542, 548-572`）；没有应用层手写退避循环。上游异常统一包装为 `AIServiceUpstreamError` / `AIServiceError`（`ai_service.py:1668-1671, 1884-1890`），路由映射 502，不回显原始异常文本（`app.py:3585-3588`） | 固定话术“我现在有点走神，稍后再试试？”；不暴露密钥片段/内网地址 | 记账失败路径最坏约 3×20s；重试会增加失败请求的 token 开销，聊天桶刻意不重试 |
-| SSE 流式接口不可用（网络断、反代不 flush、5xx） | `runAiStream()` 校验 `text/event-stream` 与响应状态，异常或没有终态事件时调用 `fallbackAiRequest()` 改 POST `/api/records/ai`（`static/script.js:14302-14306, 14373-14375, 14398-14400, 14446-14456`）；重复确认与投资待确认仍走同一确认卡 | 气泡先显示“流式接口不可用，改用普通解析…”，再显示解析结果；彻底失败时气泡报错、恢复输入框并弹窗（`static/script.js:14412-14420`） | 回退会多一次模型调用；仍依赖后端可达 |
-| 简单一句话记账、模型服务不可用 | `aiQuickCommand()` 本地正则直接生成结构化账单（≤40 字、排除转账/借贷等复杂句式，`static/script.js:14065-14115`），`runFastRecord()` 走 `/api/records` 落库，不调用大模型（`static/script.js:14117-14133`） | “极速识别中…”→“记账成功”气泡；模型服务挂掉也能记简单账 | **纯断网无法落库**（仍需后端 API）；复杂句式自动回落到 AI 链路 |
-| 吉祥物流式聊天失败 / 限流 | 流式失败时 `mascotLegacyReply()` 回退 `/api/mascot/parse-record` + `/api/mascot/chat`（`static/script.js:18934-18951, 18784-18821`）；401/429/503 分别映射登录过期、稍后再聊、固定话术（`static/script.js:18700-18733`） | 同一条气泡里继续出回复；429 显示“说得有点快…”，未配置显示“想记账可以用「AI 快记」” | 没有本地 Mock 回复；最终兜底是固定话术 `MASCOT_CHAT_FALLBACK`（`static/script.js:16317`） |
-| Flask-Caching 依赖缺失 / 多 worker 误部署 | 缺依赖时 `_NoCache` 让 `memoize` 退化为恒等装饰器、`delete_memoized` 空操作（`cache_ext.py:36-60`）；写后 `invalidate_record_caches()` 清缓存并递增共享代际号（`cache_ext.py:193-204`，调用点 `app.py:1300/3765/3813/4188/4987`）；部署固定 `gunicorn -w 1 --worker-class gthread --threads 4`（`Dockerfile:32-38`） | 功能照常，只是看板少一层加速；多 worker 靠代际号避免读到旧账 | SimpleCache 是进程内缓存；多机部署仍需切 `RedisCache`（`cache_ext.py:142-156`） |
-| 报错与提示的统一呈现 | 全站 `toast(message, type, options)` 单实例、禁用 `alert()`（`static/script.js:432-474`）；AI 走 `createBubble` / `bubbleStatus` / `bubbleFinish` 气泡（`static/script.js:13718, 13831, 13982`）；`window.fetch` 被 `auth-v012.js` 包装以提示网络异常（`static/auth-v012.js:18, 75`；说明见 `static/script.js:18736-18738`） | 错误以中文 Toast + 气泡呈现，不用系统弹窗打断操作 | Toast 单实例会覆盖上一条提示；气泡错误文案为固定话术，不含诊断细节 |
-
-更细的 token/成本口径见 `docs/cost-analysis.md`。
+| 未配置 `ZHIPU_API_KEY` / 密钥失效 | `ai_service.is_configured()` 不发网络请求；`_client()` 无 key 抛 `AIServiceError`；`/api/mascot/chat` 未配置回 503，`/api/mascot/stream` 发 `err(not_configured)`；`/api/records/ai` 捕获后回 502 | 流式聊天提示「模型还没配好，我先帮不上；想记账可以用「AI 快记」」；旧聊天接口 503 回固定兜底话术；AI 记账失败走错误气泡 | 改 `.env` 后需重启进程；AI 不可用时仍可手动记账，简单句仍可走本地正则快记 |
+| 大模型超时 / 网络断开 / 网关异常 | 依赖 OpenAI SDK 重试：记账/视觉解析 `timeout=20s/45s, max_retries=2`；聊天非流式 15s、流式首包 20s/整条 60s，`max_retries=0`；无应用层手写退避循环。聊天上游异常统一转成 `AIServiceUpstreamError` 固定话术 | 聊天显示「我现在有点走神，稍后再试试？」；AI 记账失败显示错误气泡，可重新提交 | 记账解析最坏约 3×20s；重试会重复消耗 token；流式聊天最长可等 60s |
+| AI 记账 SSE 流不可用（网络断、反代不 flush、5xx） | `runAiStream()` 校验响应状态、body 与 `text/event-stream`；抛错或流结束没有终态事件时调用 `fallbackAiRequest()`，改 POST `/api/records/ai`；重复确认与投资待确认不触发回退，仍走同一确认卡 | 气泡先显示「流式接口不可用，改用普通解析…」，再显示解析结果；彻底失败时气泡报错并恢复输入 | 回退会多一次模型调用；仍依赖后端可达 |
+| 简单一句话记账、模型服务不可用 | `aiQuickCommand()` 本地正则直接生成结构化账单（≤40 字，排除借/还/报销/转账/联系人/查询/修改等复杂句式）；`runFastRecord()` 走 `/api/records` 落库，不调用大模型 | 「极速识别中…」→「记账成功」气泡；模型服务不可用时也能记简单账 | 纯断网无法落库（仍需后端 API）；复杂句式走 AI 链路 |
+| 语音识别增强未配置 / 调用失败 | 讯飞三项或 `websocket-client` 缺失时，`/api/asr/xunfei` 返回 `200 {"ok":false,"fallback":"web_speech"}`；百度三项不全或调用失败时，`/api/records/ai/asr` 同样回退；`voice-v017.js` 收到回退后切 Web Speech 并提示状态 | 仍可语音输入，状态条显示「已切换到浏览器识别」或具体失败原因 | 浏览器识别依赖 Chrome/Edge 等支持 Web Speech 的环境与网络，精度/稳定性不如讯飞；不支持时只能手动输入 |
+| 账小幽流式聊天失败 / 未配置 / 忙 | 未收到任何内容且属于无流、网络异常或 5xx 时，`mascotLegacyReply()` 回退 `/api/mascot/parse-record` + `/api/mascot/chat`；401/429 不回退，直接映射为登录过期/稍后再聊；未配置在流式发 `not_configured`，旧接口 503 走固定话术 | 同一条气泡继续出回复；429 分别提示「我这边正忙…」或「说得有点快…」；未配置显示「模型还没配好…」或固定兜底话术 | 没有本地 Mock 回复；最终兜底是固定话术 `MASCOT_CHAT_FALLBACK`；回退可能多一次请求 |
+| Flask-Caching 依赖缺失 / 多 worker 误部署 | 缺依赖时 `_NoCache` 让 `memoize` 退化为恒等装饰器、`delete_memoized` 空操作；写后 `invalidate_record_caches()` 清缓存并递增共享代际号；Dockerfile 固定 `gunicorn -w 1 --threads 4` | 功能照常，只是看板少一层加速；同机多 worker 靠代际号换 key，避免读到旧缓存 | SimpleCache 是进程内缓存；多机部署需切 `CACHE_TYPE=RedisCache` 并配置 `CACHE_REDIS_URL` |
+| 报错与提示的统一呈现 | `toast(message, type, options)` 单实例；AI 走 `createBubble` / `bubbleStatus` / `bubbleFinish` 气泡；`auth-v012.js` 包装 `window.fetch` 自动注入 Bearer JWT，401 `auth_required` 时清理会话并弹登录遮罩 | 错误以中文 Toast + 气泡呈现，不用系统弹窗打断操作；登录过期统一回到登录遮罩 | Toast 单实例会覆盖上一条提示；气泡错误文案以固定话术为主，不提供诊断细节 |
 
 ## 自测
 
+以下命令都在项目根目录执行，不依赖项目外的测试脚本：
+
 ```bash
-.\venv\Scripts\python.exe -m py_compile app.py database.py ai_service.py
+# 1) Python 语法检查
+python -m py_compile app.py database.py ai_service.py insight_api.py cache_ext.py
+
+# 2) 前端语法检查（可选，需要 Node.js）
 node --check static/script.js
 node --check static/charts-v013.js
+node --check static/voice-v017.js
 
-# 接口级回归（脚本在 <LOCAL_WORKDIR>\temp\）
-.\venv\Scripts\python.exe <LOCAL_WORKDIR>\temp\test_v0131_iso.py      # 分类隔离 49 项
-.\venv\Scripts\python.exe <LOCAL_WORKDIR>\temp\test_v0131_t05_api.py  # 停用/合并 67 项
+# 3) 项目自查：10 项，0 FAIL；出现 FAIL 时退出码为 1
+python tools/selfcheck.py
+
+# 4) 仓库内核心 API 回归（33 项；自动使用临时空库，不碰本机 records.db）
+pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
+python -m pytest tests -q
+
+# 5) 本地账本完整性（只读）
+python -c "import sqlite3; c=sqlite3.connect('file:records.db?mode=ro', uri=True); print(c.execute('PRAGMA integrity_check').fetchone()[0]); c.close()"
+
+# 6) 启动后的健康检查（可选）
+curl -s http://127.0.0.1:5000/health
+curl -s http://127.0.0.1:5000/api/version
 ```
 
-界面级验证走真实 Chrome CDP（项目无 Playwright），范式见 `<LOCAL_WORKDIR>\temp\final_common.py` 与 `<LOCAL_WORKDIR>\temp\cdp_v0132_ui.py`。
+> 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
+
+> 当前实测结果：`tools/selfcheck.py` 输出「总计: 10 项, FAIL 0」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 
-| 文件                             | 用途                               |
-| ------------------------------ | -------------------------------- |
-| `docs/HANDOFF.md`              | **最高红线规则** + 数据模型 + API 速查 + 已知坑 |
-| `docs/dev-log.md`              | 每个版本的技术路径与测试结果                   |
-| `docs/v0.16-更新公告.md`       | v0.16 系列用户版更新公告                     |
-| `docs/tech-report.md`          | **比赛技术报告 (架构设计与意图控制)**           |
-| `docs/archive/prd-v0131.md`    | v0.13.1 增量需求（已归档）                |
-| `docs/archive/design-v0131.md` | v0.13.1 增量设计（已归档）                |
-| `docs/prompts/NN-*.md`         | 每版的需求背景 / 核心 Prompt / 方案 / 踩坑结论  |
-| `docs/video-script.md`         | 演示视频剧本                           |
-| `docs/bugs-and-solutions/`     | 历史 Bug 与解法                       |
+| 文档 | 内容 |
+| --- | --- |
+| [docs/README.md](docs/README.md) | 公开文档导航（推荐下一站） |
+| [docs/architecture.md](docs/architecture.md) | 架构速览（评委 5 分钟版） |
+| [docs/tech-report.md](docs/tech-report.md) | 技术报告：过程与方法、意图控制与证据口径 |
+| [docs/commit-prompt-map.md](docs/commit-prompt-map.md) | Prompt 编号 ↔ 功能模块 ↔ Commit 映射（过程溯源） |
+| [docs/conversation-cases.md](docs/conversation-cases.md) | 三段核心迭代：提问、AI 建议、引导修 Bug 与结果 |
+| [docs/video-script.md](docs/video-script.md) | 演示视频录制脚本（视频待上传后替换） |
+| [docs/cost-analysis.md](docs/cost-analysis.md) | AI Token 与成本估算（工程口径，非财务账单） |
+| [docs/UI规范-v0.16.34.md](docs/UI规范-v0.16.34.md) | UI 设计规范（v0.16.34 基线） |
+| [docs/bugs-and-solutions/](docs/bugs-and-solutions/) | 10 篇工程踩坑复盘 |
+| [docs/archive/](docs/archive/) | 历史需求与设计归档（仅作演进记录） |
+| [docs/公开文档说明.md](docs/公开文档说明.md) | 公开材料范围与历史归档说明 |
+
+> **历史材料说明**：`docs/archive/`、`docs/prompts/`、`docs/dev-log.md` 等历史归档与开发过程文档仅作开发过程记录；其中出现的 IP、SSH、账号、JWT 等信息均为历史环境信息，不代表当前生产配置，不作为部署依据。公开阅读请以本页与 [docs/README.md](docs/README.md) 列出的文档为准。
 
 ## 版本
 
-当前为 v0.16 系列，最新已发布版本 `v0.16.31`，静态资源版本串为 `0.16.31`。
-版本显示的优先级是 Git Tag > `APP_VERSION_FALLBACK`。
-
-版本号规则：功能 / 大版本迭代用三段式 `v0.16.x`（`APP_VERSION_FALLBACK` 与 `?v=`/`ASSET_VERSION`/`CACHE_NAME` 四处同步 bump）；针对某个位置的小补丁用四段式 `0.16.14.2`（第三段 = 被补丁的版本号，第四段 = 补丁轮次）。
+当前线上版本为 `v0.16.38`。版本显示优先级为 Git Tag > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。

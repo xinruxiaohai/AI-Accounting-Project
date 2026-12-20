@@ -1,10 +1,10 @@
-# 验收：云端同步 API（Agent 1 · 网页端 = 云端服务器角色）
+# 验收：云端同步 API（开发者 1 · 网页端 = 云端服务器角色）
 
 - 依据：`docs/desktop/同步协议契约_v1.md`（**v1.2**，含 v1.1 补充 1–5、v1.2 补充 6）
 - 实现范围：仅项目根 `app.py`、`database.py`；未碰 `templates/`、`static/`、`Release/Windows/`、`Release/Android/`
 - 测试库：`Release/_QA/agent1_test.db`（从 `Release/_QA/base_snapshot.db` 复制）
 - 隔离方式：进程 `import app` **之前**设置 `ZHZ_SQLITE_PATH` 指向上述副本
-- 结果：端点/合并/墓碑 **39 PASS / 0 FAIL**，全量钩子覆盖 **36 PASS / 0 FAIL**，旧表幂等补列专项 1 项通过；主 `records.db` md5 前后均为 `211d49e67eaf25c9383b2d6d116e18a7`
+- 结果：端点/合并/墓碑 **39 PASS / 0 FAIL**，全量钩子覆盖 **36 PASS / 0 FAIL**，旧表幂等补列专项 1 项通过；主 `records.db` md5 前后均为 `<MAIN_DB_HASH>`
 
 ---
 
@@ -75,7 +75,7 @@
 13. 表结构：同步表幂等建立；同步前后 `sqlite_master` 完全一致；除既有迁移补列外业务表结构与快照一致（3 项）
 14. 主库 md5 前后一致（1 项）
 15. 专项：旧版 8 列 `sync_meta` 经两次 `init_sync_db()` 幂等补 `user_id` 列并建 `sync_state`（1 项）
-16. **全量钩子覆盖专项 36 项全通过**：逐类实体（contact / debt / invest_platform / holding / recurring / icon_setting）做增改删后 `sync_meta` 均出现对应 entity_type 的 meta 行；逐条旁路路径（adjust_account_balance / rename_account / set_records_category / set_category_disabled / merge_categories / set_record_image / set_record_fingerprint / set_record_reimbursement / reimburse_record / reorder_accounts）均验证 meta 落库（36 项，见 `<LOCAL_WORKDIR>/temp/agent1_hooks_test.py`）
+16. **全量钩子覆盖专项 36 项全通过**：逐类实体（contact / debt / invest_platform / holding / recurring / icon_setting）做增改删后 `sync_meta` 均出现对应 entity_type 的 meta 行；逐条旁路路径（adjust_account_balance / rename_account / set_records_category / set_category_disabled / merge_categories / set_record_image / set_record_fingerprint / set_record_reimbursement / reimburse_record / reorder_accounts）均验证 meta 落库（36 项，见 `<WORKSPACE>/temp/agent1_hooks_test.py`）
 17. **软删路径专项 14 项全通过**：`soft_delete_record` 在 UPDATE deleted_at 前写 delete 墓碑（rev1→2、payload 保留删除前完整业务行且 deleted_at 为空）；`restore_record` 写 upsert（rev→3）；`purge_record` 不再写墓碑（rev 不变，防对端二次回滚）；HTTP `DELETE /api/records/<id>` 实测产生 delete 墓碑。回归 39+36 项仍全通过。
 
 ## 4. 表结构零变更证据（对照实验）

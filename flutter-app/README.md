@@ -1,7 +1,9 @@
 # 智汇账 · Flutter 全平台客户端（v0.15.0）
 
-把现有 Flask 后端（`http://<DEMO_HOST>`）包装成 iOS / Android / Windows / macOS 原生应用。
+把现有 Flask 后端（`http://<SERVER_HOST>`）包装成 iOS / Android / Windows / macOS 原生应用。
 **本目录完全独立，不修改任何现有 Web 端（`templates/`、`static/`）与后端（`*.py`）代码。**
+
+> 文中 `http://<SERVER_HOST>` 是脱敏占位符，不代表可直接访问的地址。真实后端地址只在本地运行/打包时通过 `--dart-define=ZHZ_API_BASE=...` 注入，不要写回仓库。
 
 ## 1. 环境
 
@@ -29,6 +31,8 @@ flutter run
 **关键点：BaseURL 已经包含 `/api`**，所以代码里所有请求路径都写成
 `'/auth/login'`、`'/statistics'`，**不要再写 `/api/auth/login`**，否则会变成 `/api/api/...`。
 
+仓库中 `baseUrl` 的默认值是占位符 `http://<SERVER_HOST>/api`，不包含真实服务器 IP。直接 `flutter run` 而不注入地址时请求会失败，请按下面任一方式传入实际地址。
+
 ### 方式 A：临时覆盖（推荐，不改代码）
 
 ```bash
@@ -45,20 +49,29 @@ flutter run -d windows --dart-define=ZHZ_API_BASE=http://127.0.0.1:5000/api
 编译打包时同样可以带 `--dart-define`：
 `flutter build apk --dart-define=ZHZ_API_BASE=http://192.168.1.10:5000/api`
 
-### 方式 B：改默认值
+### 方式 B：固定到本机构建脚本（仍不写入仓库）
 
-编辑 `lib/utils/request.dart` 中的常量：
+需要多次复用同一地址时，把它放在本机环境变量或 CI Secret 中，再传给 `--dart-define`；不要把真实地址写进源码或文档：
+
+```bash
+# 仅在本机终端 / CI 密钥中设置，不要提交
+export ZHZ_API_BASE="http://<SERVER_HOST>:5000/api"
+flutter run --dart-define=ZHZ_API_BASE="$ZHZ_API_BASE"
+flutter build apk --release --dart-define=ZHZ_API_BASE="$ZHZ_API_BASE"
+```
+
+`lib/utils/request.dart` 中的默认值保持为脱敏占位符：
 
 ```dart
 static const String baseUrl = String.fromEnvironment(
   'ZHZ_API_BASE',
-  defaultValue: 'http://<DEMO_HOST>/api',   // ← 改成你的局域网 IP
+  defaultValue: 'http://<SERVER_HOST>/api',   // 占位符，构建时用 --dart-define 覆盖
 );
 ```
 
 ### ⚠️ HTTP 明文（非 HTTPS）限制
 
-线上地址是 `http://`，Android 9+ 与 iOS ATS 默认会拦截明文请求，需要在平台侧放行：
+若注入的后端地址是 `http://`（非 HTTPS），Android 9+ 与 iOS ATS 默认会拦截明文请求，需要在平台侧放行：
 
 - **Android**：`android/app/src/main/AndroidManifest.xml` 的 `<application>` 加
   `android:usesCleartextTraffic="true"`（本工程已加）。
@@ -168,4 +181,3 @@ flutter build ipa --release
 > 另外两种电源 API 途径均被工具安全策略拦截，因此按「不要在受阻时强行重试」的原则停止。
 > 明天用管理员终端执行 `powercfg /hibernate on` 后 `shutdown /h` 即可；只要 S3 待机
 > 则直接运行 `rundll32.exe powrprof.dll,SetSuspendState 0,1,0`。
-

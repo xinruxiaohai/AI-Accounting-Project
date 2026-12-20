@@ -1,6 +1,6 @@
 # AI 记账管家 · v0.13.1-DEV 增量系统设计
 
-> 作者：高见远（架构师） ｜ 输入：`docs/HANDOFF.md` + `docs/prd-v0131.md` + 现有代码
+> 作者：高见远（架构师） ｜ 输入：历史交接文档（公开版已移除）+ `docs/prd-v0131.md` + 现有代码
 > 基线：v0.13.0-DEV + 工作区未提交改动（categories.type、_seed_income_categories、头像隔离目录、`#new-category-type`、资产折叠、「我的」等高）
 > 本文只做设计，不含实现代码。
 
@@ -25,9 +25,9 @@
 | D15 | 基线提交门禁 | **团队「Step1~Step4 精准基线提交」是 T01 的前置依赖**，未提交前任何人不得动 `index.html` / `script.js` / `style.css` / `app.py` / `database.py` 的同一处（热点：`templates/index.html:1598` `#new-category-type`） |
 | D16 | 停用语义（P0 硬约束） | **「停用」≠「消失」**：`is_disabled` 只是「不允许新选」，分类行本身永不被过滤出「编辑态」；见 §3.4 专节 |
 | D17 | 主题钩子改造方式（**U1 已拍板**） | 引入 `data-mode="light\|dark"` 作为组件钩子，`data-theme` 仍只做变量命名空间；**63 处组件覆盖必须脚本化替换 + 计数校验回滚**，禁止手改、禁止在项目目录留脚本 |
-| D18 | C2b 编辑态口径（**team-lead 拍板**） | 编辑态走**前端用 record 自带字段临时补 option**，**不给列表 API 加 `include_disabled`**；`include_disabled` 只允许出现在「分类管理（停用项管理区）」一种场景，见 §3.4 |
+| D18 | C2b 编辑态口径（**开发者拍板**） | 编辑态走**前端用 record 自带字段临时补 option**，**不给列表 API 加 `include_disabled`**；`include_disabled` 只允许出现在「分类管理（停用项管理区）」一种场景，见 §3.4 |
 | D19 | 时间/金额外的第三类引用完整性 | 架构级规则：**凡被 `records` 引用着的实体（分类 / 账户），API 一律停用保留、禁止物理删除，且历史记录中的引用值必须可回读** |
-| D13 | DB 迁移安全 | 每次迁移前 `shutil.copy2` 备份 `records.db` 到 `<LOCAL_WORKDIR>\temp\db-backup\records.db.bak-<时间戳>`（遵守「测试产物不进项目目录」），备份失败即中止迁移 |
+| D13 | DB 迁移安全 | 每次迁移前 `shutil.copy2` 备份 `records.db` 到 `<WORKSPACE>/temp/db-backup/records.db.bak-<时间戳>`（遵守「测试产物不进项目目录」），备份失败即中止迁移 |
 | D14 | 依赖策略 | **零新增第三方包**，pandas/openpyxl/PyJWT/ECharts 已够用；新 JS 全部写进现有 `script.js` / `charts-v013.js`，不引新 <script> |
 
 ---
@@ -46,7 +46,7 @@
 | `app.py` | :330 注册路由 | `create_user` 后调 `ensure_category_templates(user["id"])` |
 | `app.py` | :2304-2374 分类路由区 | 新增 `POST /api/categories/ensure-templates`、`PUT /api/categories/<id>/disabled`、`PUT /api/categories/<id>/merge`；**GET `/api/categories` 支持 `?include_disabled=1`**；PUT 改名路由支持 `icon_key/color` |
 | `static/script.js` | **:760 `fillCategoryParent`、:820 `selectedCategoryId`、:872 `renderCategoryGrid`、:1103 `loadCategories`、:4737 `fillRecordForm`** | **P0 编辑态保全改造**（§3.4）：按 D18 **不用 `include_disabled`**，改为 `fillRecordForm` 用 record 自带 `category_id / category / category_parent` **零请求合成临时 option** 注入 `#category` / `#sub-category`（index.html:987/993）；另需停用的 5 处 UI + 1 处排序见 §3.4 表 |
-| `static/style.css` | :7 `:root`、:60 `[data-theme="dark"]`、**63 处组件级 `[data-theme="dark"]`**、以及所有 `@media (prefers-color-scheme: dark)` | 变量块按主题扩到 6 套；**组件块由 `<LOCAL_WORKDIR>\temp\patch_v0131_css_datamode.py` 脚本化替换为 `[data-mode="dark"]`**（含计数校验与失败回滚）；同步梳理 `@media (prefers-color-scheme: dark)`，确保媒体查询只负责给「未选定主题的首次访问」兜底，选定后不再与属性钩子打架 |
+| `static/style.css` | :7 `:root`、:60 `[data-theme="dark"]`、**63 处组件级 `[data-theme="dark"]`**、以及所有 `@media (prefers-color-scheme: dark)` | 变量块按主题扩到 6 套；**组件块由 `<WORKSPACE>/temp/patch_v0131_css_datamode.py` 脚本化替换为 `[data-mode="dark"]`**（含计数校验与失败回滚）；同步梳理 `@media (prefers-color-scheme: dark)`，确保媒体查询只负责给「未选定主题的首次访问」兜底，选定后不再与属性钩子打架 |
 | `database.py` | :1841 `_RECORD_SELECT` | 追加 `c.parent_id AS category_parent_id`（**D18 的前置补丁**，见 §3.4 缺口分析），使 record 自带父级 id，编辑态回填无需任何额外请求 |
 | `app.py` | :2022 `import_confirm` | 无逻辑改动（user_id 由 `_ensure_category` 的 `_uid()` 自动注入），仅确认 `ensure_category("其他")` 兜底仍生效 |
 | `app.py` | 末段（分类路由之后） | 新增 `/api/recurring-templates` 四个 CRUD 路由 |
@@ -156,7 +156,7 @@ sequenceDiagram
 | Q2 | PUT `/api/records/<id>` 能否写回已停用的 `category_id` | **允许，且必须允许。** 规格写死：**`get_category()`(:1158) 的 WHERE 只校验 `id` + `user_id`，绝不加 `is_disabled = 0`**（这是最容易写错的一行）；`_ensure_category` 在通过文本回填时也**不校验停用**。**「停用」只影响「新增场景的选项可见性」，不影响「历史账单的引用写入」。** 若此处加了停用过滤，你「注入临时 option」的兜底会被后端打回，整条硬约束当场落空 |
 | Q3 | `/api/categories/merge` 是否需要返回源分类 id 清单 | **需要。** 定稿响应：`{target_id, source_id, migrated_records, disabled_source_ids: [..], categories: <最新树>}`；前端合并后**直接用响应里的 `categories` 整体覆盖 `state.categories`**，不要用旧的四消费点各自增量拼接（1103 / POST 4210 / DELETE 4239 / order 1214 四处容易残留脏状态） |
 
-#### D18：编辑态实现口径（team-lead 已拍板）——零请求临时 option
+#### D18：编辑态实现口径（开发者已拍板）——零请求临时 option
 
 不引入 `state.allCategories`，不新增请求。`fillRecordForm()`(:4718) 用 record 自带字段直接合成 option 注入两个隐藏 select（`index.html:987` `#category` / `:993` `#sub-category`）：
 
@@ -442,7 +442,7 @@ sequenceDiagram
 
 #### T02 执行要求（data-mode 改造，U1 已拍板）
 
-1. **必须脚本化，禁止手改。** 补丁脚本放 `<LOCAL_WORKDIR>\temp\patch_v0131_css_datamode.py`（沿用既有 `patch_v013_*` 命名文化），**严禁在项目目录留下任何 `patch_*` 文件**。脚本内实现：备份 → 替换 → 计数校验 → 不合格自动回滚。
+1. **必须脚本化，禁止手改。** 补丁脚本放 `<WORKSPACE>/temp/patch_v0131_css_datamode.py`（沿用既有 `patch_v013_*` 命名文化），**严禁在项目目录留下任何 `patch_*` 文件**。脚本内实现：备份 → 替换 → 计数校验 → 不合格自动回滚。
 2. **双保险分工**：
    - **变量块保留 `[data-theme="..."]`**：`:root`（=light 默认）+ `[data-theme="dark"]`(:60) + 新增 `[data-theme="amber|mint|violet|midnight|oled"]`，共 7 组值；
    - **组件块全部换成 `[data-mode="dark"]`**：63 处组件级覆盖统一由属性钩子接管，与「当前是哪套深色主题」解耦。
@@ -514,7 +514,7 @@ graph LR
 | **引用完整性（架构级，D19）** | 凡被 `records` 引用着的实体（分类 / 账户），API **一律停用保留、禁止物理删除**，且历史记录中的引用值必须可回读。对应后端硬要求：**`get_category()` / `_ensure_category()` 的 WHERE 只校验 id + user_id，**绝不加 `is_disabled = 0`**——停用只影响「新增场景的选项可见性」，不影响「历史账单的引用写入」 |
 | **`<select>` 必须有占位 option** | 结构性根因是「选项消失被浏览器静默吞成默认值」。凡动态重建的 `<select>`（尤其 `#category`）必须带 `<option value="">请选择</option>`，并在重建后显式赋值与校验；禁止依赖浏览器默认选中第一项 |
 | **B11 范围（已写死）** | 本期**只做 `<meta name="theme-color">` 同步**。PWA manifest 的 `theme_color` 是静态 JSON，前端改不了，**不在范围内** |
-| **补丁脚本纪律** | 行级批量改动一律用 `D://Project//temp//patch_v0131_*.py`，**项目目录不得留脚本**；脚本自带备份 + 计数校验 + 失败回滚；改动后在 `D://Project//temp//index.md` 补索引 |
+| **补丁脚本纪律** | 行级批量改动一律用 `<WORKSPACE>/temp/patch_v0131_*.py`，**项目目录不得留脚本**；脚本自带备份 + 计数校验 + 失败回滚；改动后在 `<WORKSPACE>/temp/index.md` 补索引 |
 | **全量覆盖式 PUT** | `PUT /api/records/<id>` 是**整条覆盖式**（`app.py:2200`），前端每次从 DOM 全量快照后提交。因此 DOM 里 select 的当前值就是真相——**不存在「少传字段被置空」，但存在「DOM 停在错值就写入错值」**。任何影响 `#category` / `#sub-category` 选中态的改动都必须连带验证该 PUT 的 body |
 | 幂等 | 所有 ALTER/建索引前先 `PRAGMA table_info` / `sqlite_master` 判断；整个 `init_db()` 必须能连续跑 3 次不报错且结果一致 |
 | 迁移顺序 | `_ensure_user_schema()` → **`_migrate_category_isolation()`** → 第二段 DML 种子。**不可调换** |
@@ -527,7 +527,7 @@ graph LR
 | API 返回 | 分类节点新增字段一律可空兼容：`icon_key: ""`、`color: ""`、`is_disabled: 0`、`disabled_at: ""`；老前端不读这几个字段也不会坏 |
 | 错误语义 | 同名冲突 409（含「已存在」字样，现有 app.py 靠 `in` 判断状态码，新文案必须保留这四个字）；跨用户/父级不存在 400；查无此分类 404 |
 | UI 纪律 | 全中文文案、禁用 `alert()` 走 Toast/ConfirmAction；新增 CSS 一律追加到 `style.css` **文件末尾**（同权重末尾覆盖）；分类网格点击只切 `.is-active` 不重建 DOM |
-| 测试产物 | 测试脚本、DB 备份、截图全部落 `<LOCAL_WORKDIR>\temp`，并在 `temp/index.md` 建索引，禁止写进项目目录 |
+| 测试产物 | 测试脚本、DB 备份、截图全部落 `<WORKSPACE>/temp`，并在 `temp/index.md` 建索引，禁止写进项目目录 |
 
 ---
 
@@ -535,7 +535,7 @@ graph LR
 
 | # | 事项 | 影响 | 建议（未拍板） |
 |---|---|---|---|
-| U1 | ✅**已拍板（team-lead，2026-10-31）** —— **63 处 `[data-theme="dark"]` 组件覆盖的改写方式**：批量替换成 `[data-mode="dark"]`（推荐，一次改完），还是每个选择器写 4 个 dark 主题值（不可维护） | 决定 T02 工作量与后续所有新主题的接入成本 | **采纳 data-mode 方案**，见 §5「T02 执行要求」：脚本化替换 + 计数校验（残留 3 / 新增 63）+ 失败回滚；PM 与需求方均未识别到此前置 |
+| U1 | ✅**已拍板（开发者，2026-10-31）** —— **63 处 `[data-theme="dark"]` 组件覆盖的改写方式**：批量替换成 `[data-mode="dark"]`（推荐，一次改完），还是每个选择器写 4 个 dark 主题值（不可维护） | 决定 T02 工作量与后续所有新主题的接入成本 | **采纳 data-mode 方案**，见 §5「T02 执行要求」：脚本化替换 + 计数校验（残留 3 / 新增 63）+ 失败回滚；PM 与需求方均未识别到此前置 |
 | U2 | `set_current_user(0)` 实际兜底成 1（`int(user_id or ADMIN_USER_ID)`），公开路径以 1 号身份跑 DB 查询 | 注册/登录期间的任意分类/账户查询会读到管理员数据 | 顺手修：`None` 才兜底，`0` 保持 0（可作为 T01 附带项，也可单独 mini 任务） |
 | U3 | `manifest.json` 的 `theme_color` 是静态文件，前端 JS 改不了 | B11 只能做到同步 `<meta name="theme-color">` | 本期只做 meta；manifest 保持 `#2563eb`，PWA 图标色差可接受 |
 | U4 | 分类合并（C2）时二级分类要不要一起并过去 | 决定 `merge_category` 的递归策略 | 只并账单、二级保持挂在源分类下（源停用后前端隐藏），实现最简 |
