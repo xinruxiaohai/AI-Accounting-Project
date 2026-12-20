@@ -55,6 +55,8 @@ from ai_media import (
     _save_ai_image_to_disk,
 )
 import cache_ext
+# v0.16.45 通讯录蓝图（/api/contacts*），行为不变
+import contacts_api
 import database
 # v0.16.42 借贷蓝图（/api/debts* 与报销入账），行为不变
 import debts_api
@@ -118,6 +120,9 @@ app.register_blueprint(fixed_deposits_api.fixed_deposits_bp)
 
 # v0.16.44：图标素材库蓝图（/api/icons*、/api/user-icons*）。鉴权仍由本文件 before_request 统一处理。
 app.register_blueprint(icons_api.icons_bp)
+
+# v0.16.45：通讯录蓝图（/api/contacts*）。鉴权仍由本文件 before_request 统一处理。
+app.register_blueprint(contacts_api.contacts_bp)
 
 # ---------------- 全站访问密码（v0.11.1） ----------------
 
@@ -7765,68 +7770,6 @@ def reorder_accounts():
     error = database.reorder_accounts(data.get("names"))
     if error is not None:
         return jsonify(error=error), 400
-    return jsonify(ok=True)
-
-
-# ---------------- 通讯录接口（v0.07） ----------------
-
-@app.route("/api/contacts", methods=["GET"])
-def list_contacts():
-    """全部联系人，带各自的借贷条数。"""
-    contacts = database.list_contacts()
-    return jsonify(count=len(contacts), contacts=contacts)
-
-
-@app.route("/api/contacts", methods=["POST"])
-def create_contact():
-    """body: {"name": "张三", "identity": "室友", "phone": "138...", "wechat": "zs"}"""
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify(error="请求体必须是 JSON 对象"), 400
-
-    contact, error = database.create_contact(
-        data.get("name"),
-        data.get("identity", ""),
-        data.get("phone", ""),
-        data.get("wechat", ""),
-    )
-    if error is not None:
-        status = 409 if "已存在" in error else 400
-        return jsonify(error=error), status
-    return jsonify(contact), 201
-
-
-@app.route("/api/contacts/<int:contact_id>", methods=["PUT"])
-def update_contact(contact_id):
-    """只改传进来的字段；一个都没传算 400。"""
-    data = request.get_json(silent=True)
-    if not isinstance(data, dict):
-        return jsonify(error="请求体必须是 JSON 对象"), 400
-
-    for key in ("name", "identity", "phone", "wechat"):
-        if key in data and not isinstance(data[key], str):
-            return jsonify(error="%s 必须是字符串" % key), 400
-
-    contact, error = database.update_contact(
-        contact_id,
-        name=data.get("name"),
-        identity=data.get("identity"),
-        phone=data.get("phone"),
-        wechat=data.get("wechat"),
-    )
-    if error is not None:
-        status = 404 if error == "联系人不存在" else (409 if "已存在" in error else 400)
-        return jsonify(error=error), status
-    return jsonify(contact)
-
-
-@app.route("/api/contacts/<int:contact_id>", methods=["DELETE"])
-def delete_contact(contact_id):
-    """删联系人；有关联借贷或报销时返回 409，让用户先处理。"""
-    deleted, error = database.delete_contact(contact_id)
-    if error is not None:
-        status = 404 if error == "联系人不存在" else 409
-        return jsonify(error=error), status
     return jsonify(ok=True)
 
 
