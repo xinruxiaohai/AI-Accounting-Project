@@ -135,24 +135,38 @@ copy .env.example .env
 cp .env.example .env
 ```
 
-模板中的六项与 `.env.example` 一致：
+`.env.example` 已列出全部可选项（全部不填也能启动）：
 
 ```env
-# 百度智能云「短语音识别标准版」（可选）
+# AI 文本 / 截图记账与账小幽聊天（可选）
+ZHIPU_API_KEY=
+
+# 邮箱验证码（可选）
+MAIL_SERVER=smtp.qq.com
+MAIL_PORT=465
+MAIL_USER=
+MAIL_PASSWORD=
+
+# 后台管理员初始账号（可选，生产部署请修改默认值）
+ADMIN_EMAIL=admin@example.com
+ADMIN_INITIAL_PASSWORD=
+
+# 语音识别（可选）
 BAIDU_ASR_APPID=
 BAIDU_ASR_API_KEY=
 BAIDU_ASR_SECRET_KEY=
-
-# 讯飞开放平台「实时语音转写 IAT」（语音链路优先使用）
 XUNFEI_APP_ID=your_app_id
 XUNFEI_API_KEY=your_api_key
 XUNFEI_API_SECRET=your_api_secret
 ```
 
+- **AI 文本/截图记账与聊天**：填入 `ZHIPU_API_KEY`（智谱开放平台 API Key）；不配置时 AI 记账与账小幽聊天不可用，但手动记账、本地简单句式快记和其他功能不受影响。
+- **邮箱验证码**：填写 `MAIL_USER` / `MAIL_PASSWORD`（QQ 邮箱授权码）后启用；不配置时验证码走控制台打印，便于本地自测。
+- **管理员初始账号**：`ADMIN_EMAIL` / `ADMIN_INITIAL_PASSWORD` 在首次建库时写入；不填时默认 `admin@example.com` / `Admin@2026!`，仅建议本地体验，公网部署请务必修改。
+- **JWT 密钥**：`JWT_SECRET` 不填时首次启动自动生成随机值并写入 `.jwt_secret`（已 gitignore）。
 - **讯飞**：三项必须同时非空，并确保 `requirements.txt` 里的 `websocket-client` 可用；否则 `/api/asr/xunfei` 返回 `fallback=web_speech`，前端自动切到浏览器识别。
 - **百度**：三项必须同时填写；任一项留空自动降级到浏览器 Web Speech API。
 - **都不配也能启动**：模板里的 `your_*` 是占位符，不是真实凭证；未配置、占位未替换或调用失败都会回退到浏览器识别，不影响其他功能。Web Speech 需要 Chrome/Edge 等支持该 API 的浏览器与网络，中文精度和稳定性不如讯飞。
-- **AI 文本/截图记账**：还需要 `ZHIPU_API_KEY`。当前 `.env.example` 未列出该项，请在 `.env` 中追加一行 `ZHIPU_API_KEY=你的智谱API_Key`；不配置时 AI 记账与账小幽聊天不可用，但手动记账、本地简单句式快记和其他功能不受影响。
 - 修改 `.env` 后需重启 Flask 进程才会生效；真实密钥不要提交到 Git。
 
 ### 4. 启动与体验
