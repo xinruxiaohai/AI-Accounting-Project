@@ -109,7 +109,8 @@ static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
 tests/                  pytest 回归（62 项，临时空库隔离运行，不碰 records.db）
-tools/selfcheck.py      项目自查
+tools/selfcheck.py      项目自查（8 项：git/版本/隔离/产物/文档等）
+tools/reproduce.py      一键本地自测：语法 + 前端语法 + 自查 + 回归（只读/隔离）
 docs/                   公开文档见 docs/README.md
 ```
 
@@ -208,6 +209,9 @@ python app.py
 以下命令都在项目根目录执行，不依赖项目外的测试脚本：
 
 ```bash
+# 0) 一条命令跑完全部自测（语法 + 前端语法 + 自查 + 回归，约 30 秒；只读 / 隔离执行）
+python tools/reproduce.py
+
 # 1) Python 语法检查
 python -m py_compile app.py database.py ai_service.py insight_api.py cache_ext.py \
   ai_media.py invoice_api.py debts_api.py fixed_deposits_api.py icons_api.py contacts_api.py \
@@ -218,7 +222,7 @@ node --check static/script.js
 node --check static/charts-v013.js
 node --check static/voice-v017.js
 
-# 3) 项目自查：8 项（本机含 temp 提示共 10 行输出），0 FAIL；出现 FAIL 时退出码为 1
+# 3) 项目自查：8 项（本机含 temp 提示共 10 行输出），0 FAIL；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
 # 4) 仓库内核心 API 回归（62 项；自动使用临时空库，不碰本机 records.db）
@@ -235,7 +239,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`tools/selfcheck.py` 输出「总计: 8 项, FAIL 0」（本机含 `temp` 提示为 10 行输出）；`python -m pytest tests -q` 输出「62 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出「4 步, FAIL 0, 用时约 27 s」；其中 `tools/selfcheck.py` 为「总计: 8 项, FAIL 0」（本机含 `temp` 提示为 10 行输出）、`python -m pytest tests -q` 为「62 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 
