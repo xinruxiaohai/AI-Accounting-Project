@@ -225,7 +225,7 @@ sequenceDiagram
 
 | 阶段 | 动作 | 边界收益 |
 | --- | --- | --- |
-| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin | 路由可读，组合根变薄 |
+| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已起步**：v0.16.40 抽出 `invoice_api.py` 发票蓝图，4 条路由 + 金额校验，行为逐行等价，33 项回归测试护航） | 路由可读，组合根变薄 |
 | 2 | 在 `database.py` 外提 `UnitOfWork` / Repository 接口，保留现有 SQL 兼容层 | 事务边界显式化，便于测试 |
 | 3 | 把 Prompt、归一化、ASR/视觉适配拆成独立 AI 子域，补契约测试 | 模型输出与写库解耦 |
 | 4 | 引入 Redis 缓存 + 共享代际号，再放开多 worker | 消除单进程部署约束 |
@@ -243,6 +243,7 @@ sequenceDiagram
 | `database.py` | 5701–5969、6343–6448 | 增改删账目与统计/趋势取数 |
 | `ai_service.py` | 201–453、1558–1682、2434–2692 | 文本/视觉 Prompt、意图路由、归一化与解析入口 |
 | `cache_ext.py` | 1–25、63–204 | 进程内缓存、代际号、按 uid 缓存与失效 |
+| `invoice_api.py` | 1–98 | 模块化第一步：发票 4 路由 + `math.isfinite` 金额校验，蓝图注册见 `app.py` |
 | `static/auth-v012.js` | 1–108 | fetch 包装注入 Bearer JWT 与 401 守卫 |
 | `static/script.js` | 1018–1057、4205–4224、13970–14006、15927–16060 | API 封装、图表渲染、CSV 导出、AI SSE 消费 |
 | `Dockerfile` / `requirements.txt` | 32–39 / 1–25 | 单 worker gthread 约束与依赖清单 |
