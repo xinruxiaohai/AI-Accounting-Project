@@ -1,0 +1,164 @@
+/* Keep the two ledger presentations on the same filters and source data. */
+:is(.bills-search-focus, .bills-filter-done, .bills-type-shortcuts) { display: none; }
+
+#page-bills .bills-table th,
+#page-bills .bills-table td {
+  font-variant-numeric: tabular-nums;
+}
+#page-bills .bills-table :is(.bills-amount,.bills-balance) {
+  text-align: right;
+  white-space: nowrap;
+}
+#page-charts .chart-overview .chart-metric {
+  min-width: 0;
+  text-align: start;
+}
+#page-charts .chart-overview .chart-metric-value {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  html body #page-bills #bills-filter-panel {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  html body #page-bills #bills-filters-toggle {
+    justify-self: end;
+    min-height: 44px;
+  }
+  html body #page-bills #bills-search-focus {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 12px;
+  }
+  html body #page-bills #bills-summary {
+    padding: 4px 2px 1px;
+    overflow-wrap: anywhere;
+  }
+  #page-bills .bills-type-shortcuts {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 4px;
+    padding: 3px;
+    margin: 3px 0 8px;
+    border-radius: 12px;
+    background: var(--surface-2);
+  }
+  #page-bills .bills-type-shortcuts button {
+    min-height: 44px;
+    padding: 4px;
+    color: var(--text-main);
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+  }
+  #page-bills .bills-type-shortcuts [aria-pressed="true"] {
+    background: var(--brand-soft);
+    color: var(--brand-blue-ink, var(--brand-blue));
+    font-weight: 700;
+  }
+  #page-bills #bills-filter-done {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 44px;
+  }
+  html body #page-bills #bills-filters-body .bills-filters :is(input.form-control,select) {
+    min-height: 42px;
+  }
+  html body #page-bills .bills-table-head {
+    padding-block: 5px !important;
+    gap: 6px;
+  }
+  html body #page-bills #bills-card-feed .bills-card {
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border-width: 0 0 1px !important;
+    border-color: var(--line);
+    box-shadow: none !important;
+    min-height: 58px;
+  }
+  html body #page-bills #bills-card-feed .bills-card.is-batch-selected {
+    background-color: var(--brand-soft) !important;
+  }
+  html body #page-bills #bills-card-feed .bills-card-month {
+    margin-top: 4px !important;
+  }
+  #page-charts .chart-toolbar {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 13px;
+    padding: 4px;
+  }
+  #page-charts .chart-overview .chart-metric {
+    padding-inline: 7px;
+  }
+}
+
+@media (min-width: 769px) {
+  #page-bills .bills-table-panel {
+    flex: 0 1 auto;
+  }
+  #page-bills .bills-table :is(th,td).is-batch-hidden {
+    display: none !important;
+  }
+  #page-bills .bills-table thead th:not(.text-end) {
+    text-align: start;
+  }
+  #page-bills .bills-tree-month {
+    gap: 5px;
+    min-width: 0;
+  }
+  #page-bills .bills-tree-month > :first-child {
+    white-space: nowrap;
+  }
+  #page-bills .bills-tree-month-sub {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #page-bills .bills-table-wrap {
+    max-height: min(720px, calc(100dvh - 250px));
+    min-height: 0;
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+  #page-bills .bills-table thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    color: var(--text-main);
+    background: var(--surface-2);
+    border-bottom-color: var(--line);
+  }
+  #page-bills .bills-table tbody td:last-child {
+    max-width: clamp(125px, 17vw, 245px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #page-charts .chart-toolbar {
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  #page-charts .chart-overview {
+    border-color: var(--line);
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: no-preference) {
+  #page-bills #bills-filter-panel.is-filter-open #bills-filters-body,
+  #page-bills #bills-period-panel {
+    animation: ledger-panel-reveal 210ms cubic-bezier(.18,.76,.25,1) both;
+  }
+  @keyframes ledger-panel-reveal {
+    from { opacity: 0; translate: 0 -4px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}

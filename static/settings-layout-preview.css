@@ -1,0 +1,78 @@
+/* Keep the category selector anchored and give each preview icon room. */
+#settings-category-icons:not([hidden]) #preview-cat-grid {
+  grid-template-columns: repeat(auto-fill, minmax(67px, 1fr));
+  max-height: 240px;
+}
+#settings-category-icons:not([hidden]) #preview-cat-grid .preview-cat-item {
+  min-height: 78px;
+}
+#settings-category-icons #preview-cat-grid .cat-item-icon {
+  width: 42px;
+  height: 42px;
+}
+#settings-category-icons #preview-cat-flyout.cat-flyout {
+  width: min(242px, 100%);
+  z-index: 8;
+}
+#settings-category-icons #preview-cat-flyout .cat-flyout-item {
+  min-height: 44px;
+}
+#settings-category-icons #preview-cat-flyout .cat-flyout-icon {
+  width: 32px;
+  height: 32px;
+}
+#settings-category-icons #preview-cat-flyout.is-below::before,
+#settings-category-icons #preview-cat-flyout.is-above::before {
+  left: var(--preview-arrow-x, 18px);
+}
+#settings-category-icons #preview-cat-flyout.is-above::before {
+  top: auto;
+  bottom: -6px;
+  border-left: 0;
+  border-right: 1px solid var(--line);
+}
+#settings-category-icons:not([hidden]) .category-icon-style-sample {
+  width: clamp(30px, 3.8vw, 54px);
+  height: auto;
+  aspect-ratio: 1;
+}
+
+/* Treat the home card visibility choices as a compact set of controls. */
+#settings-pane-personal > [data-settings-group="layout"]:not([hidden]) {
+  margin-block: 12px;
+}
+#settings-pane-personal > [data-settings-group="layout"] > .settings-label {
+  margin-block: 0 10px;
+  font-size: 15px;
+}
+#settings-pane-personal #card-visibility {
+  gap: 8px;
+}
+#settings-pane-personal #card-visibility .card-visibility-item {
+  min-height: 48px;
+  padding: 9px 11px;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+#settings-pane-personal #card-visibility .card-visibility-item input {
+  width: 17px;
+  height: 17px;
+}
+#settings-pane-personal #card-visibility .card-visibility-item span {
+  white-space: normal;
+}
+#settings-pane-personal > .settings-icon-shortcut #settings-open-icons {
+  width: auto;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+@media (min-width: 769px) {
+  #settings-pane-personal #card-visibility {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #settings-modal:has(#settings-pane-personal:not([hidden]) .settings-subtab[data-settings-subtab="layout"][aria-selected="true"]) {
+    --zhz-dialog-height: min(500px, calc(100dvh - 32px));
+  }
+}

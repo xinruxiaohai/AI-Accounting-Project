@@ -1,0 +1,105 @@
+.topbar-user-name {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  #app .topbar .topbar-user-name {
+    display: block;
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-inline-end: auto;
+    overflow: hidden;
+    color: var(--text-strong, var(--text-main));
+    font-size: 14px;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  #app .topbar:has(.topbar-search.is-open) .topbar-user-name {
+    display: none;
+  }
+
+  html body #mobile-tabbar.zhz-tabbar.iosbar {
+    --mobile-dock-width: clamp(244px, calc(100vw - 92px), 312px);
+    left: calc(50% - 17px) !important;
+    width: var(--mobile-dock-width) !important;
+    height: 58px !important;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-bar {
+    width: var(--mobile-dock-width) !important;
+    height: 58px !important;
+    border-radius: 29px;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
+    width: calc(100% - 6px);
+    height: 52px;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar :is(.pt-lens, .pt-tab) {
+    height: 52px !important;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-lens {
+    border-radius: 26px;
+  }
+  html body #mobile-tabbar.zhz-tabbar.iosbar .pt-tab {
+    font-size: 12px !important;
+    gap: 3px !important;
+  }
+
+  html body #fab #fab-chat-entry {
+    box-sizing: border-box;
+    width: 34px !important;
+    height: 34px !important;
+    right: calc(33px - (var(--mascot-w, 64px) + 8px) / 2) !important;
+    top: calc(12px - (var(--mascot-w, 64px) * 1.0354 + 8px) / 2) !important;
+  }
+  html body #fab #fab-chat-entry svg {
+    width: 17px;
+    height: 17px;
+  }
+  html body #fab #fab-chat-entry::before {
+    inset: -5px;
+  }
+
+  html body #page-home #home-insight-card {
+    gap: 6px;
+    padding: 11px !important;
+  }
+  html body #page-home #home-insight-card #home-budget-card:not(.zhz-cover-applied) {
+    padding: 6px 4px !important;
+    background: transparent !important;
+  }
+  html body #page-home #home-insight-card #home-charts-panel {
+    padding-block-start: 5px !important;
+  }
+  html body #page-home #home-insight-card #home-charts-panel .chart-title {
+    display: none;
+  }
+  html body #page-home #home-insight-card #home-charts-panel .chart-canvas {
+    height: 150px !important;
+    min-height: 150px !important;
+  }
+  html body #page-home #home-insight-card #home-charts-panel #chart-trend {
+    height: 165px !important;
+    min-height: 165px !important;
+  }
+
+  #page-assets .assets-left > .assets-hero {
+    height: auto !important;
+    min-height: 120px !important;
+    gap: 4px;
+    padding-block: 14px !important;
+  }
+  html body #page-assets .assets-hero .assets-hero-sub.visually-hidden {
+    flex-wrap: wrap;
+    gap: 2px 9px;
+    width: 100% !important;
+    margin: 0 !important;
+    overflow: visible !important;
+    white-space: normal !important;
+  }
+  html body #page-assets .assets-hero-sub > span {
+    flex-wrap: wrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

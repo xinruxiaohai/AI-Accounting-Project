@@ -35,6 +35,7 @@
   var loginGate = null;
   var welcomeGuest = false;
   var gateObserver = null;
+  var loginWatchObserver = null;
 
   /* ---------------- 小工具 ---------------- */
   function lsGet(key) {

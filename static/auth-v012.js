@@ -83,9 +83,6 @@
       init.headers = headers;
       return originalFetch(input, init)
         .then(function (response) {
-          if (response.status >= 500) {
-            showFunnyToast("完蛋！后端工程师把咖啡洒在服务器上了，正在疯狂抢救中...");
-          }
           if (response.status === 401 && url.indexOf("/api/") === 0 && !isPublicAuthPath(url)) {
           // 只对「没登录/登录过期」弹登录框；后台访问密码的 401 交给 access-guard 处理
           response
@@ -106,10 +103,6 @@
             });
         }
           return response;
-        })
-        .catch(function (error) {
-          showFunnyToast("哎呀，网线好像被小老鼠咬断了...");
-          throw error;
         });
     };
   }
@@ -1446,10 +1439,10 @@
   function updateSidebarUser() {
     var user = getUser() || {};
     var name = displayName(user);
-    var nameEl = document.getElementById("sidebar-brand-name");
-    if (nameEl) {
-      nameEl.textContent = name;
-    }
+    ["sidebar-brand-name", "topbar-user-name"].forEach(function (id) {
+      var nameEl = document.getElementById(id);
+      if (nameEl) nameEl.textContent = name;
+    });
     applyAvatar(
       document.getElementById("sidebar-avatar-letter"),
       document.getElementById("sidebar-avatar-img"),

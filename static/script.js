@@ -2959,6 +2959,10 @@ function ensureBatchBar() {
 
 function updateBatchBar() {
   const bar = ensureBatchBar();
+  const checkCol = $("bills-check-col");
+  if (checkCol) {
+    checkCol.classList.toggle("is-batch-hidden", state.batchMode !== "records");
+  }
   if (!state.batchMode) {
     bar.hidden = true;
     return;
@@ -2968,10 +2972,6 @@ function updateBatchBar() {
   $("batch-bar-count").textContent = "已选 " + count + " 项";
   $("batch-category-btn").hidden = state.batchMode !== "records";
   $("batch-delete-btn").disabled = count === 0;
-  const checkCol = $("bills-check-col");
-  if (checkCol) {
-    checkCol.classList.toggle("is-batch-hidden", state.batchMode !== "records");
-  }
 }
 
 function syncBatchToggles() {
@@ -9981,7 +9981,7 @@ function renderPreviewCategoryGrid() {
       '" data-preview-cat-name="' + escapeHtml(top.name) +
       '" role="option" aria-selected="' + (active ? "true" : "false") +
       '" title="' + escapeHtml(top.name) + '">' +
-      '<span class="cat-item-icon">' + entityIconHtml("category", top.name, 30) + "</span>" +
+      '<span class="cat-item-icon">' + entityIconHtml("category", top.name, 42) + "</span>" +
       '<span class="cat-item-name">' + escapeHtml(top.name) + "</span>" +
       (childCount ? '<span class="cat-item-more">' + childCount + "</span>" : "") +
       "</button>"
@@ -10016,7 +10016,7 @@ function openPreviewFlyout(parentName, itemElement) {
   const list = $("preview-cat-flyout-list");
   const title = $("preview-cat-flyout-title");
   const parent = (state.categories || []).find(function (top) { return top.name === parentName; });
-  if (!flyout || !list || !parent || !(parent.children || []).length) {
+  if (!flyout || !list || !itemElement || !parent || !(parent.children || []).length) {
     hidePreviewFlyout();
     return;
   }
@@ -10027,29 +10027,39 @@ function openPreviewFlyout(parentName, itemElement) {
       (child.name === previewCatChild ? " is-active" : "") +
       '" data-preview-cat-child="' + escapeHtml(String(child.id)) +
       '" data-preview-child-name="' + escapeHtml(child.name) + '">' +
-      '<span class="cat-flyout-icon">' + entityIconHtml("category", child.name, 22) + "</span>" +
+      '<span class="cat-flyout-icon">' + entityIconHtml("category", child.name, 32) + "</span>" +
       '<span class="cat-flyout-name">' + escapeHtml(child.name) + "</span>" +
       "</button>"
     );
   }).join("");
   flyout.dataset.parent = parentName;
   flyout.classList.remove("d-none");
-  // 小屏空间不足时浮层落到网格下方，避免 390px 下被裁切/横向溢出。
   const picker = $("preview-cat-picker");
-  const below = picker && (picker.clientWidth - (itemElement.offsetLeft + itemElement.offsetWidth) < 210);
-  flyout.classList.toggle("is-below", !!below);
-  flyout.style.left = below
-    ? Math.max(0, Math.min(itemElement.offsetLeft, (picker?.clientWidth || 0) - 216)) + "px"
-    : Math.min(itemElement.offsetLeft + itemElement.offsetWidth + 8, (picker?.clientWidth || 0) - 216) + "px";
-  flyout.style.top = below
-    ? itemElement.offsetTop + itemElement.offsetHeight + 6 + "px"
-    : Math.max(0, itemElement.offsetTop - 4) + "px";
+  const pickerRect = picker.getBoundingClientRect();
+  const itemRect = itemElement.getBoundingClientRect();
+  const paneRect = $("settings-pane-personal").getBoundingClientRect();
+  const gap = 7;
+  const width = flyout.offsetWidth;
+  const height = flyout.offsetHeight;
+  const center = itemRect.left + itemRect.width / 2 - pickerRect.left;
+  const left = Math.max(0, Math.min(center - width / 2, picker.clientWidth - width));
+  const above = itemRect.bottom + gap + height > Math.min(paneRect.bottom, window.innerHeight) &&
+    itemRect.top - gap - height >= Math.max(0, paneRect.top);
+  flyout.classList.toggle("is-below", !above);
+  flyout.classList.toggle("is-above", above);
+  flyout.style.left = left + "px";
+  flyout.style.top = (above ? itemRect.top - pickerRect.top - height - gap : itemRect.bottom - pickerRect.top + gap) + "px";
+  flyout.style.setProperty("--preview-arrow-x", Math.max(10, Math.min(width - 16, center - left - 5)) + "px");
 }
 
-function selectPreviewParent(parentName, itemElement) {
-  // 默认只预览一级；有二级再展开浮层供选择，不选二级就保持一级。
+function selectPreviewParent(parentName) {
+  const grid = $("preview-cat-grid");
+  const scrollTop = grid.scrollTop;
   setPreviewCategory(parentName, "");
-  openPreviewFlyout(parentName, itemElement || $("preview-cat-grid")?.querySelector(".is-active"));
+  grid.scrollTop = scrollTop;
+  const selected = grid.querySelector(".is-active");
+  selected?.focus({ preventScroll: true });
+  openPreviewFlyout(parentName, selected);
 }
 
 function selectPreviewChild(childName) {
@@ -10064,7 +10074,7 @@ function bindPreviewCategoryPicker() {
   grid.addEventListener("click", function (event) {
     const item = event.target.closest("[data-preview-cat-id]");
     if (!item) return;
-    selectPreviewParent(item.getAttribute("data-preview-cat-name"), item);
+    selectPreviewParent(item.getAttribute("data-preview-cat-name"));
   });
   const list = $("preview-cat-flyout-list");
   list?.addEventListener("click", function (event) {
@@ -14953,6 +14963,9 @@ function buildBillsTree() {
 }
 
 function renderBillsTable() {
+  $("bills-type-shortcuts")?.querySelectorAll("[data-bills-quick-type]").forEach(function (button) {
+    button.setAttribute("aria-pressed", String(button.dataset.billsQuickType === billsFilter.type));
+  });
   const tbody = $("bills-tbody");
   const cardFeed = $("bills-card-feed");
   if (!tbody) {
@@ -16845,6 +16858,23 @@ function bindV010Events() {
     };
     syncControls();
     mobile.addEventListener("change", syncControls);
+    const billSearchButton = $("bills-search-focus");
+    billSearchButton?.addEventListener("click", function () {
+      closePeriod();
+      setBillsFilterOpen(true);
+      searchInput?.focus();
+    });
+    $("bills-filter-done")?.addEventListener("click", function () {
+      setBillsFilterOpen(false);
+      filterToggle.focus({ preventScroll: true });
+    });
+    $("bills-type-shortcuts")?.addEventListener("click", function (event) {
+      const button = event.target.closest("[data-bills-quick-type]");
+      const type = $("bills-type");
+      if (!button || !type) return;
+      type.value = button.dataset.billsQuickType;
+      applyBillsFilter();
+    });
     filterToggle.addEventListener("click", function () {
       const panel = $("bills-filter-panel");
       closePeriod();
@@ -21187,20 +21217,6 @@ function mascotStreamErrorText(info) {
   return String((info && info.message) || "").trim() || MASCOT_CHAT_FALLBACK;
 }
 
-/**
- * auth-v012.js 给 window.fetch 包了一层：任何 reject 都弹「网线被小老鼠咬断」。
- * 用户主动 abort 也会走那条 catch，所以中断后 100ms 把这条 toast 收掉
- * （只动 .funny-toast 的 is-show 类，不改别人的文件，真实网络故障提示不受影响）。
- */
-function mascotQuietFunnyToast() {
-  window.setTimeout(function () {
-    const box = document.querySelector(".funny-toast.is-show");
-    if (box) {
-      box.classList.remove("is-show");
-    }
-  }, 100);
-}
-
 /** 中断当前这一轮流式回复（关闭面板 / Esc / 再次发送）；已收到的文字保留在气泡里 */
 function mascotAbortChat() {
   const controller = mascotState.chatAbort;
@@ -21213,7 +21229,6 @@ function mascotAbortChat() {
   } catch (error) {
     /* 已结束的控制器 abort 是空操作 */
   }
-  mascotQuietFunnyToast();
 }
 
 /**

@@ -352,6 +352,7 @@
         <img class="brand-avatar-img" id="topbar-avatar-img" alt="用户头像" hidden>
       </button>
 
+      <span id="topbar-user-name" class="topbar-user-name"></span>
       <h1 class="topbar-title" id="page-title">首页</h1>
 
       <div class="topbar-search">
@@ -425,9 +426,6 @@
 
       <!-- ============ 首页：三栏 Dashboard ============ -->
       <section class="page active" id="page-home">
-        <button class="home-bills-shortcut" type="button" id="home-bills-link">
-          查看全部账单 <span aria-hidden="true">→</span>
-        </button>
         <div class="dash-grid">
 
           <!-- ---------- 中栏：主卡 + 近 7 天 + 预算 ---------- -->
@@ -435,6 +433,7 @@
 
             <!-- 巨型主卡：本月支出最大，收入 / 结余做陪衬 -->
             <div class="panel hero-card" id="home-hero-card">
+              <span class="overview-wave" aria-hidden="true"></span>
               <!-- v0.16.31（C1）：点这里直接设置本卡封面 -->
               <button class="zhz-cover-trigger" type="button" id="home-cover-btn" title="设置卡片封面" aria-label="设置本月支出主卡封面" data-cover-card="home-hero-card">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -686,6 +685,7 @@
 
             <!-- 净资产卡：小眼睛隐藏金额，可上传自定义背景图（数据存 localStorage，未来接云端多端同步） -->
             <div class="assets-hero" id="assets-hero">
+              <span class="overview-wave" aria-hidden="true"></span>
               <button class="hero-icon-btn" type="button" id="hero-eye-btn" title="隐藏/显示金额" aria-label="隐藏或显示金额">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
                      stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -708,8 +708,7 @@
               <input type="file" id="hero-bg-file" accept="image/*" class="visually-hidden">
               <span class="assets-hero-label">总净资产</span>
               <strong class="assets-hero-value" id="asset-net">¥0.00</strong>
-              <!-- v0.10：总资产 / 总负债保留在 DOM 里给 renderAssetsHero 写入，视觉隐藏（去除灰色小字） -->
-              <div class="assets-hero-sub visually-hidden">
+              <div class="assets-hero-sub">
                 <span>总资产<strong id="asset-total">¥0.00</strong></span>
                 <span>总负债<strong id="asset-liability">¥0.00</strong></span>
               </div>
@@ -718,23 +717,27 @@
             <!-- 借入 / 借出 / 待报销 / 已报销：紧凑合并，点开看明细
                  v0.15.4：括号里的语义提示单独包一层 .stat-note，手机端窄格子里可隐可显，
                  桌面端文本与改动前逐字一致。 -->
-            <div class="asset-stats" role="list">
-              <button class="asset-stat" type="button" data-stat="borrow" role="listitem">
-                <span class="asset-stat-label">借入<span class="stat-note">（待还）</span></span>
-                <strong class="asset-stat-value amt-neutral" id="asset-borrow">¥0.00</strong>
-              </button>
-              <button class="asset-stat" type="button" data-stat="lend" role="listitem">
-                <span class="asset-stat-label">借出<span class="stat-note">（待收）</span></span>
-                <strong class="asset-stat-value amt-neutral" id="asset-lend">¥0.00</strong>
-              </button>
-              <button class="asset-stat" type="button" data-stat="pending" role="listitem">
-                <span class="asset-stat-label">待报销</span>
-                <strong class="asset-stat-value amt-neutral" id="reimb-pending">¥0.00</strong>
-              </button>
-              <button class="asset-stat" type="button" data-stat="done" role="listitem">
-                <span class="asset-stat-label">已报销</span>
-                <strong class="asset-stat-value amt-neutral" id="reimb-done">¥0.00</strong>
-              </button>
+            <div class="asset-stats" aria-label="借贷与报销摘要">
+              <div class="asset-stat-group" role="group" aria-label="借贷">
+                <button class="asset-stat" type="button" data-stat="borrow">
+                  <span class="asset-stat-label">借入<span class="stat-note">（待还）</span></span>
+                  <strong class="asset-stat-value amt-neutral" id="asset-borrow">¥0.00</strong>
+                </button>
+                <button class="asset-stat" type="button" data-stat="lend">
+                  <span class="asset-stat-label">借出<span class="stat-note">（待收）</span></span>
+                  <strong class="asset-stat-value amt-neutral" id="asset-lend">¥0.00</strong>
+                </button>
+              </div>
+              <div class="asset-stat-group asset-stat-group--reimb" role="group" aria-label="报销">
+                <button class="asset-stat" type="button" data-stat="pending">
+                  <span class="asset-stat-label">待报销</span>
+                  <strong class="asset-stat-value amt-neutral" id="reimb-pending">¥0.00</strong>
+                </button>
+                <button class="asset-stat" type="button" data-stat="done">
+                  <span class="asset-stat-label">已报销</span>
+                  <strong class="asset-stat-value amt-neutral" id="reimb-done">¥0.00</strong>
+                </button>
+              </div>
             </div>
 
             <!-- 账户列表流：平台彩色圆标 + 名称 + 金额 -->
@@ -820,9 +823,18 @@
                   <path d="m6 9 6 6 6-6"></path>
                 </svg>
               </button>
+              <button class="btn btn-outline-secondary bills-search-focus" type="button" id="bills-search-focus" aria-label="搜索账单" aria-controls="bills-filters-body">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="m16 16 4.5 4.5"></path></svg>
+              </button>
               <div class="bills-filters-body" id="bills-filters-body">
                 <!-- B3-05：最近用过的筛选 chip（有历史且移动端筛选区展开时才出现，默认隐藏） -->
                 <div class="recent-filters" id="recent-filters" aria-label="最近用过的筛选" hidden></div>
+                <div class="bills-type-shortcuts" id="bills-type-shortcuts" role="group" aria-label="按收支类型快速筛选">
+                  <button type="button" data-bills-quick-type="" aria-pressed="true">全部</button>
+                  <button type="button" data-bills-quick-type="expense" aria-pressed="false">支出</button>
+                  <button type="button" data-bills-quick-type="income" aria-pressed="false">收入</button>
+                  <button type="button" data-bills-quick-type="transfer" aria-pressed="false">转账</button>
+                </div>
                 <div class="bills-filters">
                   <input class="form-control form-control-sm" id="bills-search" type="search"
                          placeholder="关键词：分类 / 备注 / 金额" autocomplete="off">
@@ -836,11 +848,11 @@
                   <option value="">全部账户</option>
                 </select>
                 <label class="date-field">
-                  <input class="form-control form-control-sm" id="bills-date-from" type="text" placeholder="年 / 月 / 日" autocomplete="off" readonly aria-label="开始日期">
+                  <input class="form-control form-control-sm" id="bills-date-from" type="text" placeholder="开始日期" autocomplete="off" readonly aria-label="开始日期">
                   <input class="date-native" type="date" aria-hidden="true" tabindex="-1" data-date-for="bills-date-from">
                 </label>
                 <label class="date-field">
-                  <input class="form-control form-control-sm" id="bills-date-to" type="text" placeholder="年 / 月 / 日" autocomplete="off" readonly aria-label="结束日期">
+                  <input class="form-control form-control-sm" id="bills-date-to" type="text" placeholder="结束日期" autocomplete="off" readonly aria-label="结束日期">
                   <input class="date-native" type="date" aria-hidden="true" tabindex="-1" data-date-for="bills-date-to">
                 </label>
                 <input class="form-control form-control-sm" id="bills-amount-min" type="number" step="0.01"
@@ -848,6 +860,7 @@
                 <input class="form-control form-control-sm" id="bills-amount-max" type="number" step="0.01"
                        placeholder="金额 ≤" aria-label="最大金额">
                 <button class="btn btn-sm btn-outline-secondary" type="button" id="bills-reset-btn">重置</button>
+                <button class="btn btn-sm btn-primary bills-filter-done" type="button" id="bills-filter-done">完成</button>
                 </div>
               </div>
               <div class="bills-summary" id="bills-summary">共 0 笔</div>
@@ -2341,6 +2354,7 @@
           <!-- v0.16.31（A2）：AI 功能开关。只做本地偏好（localStorage zhz_ai_prefs_v1），
                不改变记账 / 统计链路；具体生效由 static/ai-prefs-v019.js 统一接管。 -->
           <button type="button" class="settings-tab" data-settings-tab="ai" role="tab" aria-selected="false">AI 功能</button>
+          <button id="settings-about-tab" type="button" class="settings-tab" data-settings-tab="about" role="tab" aria-controls="settings-pane-about" aria-selected="false">关于</button>
         </div>
 
         <section id="settings-pane-personal" class="settings-pane">
@@ -2744,11 +2758,11 @@
             <p class="settings-hint">共 8 款，只影响本机侧边栏与登录页的品牌图标；浏览器标签页和 PWA 桌面图标固定使用默认 Logo。</p>
           </div>
           <div class="settings-group" data-settings-group="layout">
-            <span class="settings-label">首页卡片显示</span>
+            <h2 class="settings-label">首页卡片显示</h2>
             <div class="card-visibility" id="card-visibility"></div>
           </div>
           <div class="settings-group settings-icon-shortcut" data-settings-group="layout">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="settings-open-icons">打开分类图标设置</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="settings-open-icons">分类图标设置 <span aria-hidden="true">→</span></button>
           </div>
           <section class="settings-group cur-pref-group" id="cur-pref-group" data-settings-group="currency" aria-labelledby="cur-pref-title" hidden>
             <h2 class="settings-label" id="cur-pref-title">多币种显示</h2>
@@ -3028,6 +3042,20 @@
               <li>你可以随时在此关闭授权，关闭后不再调用对应 AI 能力。</li>
               <li>语音 / 图片若走第三方识别服务，会在使用前明确提示。</li>
             </ul>
+          </div>
+        </section>
+
+        <section id="settings-pane-about" class="settings-pane" role="tabpanel" aria-labelledby="settings-about-tab" hidden>
+          <div class="zhz-about">
+            <div class="zhz-about-hero">
+              <img src="/static/images/logo-main.png" width="60" height="60" alt="">
+              <div><h2>智汇账</h2><p>个人记账与资产管理</p></div>
+            </div>
+            <div class="zhz-about-links">
+              <a class="zhz-about-row" href="https://<DEMO_HOST>/" target="_blank" rel="noopener noreferrer"><span><strong>访问智汇账</strong><small>https://<DEMO_HOST>/</small></span><span aria-hidden="true">↗</span></a>
+              <dl class="zhz-about-links"><div class="zhz-about-row"><dt>当前版本</dt><dd id="about-app-version">暂不可用</dd></div></dl>
+              <a class="zhz-about-row" href="/static/downloads.html" target="_blank" rel="noopener"><span><strong>客户端下载</strong><small>Windows 电脑端和手机端</small></span><span aria-hidden="true">↗</span></a>
+            </div>
           </div>
         </section>
 
@@ -3930,8 +3958,7 @@
 <div class="mascot-chat" id="mascot-chat" role="dialog" aria-modal="false"
      aria-label="和账小幽聊天" hidden>
   <div class="mascot-chat-head">
-    <!-- 头像由 script.js 的 mascotSvgHtml(32) 注入，和 FAB / 气泡共用同一套图形 -->
-    <span class="mascot-chat-avatar" aria-hidden="true"></span>
+    <span class="mascot-chat-avatar" aria-hidden="true"><img class="mascot-img-avatar" src="/static/images/zhz-mascot-transparent.png" width="32" height="32" alt=""></span>
     <div class="mascot-chat-meta">
       <strong>账小幽</strong>
       <span>记账的事都可以问我</span>
@@ -4138,7 +4165,7 @@
 <script src="/static/vendor/echarts.min.js"></script>
 <!-- Sortable：分类 / 账户拖拽排序，本地引入 -->
 <script src="/static/vendor/sortable.min.js"></script>
-<script src="/static/auth-v012.js?v=0.16.38"></script>
+<script src="/static/auth-v012.js?v=0.16.38-mobile2"></script>
 <script src="/static/access-guard.js?v=0.16.38"></script>
 <!-- v0.16.10（G）：小幽灵 3D 待机渲染。文件缺失时浏览器静默跳过，script.js 自动回退 SVG。 -->
 <script src="/static/three.min.js?v=0.16.38"></script>
@@ -4147,7 +4174,7 @@
 <link rel="stylesheet" href="/static/photo-picker.css?v=0.16.38">
 <script src="/static/photo-picker.js?v=0.16.38"></script>
 <!-- 业务逻辑：切页、三栏看板、账单表格、记账弹窗、资产页、分类管理、日历、通知、主题 -->
-<script src="/static/script.js?v=0.16.38&amp;ui=nav3"></script>
+<script src="/static/script.js?v=0.16.38&amp;ui=nav3-ledger2"></script>
 <!-- v0.15.2 · Agent A：包装 script.js 的 selectAccount，实现移动端页面栈（不改 script.js 本体） -->
 <script src="/static/mobile-stack-v0152.js?v=0.16.38" defer></script>
 <!-- v0.15：全局跑马灯。放在 script.js 之后，才能拿到 window.__zhRefresh -->
@@ -4290,7 +4317,7 @@
 <!-- v0.16.34.13：首次启动引导（颜色 / 流光 / 布局）。只在已登录 + 首次时显示一次；
      流光=液态玻璃的样式与紧凑布局钩子都在这个文件里，手机 ≤768px 才命中顶栏/底栏。 -->
 <link rel="stylesheet" href="/static/onboarding-v036.css?v=0.16.38">
-<script src="/static/onboarding-v036.js?v=0.16.38" defer></script>
+<script src="/static/onboarding-v036.js?v=0.16.38-notice1" defer></script>
 
 <!-- v0.16.34.13：手机端结构裁剪（顶栏减法/底栏图表入口隐藏/相册按钮隐藏）与数据可视化优化 -->
 <link rel="stylesheet" href="/static/mobile-struct-v036.css?v=0.16.38">
@@ -4350,18 +4377,25 @@
      桌面伸缩搜索框从居中改为靠右贴住右侧动作组。 -->
 <link rel="stylesheet" href="/static/fix-search-mobile-v036.css?v=0.16.38&amp;ui=nav3">
 <link rel="stylesheet" href="/static/desktop-ledger-polish.css">
-<link rel="stylesheet" href="/static/desktop-dialog-frame.css">
+<link rel="stylesheet" href="/static/desktop-dialog-frame.css?v=dialog-150">
 
 <!-- v0.16.38：所有日期输入统一滚轮选择器 + 日期显示去掉 yyyy 占位 + 编辑提醒 undefined 兜底；只新增覆盖，不改既有文件。 -->
 <link rel="stylesheet" href="/static/fix-dates-v036.css?v=0.16.38">
 <script src="/static/fix-dates-v036.js?v=0.16.38" defer></script>
 
 <!-- v0.16.38：吉祥物换成新 3D 小幽灵图片（只新增覆盖，不改既有文件） -->
-<link rel="stylesheet" href="/static/mascot-image-v037.css?v=0.16.38">
-<script src="/static/mascot-image-v037.js?v=0.16.38" defer></script>
+<link rel="stylesheet" href="/static/mascot-image-v037.css?v=0.16.38-mascot-motion">
+<script src="/static/mascot-image-v037.js?v=0.16.38-mascot-alpha" defer></script>
 
 <!-- v0.16.38：空态插画（新 3D 小幽灵）+ 真实「记一笔」按钮 -->
 <link rel="stylesheet" href="/static/empty-state-v038.css?v=0.16.38">
 <script src="/static/empty-state-v038.js?v=0.16.38" defer></script>
+<link rel="stylesheet" href="/static/profile-launcher.css?v=1">
+<script src="/static/about-version.js?v=1" defer></script>
+<link rel="stylesheet" href="/static/settings-layout-preview.css?v=2">
+<link rel="stylesheet" href="/static/mobile-finish.css?v=1">
+<link rel="stylesheet" href="/static/home-assets-refresh.css?v=4">
+<link rel="stylesheet" href="/static/ledger-review.css?v=2">
+<link rel="stylesheet" href="/static/chat-polish.css?v=2">
 </body>
 </html>

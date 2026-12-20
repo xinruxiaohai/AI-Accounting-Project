@@ -1,11 +1,7 @@
 /* ==================================================================
  * v0.16.37 · 吉祥物换成新 3D 小幽灵图片
  * 只用新增覆盖，不改 script.js / style.css / ui-v032.css / eff-* 等。
- * 图片本体：/static/images/35dd3d3d-9600-4a01-a7fd-dacff926e984.png
- * 原图 1254x1254：四角是很浅的米白底，幽灵本体居中带较大留白。
- * 策略：容器球用径向渐变（中间乳白 → 边缘透明）承接原图底色，
- *       img 等比放大裁掉四周留白，再用径向 mask 把图片方形边缘羽化掉，
- *       所以不会看到「白底大方块」；深浅主题都好看。
+ * 图片本体使用透明 PNG，阴影沿角色轮廓绘制。
  * 保留能力：--mascot-w 尺寸、点击旋转 .is-spin、漂浮/微摆、拖拽、
  *           显示/隐藏开关、红点、纸飞机、聊天头像 / 气泡头像 / 空态插画。
  * ================================================================== */
@@ -18,15 +14,12 @@
   display: none !important;
 }
 
-/* 点击旋转：script.js 给 svg.fab-mascot 加 .is-spin，但图片已经接管主视觉，
-   这里把同样的旋转动画转交给 img（含关键帧复用，仍是 0.55s 回正）。 */
+/* 点击时用短回弹接续待机动作。 */
 .fab .fab-ball .fab-mascot-img.is-spin {
-  animation: fabMascotSpin 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: mascotImageBounce 420ms ease-out both;
 }
 
-/* 图片本体：继承原 svg.fab-mascot 的尺寸（--mascot-w × 1.0354），
-   object-fit:contain 不变形；放大 1.24 裁掉原图留白让幽灵更饱满，
-   径向 mask 羽化方形边缘，mix-blend-mode:multiply 让浅底融入球体。 */
+/* 图片保持原尺寸和点击区域，透明边缘随角色一起摆动。 */
 .fab .fab-ball .fab-mascot-img {
   position: relative;
   z-index: 1;
@@ -38,22 +31,13 @@
   filter: drop-shadow(0 2px 4px rgba(88, 72, 140, 0.28));
   transform: scale(1.42);
   transform-origin: 50% 50%;
-  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 0%, #000 78%, rgba(0, 0, 0, 0.72) 90%, transparent 100%);
-  mask-image: radial-gradient(circle at 50% 50%, #000 0%, #000 78%, rgba(0, 0, 0, 0.72) 90%, transparent 100%);
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  animation: mascotGhostSway var(--mascot-ear-period, 3.5s) ease-in-out infinite;
+  animation: mascotImageBreathe var(--mascot-ear-period, 3.5s) ease-in-out infinite;
 }
 
-/* 球体底盘：用径向渐变代替原来的纯透明，承接图片浅底并自然融进页面。
-   亮色中心乳白、边缘透明；暗色中心深蓝灰、边缘透明，深主题也不突兀。 */
+/* 吉祥物显示时只保留角色轮廓。 */
 .fab .fab-ball {
-  background: radial-gradient(circle at 50% 42%, #ffffff 0%, #eee9fb 55%, rgba(238, 233, 251, 0) 76%) !important;
+  background: transparent !important;
   border-radius: 50%;
-}
-[data-theme="dark"] .fab .fab-ball,
-[data-mode="dark"] .fab .fab-ball {
-  background: radial-gradient(circle at 50% 42%, #3a3850 0%, #2a2740 52%, rgba(42, 39, 64, 0) 76%) !important;
 }
 
 /* 关闭小幽灵时：恢复蓝底钢笔圆按钮，新图片跟着隐藏（钢笔规则来自 style.css）。 */
@@ -96,6 +80,54 @@ body.mascot-off #fab .fab-ball {
 @media (prefers-reduced-motion: reduce) {
   .fab .fab-ball .fab-mascot-img {
     animation: none !important;
-    transform: none !important;
+    transform: scale(1.42) !important;
   }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fab:not(.is-dragging) .fab-ball:is(:hover, :focus-visible) .fab-mascot-img:not(.is-spin) {
+    animation: mascotImagePeek 240ms ease-out both;
+  }
+}
+
+#fab.is-talking .fab-ball .fab-mascot-img {
+  animation: mascotImageTalk 520ms ease-in-out infinite;
+}
+
+#fab.is-petting .fab-ball .fab-mascot-img {
+  animation: mascotImageWiggle 620ms ease-out both;
+}
+
+#fab.is-dragging .fab-ball .fab-mascot-img {
+  animation: none;
+  transform: rotate(-8deg) scale(1.36, 1.48);
+}
+
+@keyframes mascotImageBreathe {
+  0%, 100% { transform: rotate(-2deg) scale(1.42); }
+  50% { transform: rotate(2deg) scale(1.38, 1.47); }
+}
+
+@keyframes mascotImagePeek {
+  from { transform: scale(1.42); }
+  to { transform: translateY(-3px) rotate(-6deg) scale(1.48); }
+}
+
+@keyframes mascotImageBounce {
+  0%, 100% { transform: scale(1.42); }
+  22% { transform: translateY(2px) scale(1.54, 1.30); }
+  55% { transform: translateY(-7px) rotate(5deg) scale(1.38, 1.52); }
+  82% { transform: translateY(1px) scale(1.47, 1.36); }
+}
+
+@keyframes mascotImageWiggle {
+  0%, 100% { transform: scale(1.42); }
+  22%, 62% { transform: rotate(-9deg) scale(1.47); }
+  42%, 80% { transform: rotate(8deg) scale(1.44); }
+}
+
+@keyframes mascotImageTalk {
+  0%, 100% { transform: scale(1.42); }
+  35% { transform: translateY(-3px) scale(1.38, 1.48); }
+  65% { transform: scale(1.46, 1.37); }
 }

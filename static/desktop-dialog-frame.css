@@ -2,7 +2,8 @@
 @media (min-width: 769px) {
   :root {
     /* v0.16.37：所有桌面弹窗等比放大一倍（945×612 → 1890×1224，比例不变） */
-    --zhz-dialog-width: min(1890px, calc(100vw - 32px), calc((100dvh - 32px) * 1890 / 1224));
+    /* 默认上限收至原始尺寸的 1.5 倍，普通窗口也为遮罩边缘留出空间。 */
+    --zhz-dialog-width: min(1417.5px, calc(100vw - 32px), calc(84dvh * 945 / 612));
     --zhz-dialog-height: calc(var(--zhz-dialog-width) * 1224 / 1890);
   }
 

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef5fb">
+  <title>客户端下载 · 智汇账</title>
+  <link rel="icon" href="/static/images/logo-main.png">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page: #eef5fb;
+      --card: #fbfdff;
+      --hero: #e0edf9;
+      --ink: #142d46;
+      --muted: #4d6278;
+      --line: #cbd9e8;
+      --blue: #15549d;
+      --blue-bg: #dceafd;
+      --green: #17654e;
+      --green-bg: #dcf4e9;
+      --violet: #5940a6;
+      --violet-bg: #ece6fc;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page: #111c28;
+        --card: #172638;
+        --hero: #1b354b;
+        --ink: #f2f7ff;
+        --muted: #b2c4d6;
+        --line: #36506a;
+        --blue: #a9d1ff;
+        --blue-bg: #233d61;
+        --green: #a2e4cb;
+        --green-bg: #203f3a;
+        --violet: #d6c5ff;
+        --violet-bg: #3d3357;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font: 16px/1.55 system-ui, "Microsoft YaHei", sans-serif;
+    }
+    .container { width: min(100% - 32px, 1060px); margin-inline: auto; }
+    .site-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      min-height: 76px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 750; }
+    .brand img { width: 36px; height: 36px; border-radius: 9px; }
+    .web-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 8px 14px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--card);
+      color: var(--blue);
+      font-size: 14px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .web-link:hover { border-color: var(--blue); }
+    .web-link:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .hero {
+      isolation: isolate;
+      position: relative;
+      display: flex;
+      align-items: center;
+      min-height: 278px;
+      overflow: hidden;
+      padding: clamp(26px, 6vw, 68px);
+      border: 1px solid var(--line);
+      border-radius: 28px;
+      background: radial-gradient(ellipse at 82% 72%, var(--green-bg), transparent 48%), var(--hero);
+    }
+    .hero-copy { position: relative; z-index: 1; }
+    h1 { margin: 0 0 10px; font-size: clamp(34px, 5vw, 60px); line-height: 1.12; letter-spacing: -.04em; }
+    .hero p { max-width: 27em; margin: 0; color: var(--muted); }
+    .hero-art {
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: 42%;
+      display: grid;
+      place-items: center;
+      pointer-events: none;
+    }
+    .hero-art::before {
+      content: "";
+      position: absolute;
+      width: min(68%, 240px);
+      aspect-ratio: 1;
+      border: 1px solid var(--line);
+      border-radius: 50%;
+      box-shadow: 0 0 0 20px color-mix(in srgb, var(--card) 30%, transparent);
+    }
+    .hero-art img {
+      position: relative;
+      width: min(95%, 324px);
+      height: auto;
+      filter: drop-shadow(0 9px 12px rgb(28 47 72 / .19));
+    }
+    .platforms {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-block: 22px 48px;
+    }
+    .platform {
+      --accent: var(--blue);
+      --tint: var(--blue-bg);
+      display: grid;
+      grid-template-columns: 50px minmax(0, 1fr);
+      align-items: center;
+      gap: 13px;
+      min-height: 138px;
+      padding: clamp(14px, 2vw, 24px);
+      border: 1px solid var(--line);
+      border-radius: 19px;
+      background: var(--card);
+    }
+    .platform.android { --accent: var(--green); --tint: var(--green-bg); }
+    .platform.ios { --accent: var(--violet); --tint: var(--violet-bg); }
+    .platform-icon {
+      display: grid;
+      place-items: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--tint);
+      color: var(--accent);
+      font-size: 15px;
+      font-weight: 750;
+    }
+    .win-mark {
+      display: grid;
+      grid-template: repeat(2, 9px) / repeat(2, 9px);
+      gap: 2px;
+    }
+    .win-mark span { background: currentColor; }
+    .android-mark {
+      position: relative;
+      width: 23px;
+      height: 12px;
+      border-radius: 12px 12px 3px 3px;
+      background: currentColor;
+    }
+    .android-mark::before {
+      content: "";
+      position: absolute;
+      inset: 5px auto auto 5px;
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: var(--tint);
+      box-shadow: 10px 0 var(--tint);
+    }
+    .android-mark::after {
+      content: "";
+      position: absolute;
+      inset: -3px 5px auto;
+      height: 5px;
+      border-inline: 2px solid currentColor;
+      transform: perspective(10px) rotateX(25deg);
+    }
+    .platform h2 { margin: 0; font-size: 19px; line-height: 1.3; }
+    .platform p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+    .status {
+      grid-column: 2;
+      justify-self: start;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--tint);
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    @media (max-width: 680px) {
+      .site-header { min-height: 64px; }
+      .hero { min-height: 178px; padding: 21px 16px; border-radius: 22px; }
+      .hero-copy { max-width: 67%; }
+      h1 { font-size: clamp(26px, 7vw, 34px); }
+      .hero p { font-size: 13px; }
+      .hero-art { right: -7px; width: 41%; }
+      .hero-art::before { box-shadow: 0 0 0 9px color-mix(in srgb, var(--card) 30%, transparent); }
+      .platforms { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+      .platform { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 78px; gap: 12px; }
+      .platform h2 { font-size: 17px; }
+      .status { grid-column: auto; white-space: nowrap; }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header container">
+    <span class="brand"><img src="/static/images/logo-main.png" width="36" height="36" alt="">智汇账</span>
+    <a class="web-link" href="/">打开网页版 <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="container">
+    <section class="hero" aria-labelledby="download-title">
+      <div class="hero-copy">
+        <h1 id="download-title">客户端下载</h1>
+        <p>客户端下载开放前，可以先使用网页版记账。</p>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <img src="/static/images/zhz-mascot-transparent.png" width="324" height="324" alt="">
+      </div>
+    </section>
+    <section class="platforms" aria-label="可用平台">
+      <article class="platform">
+        <div class="platform-icon" aria-hidden="true"><span class="win-mark"><span></span><span></span><span></span><span></span></span></div>
+        <div><h2>Windows</h2><p>电脑端</p></div>
+        <span class="status">待发布</span>
+      </article>
+      <article class="platform android">
+        <div class="platform-icon" aria-hidden="true"><span class="android-mark"></span></div>
+        <div><h2>安卓</h2><p>Android 手机端</p></div>
+        <span class="status">待发布</span>
+      </article>
+      <article class="platform ios">
+        <div class="platform-icon" aria-hidden="true">iOS</div>
+        <div><h2>iOS</h2><p>iPhone 手机端</p></div>
+        <span class="status">待发布</span>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
