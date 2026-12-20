@@ -283,7 +283,7 @@ def _bearer_token():
 
 def _issue_token(user):
     """签发 JWT：sub 是用户 id，7 天有效；绝不把密码哈希放进 Token。"""
-    now = datetime.datetime.utcnow()
+    now = datetime.datetime.now(datetime.timezone.utc)
     payload = {
         # PyJWT 2.15 要求 sub 必须是字符串，解码后再转回 int
         "sub": str(int(user["id"])),
