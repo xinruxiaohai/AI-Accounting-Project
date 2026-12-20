@@ -70,7 +70,7 @@ CACHE_TIMEOUT = 600  # 10 分钟
 def _cache_base_dir():
     """默认的**项目目录之外**的暂存目录。
 
-    - Windows（sys.platform 以 win 开头）→ D:\\Project\\temp
+    - Windows（sys.platform 以 win 开头）→ %TEMP%/zhihuizhang（系统临时目录下，带项目名避免串号）
     - Linux / macOS 等 POSIX            → /tmp/zhihuizhang（在 /tmp 下，带项目名避免串号）
     - ZHZ_CACHE_DIR 环境变量可覆盖
 
@@ -82,7 +82,7 @@ def _cache_base_dir():
     if override:
         return Path(override)
     if sys.platform.startswith("win"):
-        return Path(r"<LOCAL_WORKDIR>\temp")
+        return Path(tempfile.gettempdir()) / "zhihuizhang"
     return Path("/tmp/zhihuizhang")
 
 

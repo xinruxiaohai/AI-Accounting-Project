@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import time
 from pathlib import Path
 
@@ -22,13 +23,13 @@ DB_PATH = Path(
 # v0.13.1：迁移前的 DB 备份目录。**必须放在项目目录之外**（HANDOFF 红线：测试产物不进项目目录）。
 # v0.15.3：改为按平台取默认值 + 支持 ZHZ_MIGRATION_BACKUP_DIR 覆盖。
 # 原来写死 Windows 绝对路径，Linux 云端每次启动都会在 /opt/zhihuizhang 下建一个
-# 名为 "<LOCAL_WORKDIR>\temp\db-backup" 的字面量目录，备份实际落不进去（等于云端一直没有迁移前备份）。
+# 字面量目录，备份实际落不进去（等于云端一直没有迁移前备份）。
 MIGRATION_BACKUP_DIR = Path(
     os.getenv("ZHZ_MIGRATION_BACKUP_DIR")
     or (
         "/opt/backups/db"
         if os.name == "posix"
-        else r"<LOCAL_WORKDIR>\temp\db-backup"
+        else str(Path(tempfile.gettempdir()) / "zhz-db-backup")
     )
 )
 

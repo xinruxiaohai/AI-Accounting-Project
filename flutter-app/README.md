@@ -20,7 +20,7 @@
 > 否则 `flutter build` 会提示 symlink 权限问题：`start ms-settings:developers`。
 
 ```bash
-cd <LOCAL_WORKDIR>\AI-Accounting-Project\flutter-app
+cd AI-Accounting-Project/flutter-app
 flutter pub get
 flutter analyze
 flutter run

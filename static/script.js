@@ -14310,7 +14310,7 @@ async function init() {
 document.addEventListener("DOMContentLoaded", init);
 
 /* ==================== v0.10-DEV：账单页 / 三级折叠 / 全局气泡 / 帮助 ==================== */
-// 说明：本段由 <LOCAL_WORKDIR>\temp\v010.js 追加，配合 patch_v010_js1.py 的结构性替换。
+// 说明：本段由本地临时脚本 v010.js 追加，配合 patch_v010_js1.py 的结构性替换。
 // 负责新「账单」页、账单流年/月/日三级折叠、AI 全局气泡（SSE 流式 + 极速本地拦截）、帮助弹窗。
 
 const LS_FEED_COLLAPSE = "ai-accounting-feed-collapse-v1";
@@ -17105,7 +17105,7 @@ window.__v010 = {
   renderBillsPage: renderBillsPage,
   openHelpModal: openHelpModal,
   runAiStream: runAiStream,
-  aiQuickComman<LOCAL_TOOLS>QuickCommand,
+  aiQuickCommand: aiQuickCommand,
 };
 
 /* ==================== v0.14.0：设置弹窗「帮助与反馈」 ==================== */
