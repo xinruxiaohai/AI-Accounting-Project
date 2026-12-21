@@ -46,13 +46,18 @@ import ai_service
 from ai_media import (
     AI_IMAGE_MIME_EXTENSIONS,
     AI_IMAGE_WARN_BYTES,
+    ALLOWED_IMAGE_EXTENSIONS,
+    AVATAR_DIR,
     BASE_DIR,
     MAX_UPLOAD_BYTES,
     UPLOAD_DIR,
     _compress_ai_image,
     _decode_ai_image,
+    _delete_avatar_file,
     _remove_saved_image,
     _save_ai_image_to_disk,
+    _save_avatar_image,
+    _save_upload_image,
 )
 
 # v0.16.46 登录态装饰器（app.py 与各业务蓝图共用）
@@ -112,9 +117,7 @@ cache_ext.init_cache(app)
 
 # 通知里的配图统一存这里，用 /static/uploads/<uuid>.<ext> 访问
 # v0.16.41：BASE_DIR / UPLOAD_DIR / MAX_UPLOAD_BYTES / AI_IMAGE_WARN_BYTES 已移至 ai_media.py，见顶部 import
-# 用户头像独立子目录：与账单截图 / 通知配图隔离，避免被截图清理逻辑误删
-AVATAR_DIR = os.path.join(UPLOAD_DIR, "avatars")
-ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+# v0.16.53：AVATAR_DIR / ALLOWED_IMAGE_EXTENSIONS 及上传/头像辅助函数已移至 ai_media.py，见顶部 import
 # v0.16.17 S1：语音转写硬限制。时长按 16kHz/16bit/单声道 ≈32000 B/s 粗估。
 ASR_MAX_BYTES = 2 * 1024 * 1024
 ASR_MAX_SECONDS = 30
@@ -5272,67 +5275,8 @@ def admin_delete_temp_notice(notice_id):
     return jsonify(ok=True, id=notice_id)
 
 
-def _save_upload_image(upload):
-    """校验并保存一张图片；返回 (url, None)，失败返回 (None, 中文错误)。"""
-    if upload is None or not upload.filename:
-        return None, "没有收到文件，字段名应为 file"
-
-    ext = os.path.splitext(upload.filename)[1].lower()
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        return None, "只支持 png / jpg / jpeg / gif / webp 图片"
-
-    data = upload.read()
-    if not data:
-        return None, "图片是空文件"
-    if len(data) > MAX_UPLOAD_BYTES:
-        return None, "图片不能超过 5MB"
-
-    # 文件名用 uuid 重命名：避免中文名、空格、同名覆盖，也顺带切断路径穿越
-    filename = uuid.uuid4().hex + ext
-    with open(os.path.join(UPLOAD_DIR, filename), "wb") as handle:
-        handle.write(data)
-    return "/static/uploads/" + filename, None
-
-
-def _save_avatar_image(upload):
-    """头像专用落盘：存进 static/uploads/avatars/，文件名 uuid 防重名、防路径穿越。
-
-    返回 (访问路径 /static/uploads/avatars/<uuid>.<ext>, None)，失败返回 (None, 中文错误)。
-    DB 只存这个相对路径，重启后 Flask 仍能通过 /static 直接服务。
-    """
-    if upload is None or not upload.filename:
-        return None, "没有收到文件，字段名应为 file"
-    ext = os.path.splitext(upload.filename)[1].lower()
-    if ext not in ALLOWED_IMAGE_EXTENSIONS:
-        return None, "只支持 png / jpg / jpeg / gif / webp 图片"
-    data = upload.read()
-    if not data:
-        return None, "图片是空文件"
-    if len(data) > MAX_UPLOAD_BYTES:
-        return None, "图片不能超过 5MB"
-    # 目录可能被人手动删掉，写前兜底补建
-    os.makedirs(AVATAR_DIR, exist_ok=True)
-    filename = uuid.uuid4().hex + ext
-    with open(os.path.join(AVATAR_DIR, filename), "wb") as handle:
-        handle.write(data)
-    return "/static/uploads/avatars/" + filename, None
-
-
-def _delete_avatar_file(url):
-    """删除被替换掉的旧头像文件；只认 /static/uploads/avatars/ 前缀，绝不接受任意路径。"""
-    prefix = "/static/uploads/avatars/"
-    if not url or not url.startswith(prefix):
-        return
-    name = url[len(prefix):]
-    # 阻断任何路径穿越（如 ../）；只接受纯文件名
-    if name != os.path.basename(name) or not name:
-        return
-    path = os.path.join(AVATAR_DIR, name)
-    try:
-        if os.path.isfile(path):
-            os.remove(path)
-    except OSError:
-        pass
+# v0.16.53 _save_upload_image / _save_avatar_image / _delete_avatar_file
+# 已迁至 ai_media.py，见顶部 import。
 
 
 @app.route("/api/upload", methods=["POST"])

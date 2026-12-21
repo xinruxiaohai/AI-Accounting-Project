@@ -1,18 +1,22 @@
-"""v0.16.41 · 图片落盘公共模块（AI 截图 / 借贷凭证 / 图标素材库共用）
+"""v0.16.41 · 图片落盘公共模块（AI 截图 / 借贷凭证 / 图标素材库 / 通知配图 / 头像共用）
 
-从 app.py 抽出的第一组「无业务状态」纯函数，行为与抽出前逐行一致：
+从 app.py 抽出的「无业务状态」纯函数，行为与抽出前逐行一致：
 
     _decode_ai_image        Base64（可带 dataURL 前缀）-> (bytes, MIME, 错误)
     _compress_ai_image      Pillow 压缩成 JPEG 展示图，失败回退原图
     _save_ai_image_to_disk  压缩图落盘 static/uploads/，返回访问路径
     _remove_saved_image     按已知前缀删除 static/uploads/ 下的文件
+    _save_upload_image      v0.16.53：通知配图上传（multipart FileStorage）落盘 static/uploads/
+    _save_avatar_image      v0.16.53：头像落盘 static/uploads/avatars/（uuid 防重名/防穿越）
+    _delete_avatar_file     v0.16.53：按 /static/uploads/avatars/ 前缀删除旧头像
 
 边界约定
 --------
 1. 不依赖 Flask app / 请求上下文，只依赖本文件常量与标准库（Pillow 可选），
-   因此蓝图模块（debts_api / icons_api ...）可直接 import，不产生循环导入。
+   因此蓝图模块（debts_api / icons_api / notify_api ...）可直接 import，不产生循环导入。
 2. 上传目录与大小上限唯一定义在这里，app.py 改为 import 复用，不再重复定义。
 3. 原图只存在于请求内存中；落盘的永远是 _compress_ai_image 的输出（展示图）。
+4. 头像独立子目录 AVATAR_DIR，与账单截图 / 通知配图隔离，避免被截图清理逻辑误删。
 """
 
 from __future__ import annotations
@@ -25,6 +29,10 @@ import uuid
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # 通知里的配图 / 账单截图统一存这里，用 /static/uploads/<filename> 访问
 UPLOAD_DIR = os.path.join(BASE_DIR, "static", "uploads")
+# v0.16.53：用户头像独立子目录，与账单截图 / 通知配图隔离，避免被截图清理逻辑误删
+AVATAR_DIR = os.path.join(UPLOAD_DIR, "avatars")
+# 通知配图 / 头像上传允许的扩展名（小写，含点）
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 # 原图直传：5MB 只是告警线（识别不受影响），20MB 是防内存滥用的硬上限。
 # 落盘前由 _compress_ai_image 用 Pillow 压缩，展示/存储用压缩图。
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -155,3 +163,66 @@ def _remove_saved_image(image_path):
         except OSError:
             # 文件被占用/已被删都不影响数据库状态，下次再清
             pass
+
+
+def _save_upload_image(upload):
+    """校验并保存一张图片；返回 (url, None)，失败返回 (None, 中文错误)。"""
+    if upload is None or not upload.filename:
+        return None, "没有收到文件，字段名应为 file"
+
+    ext = os.path.splitext(upload.filename)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return None, "只支持 png / jpg / jpeg / gif / webp 图片"
+
+    data = upload.read()
+    if not data:
+        return None, "图片是空文件"
+    if len(data) > MAX_UPLOAD_BYTES:
+        return None, "图片不能超过 5MB"
+
+    # 文件名用 uuid 重命名：避免中文名、空格、同名覆盖，也顺带切断路径穿越
+    filename = uuid.uuid4().hex + ext
+    with open(os.path.join(UPLOAD_DIR, filename), "wb") as handle:
+        handle.write(data)
+    return "/static/uploads/" + filename, None
+
+
+def _save_avatar_image(upload):
+    """头像专用落盘：存进 static/uploads/avatars/，文件名 uuid 防重名、防路径穿越。
+
+    返回 (访问路径 /static/uploads/avatars/<uuid>.<ext>, None)，失败返回 (None, 中文错误)。
+    DB 只存这个相对路径，重启后 Flask 仍能通过 /static 直接服务。
+    """
+    if upload is None or not upload.filename:
+        return None, "没有收到文件，字段名应为 file"
+    ext = os.path.splitext(upload.filename)[1].lower()
+    if ext not in ALLOWED_IMAGE_EXTENSIONS:
+        return None, "只支持 png / jpg / jpeg / gif / webp 图片"
+    data = upload.read()
+    if not data:
+        return None, "图片是空文件"
+    if len(data) > MAX_UPLOAD_BYTES:
+        return None, "图片不能超过 5MB"
+    # 目录可能被人手动删掉，写前兜底补建
+    os.makedirs(AVATAR_DIR, exist_ok=True)
+    filename = uuid.uuid4().hex + ext
+    with open(os.path.join(AVATAR_DIR, filename), "wb") as handle:
+        handle.write(data)
+    return "/static/uploads/avatars/" + filename, None
+
+
+def _delete_avatar_file(url):
+    """删除被替换掉的旧头像文件；只认 /static/uploads/avatars/ 前缀，绝不接受任意路径。"""
+    prefix = "/static/uploads/avatars/"
+    if not url or not url.startswith(prefix):
+        return
+    name = url[len(prefix):]
+    # 阻断任何路径穿越（如 ../）；只接受纯文件名
+    if name != os.path.basename(name) or not name:
+        return
+    path = os.path.join(AVATAR_DIR, name)
+    try:
+        if os.path.isfile(path):
+            os.remove(path)
+    except OSError:
+        pass
