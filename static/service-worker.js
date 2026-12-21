@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.49";
+const CACHE_NAME = "ai-accounting-v0.16.54";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.49";
+const ASSET_VERSION = "0.16.54";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -42,12 +42,13 @@ const PRECACHE_URLS = [
   "/static/script.js",
   "/static/script.js?v=" + ASSET_VERSION,
   "/static/auth-v012.js?v=" + ASSET_VERSION + "-mobile2",
-  "/static/mobile-finish.css?v=1",
+  "/static/mobile-finish.css?v=2",
   "/static/home-assets-refresh.css?v=4",
-  "/static/ledger-review.css?v=2",
+  "/static/ledger-review.css?v=5",
+  "/static/surface-refinement.css?v=1",
   "/static/chat-polish.css?v=2",
   "/static/onboarding-v036.js?v=" + ASSET_VERSION + "-notice1",
-  "/static/script.js?v=" + ASSET_VERSION + "&ui=nav3-ledger2",
+  "/static/script.js?v=" + ASSET_VERSION + "&ui=nav3-ledger3",
   "/static/settings-layout-preview.css?v=2",
   "/static/profile-launcher.css?v=1",
   "/static/about-version.js?v=1",
