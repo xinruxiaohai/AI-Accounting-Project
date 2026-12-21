@@ -39,6 +39,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 
 from flask import Blueprint, g, jsonify, request
@@ -273,7 +274,8 @@ def create_account():
         ), 400
 
     balance = data.get("balance", 0)
-    if isinstance(balance, bool) or not isinstance(balance, (int, float)):
+    if (isinstance(balance, bool) or not isinstance(balance, (int, float))
+            or not math.isfinite(balance)):
         return jsonify(error="balance 必须是数字"), 400
 
     # v0.13.3：可选功能类型（normal / investment）；建成投资账户时幂等补「默认」子平台
@@ -352,7 +354,8 @@ def update_account(name):
     balance = None
     if "balance" in data:
         balance = data["balance"]
-        if isinstance(balance, bool) or not isinstance(balance, (int, float)):
+        if (isinstance(balance, bool) or not isinstance(balance, (int, float))
+                or not math.isfinite(balance)):
             return jsonify(error="balance 必须是数字"), 400
         # 金额只保留到分，避免 12.345000000001 这种浮点尾巴进库
         balance = round(balance, 2)
@@ -480,7 +483,9 @@ def merge_accounts():
 
     body {"source": "微信零钱通", "target": "微信"}：余额相加、账目/借贷迁移后删掉 source。
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     source = data.get("source")
     target = data.get("target")
     if not isinstance(source, str) or not source.strip():
@@ -498,7 +503,9 @@ def merge_accounts():
 @ledger_bp.route("/api/accounts/batch/delete", methods=["POST"])
 def batch_delete_accounts():
     """批量删除账户（v0.11.6）：逐个删，仍挂账目的账户会被跳过并回报原因。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     names = data.get("names")
     if not isinstance(names, list) or not names:
         return jsonify(error="names 必须是非空数组"), 400

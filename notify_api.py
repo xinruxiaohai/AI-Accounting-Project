@@ -109,7 +109,9 @@ def create_notification():
     denied = _require_rbac_admin()
     if denied is not None:
         return denied
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
 
     title = data.get("title")
     if not isinstance(title, str) or not title.strip():

@@ -107,7 +107,10 @@ def invest_search():
         return jsonify(error="搜索关键字不能超过 50 个字"), 400
 
     limit = _to_number(request.args.get("limit", 10), 10)
-    limit = int(limit)
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError, OverflowError):
+        limit = 10
     if limit <= 0 or limit > 50:
         limit = 10
 
@@ -405,7 +408,7 @@ def invest_kline():
     else:
         try:
             limit = int(float(raw_limit))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return jsonify(error="limit 必须是正整数"), 400
         if limit <= 0:
             return jsonify(error="limit 必须是正整数"), 400
@@ -772,7 +775,9 @@ def delete_dca_plan(did):
 @invest_bp.route("/api/records/batch/delete", methods=["POST"])
 def batch_delete_records():
     """批量删账单（v0.11.6）：走软删除，每条都按原有规则回滚账户余额。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     ids = data.get("ids")
     if not isinstance(ids, list) or not ids:
         return jsonify(error="ids 必须是非空数组"), 400
@@ -800,7 +805,9 @@ def batch_delete_records():
 @invest_bp.route("/api/records/batch/category", methods=["PUT"])
 def batch_update_record_category():
     """批量改分类（v0.11.6）：只动分类字段，不重算余额。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     ids = data.get("ids")
     category = data.get("category")
     if not isinstance(ids, list) or not ids:

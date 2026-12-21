@@ -42,7 +42,9 @@ def list_icons_api():
 @icons_bp.route("/api/icons", methods=["POST"])
 def create_icon_api():
     """上传图标：body {name, image: dataURL}；管理员可传系统内置图标（is_system=1）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     image = data.get("image")
     if not isinstance(image, str) or not image.strip():
         return jsonify(error="没有收到图标文件"), 400
@@ -92,7 +94,9 @@ def list_user_icons_api():
 @icons_bp.route("/api/user-icons", methods=["PUT"])
 def set_user_icon_api():
     """把分类/账户换成指定图标：{kind, name, icon_id}。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     kind = data.get("kind")
     name = (data.get("name") or "").strip()
     try:

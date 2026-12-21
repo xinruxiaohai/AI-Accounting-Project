@@ -56,15 +56,24 @@ def create_debt_api():
         if image_error is not None:
             return jsonify(error=image_error), 400
 
+    account = data.get("account", database.DEFAULT_ACCOUNT)
+    if not isinstance(account, str):
+        return jsonify(error="account 必须是字符串"), 400
+    interest = data.get("interest") or 0
+    try:
+        interest = float(interest)
+    except (TypeError, ValueError):
+        return jsonify(error="interest 必须是数字"), 400
+
     debt, error = database.create_debt(
         data.get("contact_id"),
         data.get("amount"),
         debt_type=data.get("type", "lend"),
-        account=data.get("account", database.DEFAULT_ACCOUNT),
+        account=account,
         date=data.get("date"),
         status=data.get("status", "unpaid"),
         due_date=data.get("due_date") or "",
-        interest=data.get("interest") or 0,
+        interest=interest,
         image_path=image_path,
     )
     if error is not None:
@@ -108,7 +117,9 @@ def delete_debt_api(debt_id):
 @debts_bp.route("/api/debts/<int:debt_id>/settle", methods=["POST"])
 def settle_debt_api(debt_id):
     """结清借贷：状态置 paid；有利息时自动补一笔利息收入/支出账单。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     debt, record, error = database.settle_debt(debt_id, data.get("date"))
     if error is not None:
         status = 404 if error == "借贷记录不存在" else 400

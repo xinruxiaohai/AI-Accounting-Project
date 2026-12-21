@@ -754,6 +754,9 @@ def admin_admins_add_alias():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="请求体必须是 JSON 对象"), 400
+    denied = _verify_operator_password(data)
+    if denied is not None:
+        return denied
     uid = _resolve_admin_target(data)
     if uid is None:
         return jsonify(error="目标用户不存在或格式不对"), 404
@@ -765,6 +768,12 @@ def admin_admins_add_alias():
 @admin_bp.route("/api/admin/admins/<int:uid>", methods=["DELETE"])
 def admin_admins_remove_alias(uid):
     denied = _require_rbac_admin()
+    if denied is not None:
+        return denied
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
+    denied = _verify_operator_password(data)
     if denied is not None:
         return denied
     if uid == database.ADMIN_USER_ID:

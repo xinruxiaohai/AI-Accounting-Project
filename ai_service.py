@@ -1660,8 +1660,11 @@ def _chat(
     except Exception as error:
         # 部分模型/网关不认 response_format，去掉再试一次；其余错误直接上抛
         if "response_format" not in str(error) and "json_object" not in str(error):
-            raise AIServiceError("调用智谱接口失败：%s" % error)
-        completion = client.chat.completions.create(**kwargs)
+            raise AIServiceError("调用智谱接口失败，请稍后重试")
+        try:
+            completion = client.chat.completions.create(**kwargs)
+        except Exception:
+            raise AIServiceError("调用智谱接口失败，请稍后重试")
 
     try:
         content = completion.choices[0].message.content
@@ -2760,8 +2763,11 @@ def generate_notification(
         )
     except Exception as error:
         if "response_format" not in str(error) and "json_object" not in str(error):
-            raise AIServiceError("调用智谱接口失败：%s" % error)
-        completion = client.chat.completions.create(**kwargs)
+            raise AIServiceError("调用智谱接口失败，请稍后重试")
+        try:
+            completion = client.chat.completions.create(**kwargs)
+        except Exception:
+            raise AIServiceError("调用智谱接口失败，请稍后重试")
 
     try:
         content = completion.choices[0].message.content

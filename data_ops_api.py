@@ -47,6 +47,9 @@ def export_records():
     def cell(value):
         """普通字段：含逗号/引号/换行时才加引号，其余保持可读。"""
         text = "" if value is None else str(value)
+        # CSV 公式注入：Excel/WPS 会把 = + - @ 开头的文本当公式执行
+        if text[:1] in ("=", "+", "-", "@", chr(9), chr(13)):
+            text = "'" + text
         if any(char in text for char in (",", '"', chr(13), chr(10))):
             return '"' + text.replace('"', '""') + '"'
         return text
@@ -136,7 +139,9 @@ def biz_recurring_list():
 @data_ops_bp.route("/api/biz/recurring/templates", methods=["POST"])
 @login_required
 def biz_recurring_create():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     tpl, error = database.create_recurring_template(data, user_id=database.current_user_id())
     if error:
         return jsonify(error=error), 400
@@ -146,7 +151,9 @@ def biz_recurring_create():
 @data_ops_bp.route("/api/biz/recurring/templates/<int:template_id>", methods=["PUT"])
 @login_required
 def biz_recurring_update(template_id):
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     tpl, error = database.update_recurring_template(
         template_id, data, user_id=database.current_user_id()
     )
@@ -176,7 +183,9 @@ def biz_recurring_reminders():
 @login_required
 def biz_recurring_generate(template_id):
     """手动生成账单（唯一动余额入口，绝无自动定时器）。body 可带 account/date/amount/note。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     record, error = database.generate_recurring_bill(
         template_id, data, user_id=database.current_user_id()
     )
@@ -218,6 +227,9 @@ def biz_reimbursements_export():
 
     def cell(value):
         text = "" if value is None else str(value)
+        # CSV 公式注入：Excel/WPS 会把 = + - @ 开头的文本当公式执行
+        if text[:1] in ("=", "+", "-", "@", chr(9), chr(13)):
+            text = "'" + text
         if any(ch in text for ch in (",", '"', chr(13), chr(10))):
             return '"' + text.replace('"', '""') + '"'
         return text

@@ -22,7 +22,7 @@ import datetime
 import math
 import re
 
-from flask import Blueprint, g, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 
 import cache_ext
 import database
@@ -487,7 +487,7 @@ def invest_return_series_api():
     try:
         payload = database.get_return_series(uid, days)
     except Exception as exc:  # noqa: BLE001 - 单用户查询失败不影响其它接口
-        app.logger.warning("[历史快照] 收益序列失败 uid=%s: %s", uid, exc)
+        current_app.logger.warning("[历史快照] 收益序列失败 uid=%s: %s", uid, exc)
         return jsonify(ok=False, error="收益序列读取失败"), 500
     return jsonify(payload)
 
@@ -500,7 +500,7 @@ def invest_snapshot_api():
     try:
         snapshot, created = database.ensure_daily_snapshot(uid)
     except Exception as exc:  # noqa: BLE001 - 快照失败不阻断主流程
-        app.logger.warning("[历史快照] 落快照失败 uid=%s: %s", uid, exc)
+        current_app.logger.warning("[历史快照] 落快照失败 uid=%s: %s", uid, exc)
         return jsonify(ok=False, error="快照写入失败"), 500
     # 与全局 after_request 双保险；invalidate_record_caches 本身幂等，不冲突。
     cache_ext.invalidate_record_caches()
