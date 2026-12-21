@@ -15,7 +15,7 @@
 | 线上版本 | 线上 `/api/version` 返回 `v0.16.38`；本仓库代码为 `v0.16.49`（含模块化重构与脱敏误伤修复，尚未重新部署到线上） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.08 s |
 | 真实账本 | 1972 条账单 · 6 位用户 · 数据完整性 `integrity=ok` |
-| 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行；本机含 `temp` 两条提示输出 10 行） |
+| 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
 
 > 以上为线上环境在 2026-12-20 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
 
@@ -111,10 +111,11 @@ static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
 tests/                  pytest 回归（62 项，临时空库隔离运行，不碰 records.db）
-tools/quickstart.py     一键本地启动（装依赖 / 生成 .env / 可选写演示数据 / 启动服务）
+tools/quickstart.py     一键本地启动 + 自测（装依赖 / 生成 .env / 演示数据 / 自测 / 启动服务）
 tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
 tools/selfcheck.py      项目自查（8 个检查函数：git/版本/隔离/产物/文档等）
-tools/reproduce.py      一键本地自测：语法 + 前端语法 + 自查 + 回归（只读/隔离）
+tools/reproduce.py      一键本地自测：自动发现 *.py 与 static/*.js + 自查 + 回归（只读/隔离）
+start.bat / start.sh    根目录入口脚本（等价于 python tools/quickstart.py --demo）
 docs/                   公开文档见 docs/README.md
 ```
 
@@ -126,7 +127,7 @@ docs/                   公开文档见 docs/README.md
 
 打开 <https://8.148.195.195> 注册即可体验（线上环境为 `v0.16.38`，本仓库为 `v0.16.49`，差异见「版本」一节）。
 
-### 路线 B：本地一条命令（约 1 分钟；全新环境首次装依赖另加约 30–60 秒）
+### 路线 B：本地一条命令（约 30–60 秒；全新环境首次装依赖另加约 30–60 秒）
 
 前置只有一项：Python 3.10+。在项目根目录执行：
 
@@ -134,11 +135,12 @@ docs/                   公开文档见 docs/README.md
 python tools/quickstart.py --demo
 ```
 
-这一条命令会依次完成：校验 Python 版本 → 缺依赖时自动执行 `pip install -r requirements.txt` → 没有 `.env` 时从 `.env.example` 复制（所有项都可留空）→ 往本地账本写入演示账号与约 140 条示例账目 → 启动 <http://127.0.0.1:5000> 并打印访问地址。
+这一条命令会依次完成：校验 Python 版本 → 缺依赖时自动执行 `pip install -r requirements.txt` → 没有 `.env` 时从 `.env.example` 复制（所有项都可留空）→ 往本地账本写入演示账号与约 140 条示例账目 → 运行 `tools/reproduce.py` 本地自测（预期 `总计: 4 步, FAIL 0, SKIP 0`；出现 FAIL 会中止启动并打印修复命令）→ 启动 <http://127.0.0.1:5000>，横幅打印访问地址、演示账号与停止方式（Ctrl+C）。Windows 也可直接双击根目录 `start.bat`；macOS / Linux 可执行 `./start.sh`。
 
 - **演示账号**：`demo@zhizhang.local` / `Demo@2026!`（只写本地 `records.db`；幂等，重复执行会跳过写入）
-- 不想写演示数据：`python tools/quickstart.py`，打开首页自行注册
-- 只做准备不启动：`python tools/quickstart.py --demo --no-start`
+- 不想写演示数据：`python tools/quickstart.py`，打开首页自行注册；加 `--check` 可先自测再启动
+- 只做准备与自测不启动：`python tools/quickstart.py --demo --no-start`（末尾输出 `准备与自测完成（--no-start 未启动服务）。`）
+- 自测未通过但想先看界面：`python tools/quickstart.py --demo --no-check`
 - 想用独立账本：先设环境变量 `ZHZ_SQLITE_PATH` 指向临时文件，再执行同一条命令
 
 ### 路线 C：手动方式（想自己控制 venv / .env）
@@ -192,10 +194,10 @@ XUNFEI_API_SECRET=your_api_secret
 | 时间 | 做什么 | 命令 / 入口 | 预期看到 |
 | --- | --- | --- | --- |
 | 0:00–1:00 | 读本页「主线」三节 | 本页 | 产品要解决什么问题、闭环怎么转 |
-| 1:00–2:00 | 一条命令启动 | `python tools/quickstart.py --demo` | 终端打印本地地址与演示账号 |
+| 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 跑一键自测 | `python tools/reproduce.py` | `4 步, FAIL 0`，62 项回归通过（约 25–30 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，62 项回归通过（约 25–30 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -205,6 +207,8 @@ XUNFEI_API_SECRET=your_api_secret
 | --- | --- |
 | 提示端口 5000 被占用 | 换端口：把 `app.py` 末尾改为 `app.run(debug=False, port=5001)`，或先结束占用 5000 的进程 |
 | `pip install` 很慢或超时 | 换国内镜像：`python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple` |
+| `quickstart` 提示本地自测未通过并中止 | 看上方 `[FAIL]` 行定位（常见为缺少 pytest 或代码语法错误）；修复后重跑 `python tools/quickstart.py --demo`，只想先体验界面可加 `--no-check` |
+| 未安装 pytest | `python -m pip install -r requirements.txt`（已含 `pytest>=8`）或 `python -m pip install pytest`；未安装 Node.js 时前端语法检查自动 SKIP，不影响通过 |
 | 没有配置 `ZHIPU_API_KEY` | 正常：手动记账、本地简单句式快记、图表/预算/借贷/导入导出等全部可用；只有复杂 AI 解析、截图识别与账小幽聊天需要 Key |
 | 没装 Node.js / Docker | 不影响：Node 只用于可选的前端语法检查，Docker 只用于容器化部署样例 |
 | 想重置本地账本 | 停止服务后删除项目根目录 `records.db`（可选同时删 `.jwt_secret`），再次启动会自动重建空库 |
@@ -230,20 +234,16 @@ XUNFEI_API_SECRET=your_api_secret
 以下命令都在项目根目录执行，不依赖项目外的测试脚本：
 
 ```bash
-# 0) 一条命令跑完全部自测（语法 + 前端语法 + 自查 + 回归，约 30 秒；只读 / 隔离执行）
+# 0) 一条命令跑完全部自测（自动发现根目录 *.py、tools/*.py 与 static/*.js；约 25–30 秒；只读 / 隔离执行）
 python tools/reproduce.py
 
-# 1) Python 语法检查
-python -m py_compile app.py database.py ai_service.py insight_api.py cache_ext.py \
-  ai_media.py invoice_api.py debts_api.py fixed_deposits_api.py icons_api.py contacts_api.py \
-  auth_guard.py phase2_api.py life_api.py data_ops_api.py
+# 1) Python 语法检查（与 reproduce.py 口径一致：自动发现根目录 *.py + tools/*.py）
+python -c "import glob, py_compile; [py_compile.compile(p, doraise=True) for p in sorted(glob.glob('*.py') + glob.glob('tools/*.py'))]; print('py_compile OK')"
 
-# 2) 前端语法检查（可选，需要 Node.js）
+# 2) 前端语法检查（可选，需要 Node.js；reproduce.py 自动全量检查 static/*.js，未装 Node 时 SKIP）
 node --check static/script.js
-node --check static/charts-v013.js
-node --check static/voice-v017.js
 
-# 3) 项目自查：8 个检查函数，0 FAIL（输出 9–10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
+# 3) 项目自查：8 个检查函数，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
 # 4) 仓库内核心 API 回归（62 项；自动使用临时空库，不碰本机 records.db）
@@ -260,7 +260,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出「4 步, FAIL 0, 用时约 27 s」；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆；本机含 `temp` 提示为 10 项）、`python -m pytest tests -q` 为「62 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 29 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「62 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 

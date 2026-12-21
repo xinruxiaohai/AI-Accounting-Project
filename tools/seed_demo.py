@@ -35,6 +35,9 @@ def main():
     import security
 
     print("账本位置：%s" % database.DB_PATH)
+    if only_status and not os.path.exists(database.DB_PATH):
+        print("尚未写入演示数据（账本尚未创建）。运行 python tools/seed_demo.py 即可。")
+        return 0
     # 独立运行（不经过 app.py）时先建表/升级表结构；已初始化过则是幂等空操作
     database.init_db()
     if hasattr(database, "init_sync_db"):

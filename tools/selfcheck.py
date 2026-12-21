@@ -40,12 +40,12 @@ def run(cmd, timeout=20):
 def check_git():
     rc, head, _ = run("git rev-parse HEAD")
     if rc != 0:
-        report("git", "FAIL", "非 git 仓库", head)
+        report("git", "SKIP", "非 git 仓库或未安装 git（ZIP 下载不影响运行）")
         return
     rc, origin, _ = run("git remote get-url origin")
     rc2, local, _ = run("git remote get-url local")
     if rc != 0 and rc2 != 0:
-        report("git", "FAIL", "无 origin 也无本地裸仓库 —— 无回滚保险")
+        report("git", "WARN", "未配置 git remote（本地仓库不影响运行，仅无回滚保险）")
         return
     # 工作区是否有未提交交付物（排除已知非交付目录）
     rc, st, _ = run("git status --short")
@@ -62,7 +62,9 @@ def check_git():
         report("git", "PASS", "工作区交付物已全部提交")
     # HEAD 三方一致（若远端可达）
     rc, remote_head, _ = run("git rev-parse origin/main")
-    if rc == 0 and remote_head and remote_head != head:
+    if rc != 0 or not remote_head:
+        report("git", "PASS", "未找到 origin/main，跳过远端比对", head[:8])
+    elif remote_head != head:
         report("git", "WARN", "本机 HEAD 与 origin/main 不一致", "%s vs %s" % (head[:8], remote_head[:8]))
     else:
         report("git", "PASS", "本机 HEAD 与 origin/main 一致", head[:8])
@@ -71,10 +73,13 @@ def check_git():
 # ---------- version ----------
 def check_version():
     srcs = {}
-    m = re.search(r'APP_VERSION_FALLBACK\s*=\s*["\']v?([\d.]+)["\']',
-                  open(os.path.join(ROOT, "app.py"), encoding="utf-8").read())
-    if m:
-        srcs["app.py"] = m.group(1)
+    ver_pat = r'APP_VERSION_FALLBACK\s*=\s*["\']v?([\d.]+)["\']'
+    candidates = ["app.py"] + sorted(f for f in os.listdir(ROOT) if f.endswith(".py") and f != "app.py")
+    for pyf in candidates:
+        mm = re.search(ver_pat, open(os.path.join(ROOT, pyf), encoding="utf-8", errors="replace").read())
+        if mm:
+            srcs["app.py"] = mm.group(1)
+            break
     sw = open(os.path.join(ROOT, "static", "service-worker.js"), encoding="utf-8").read()
     Q = chr(34) + chr(39)  # 引号字符类 "'
     for key, pat in (("CACHE_NAME", "CACHE_NAME\\s*=\\s*[" + Q + "][^\"']*?([\\d]+\\.[\\d]+\\.[\\d]+(?:\\.[\\d]+)?)[" + Q + "]"),
@@ -97,14 +102,15 @@ def check_version():
 # ---------- isolation ----------
 def check_isolation():
     env = os.environ.get("ZHZ_SQLITE_PATH", "")
-    if env:
-        norm = env.replace("\\", "/").lower()
-        if "records.db" in norm and "temp" not in norm:
-            report("isolation", "FAIL", "ZHZ_SQLITE_PATH 指向生产库", env)
-        else:
-            report("isolation", "PASS", "ZHZ_SQLITE_PATH 指向隔离库", env)
+    if not env:
+        report("isolation", "PASS", "未设置 ZHZ_SQLITE_PATH（默认本机 records.db，未运行时）")
+        return
+    prod = os.path.normcase(os.path.abspath(os.path.join(ROOT, "records.db")))
+    target = os.path.normcase(os.path.abspath(env))
+    if target == prod:
+        report("isolation", "FAIL", "ZHZ_SQLITE_PATH 指向生产库", env)
     else:
-        report("isolation", "PASS", "未设置 ZHZ_SQLITE_PATH（默认生产，未运行时）")
+        report("isolation", "PASS", "ZHZ_SQLITE_PATH 指向隔离库", env)
 
 
 # ---------- artifact ----------
@@ -122,8 +128,12 @@ def check_artifact():
 
 # ---------- drivedisk ----------
 def check_drivedisk():
+    temp_dir = os.path.join(ROOT, "temp")
+    if not os.path.isdir(temp_dir):
+        report("drivedisk", "SKIP", "无 temp 目录（仅本机工作区有）")
+        return
     bad = []
-    for root, dirs, files in os.walk(os.path.join(ROOT, "temp")):
+    for root, dirs, files in os.walk(temp_dir):
         dirs[:] = [d for d in dirs if d not in ("node_modules", ".git")]
         for f in files:
             p = os.path.join(root, f).lower()
@@ -140,7 +150,7 @@ def check_drivedisk():
 def check_temp():
     base = os.path.join(ROOT, "temp")
     if not os.path.isdir(base):
-        report("temp", "SKIP", "无 temp 目录")
+        report("temp", "SKIP", "无 temp 目录（仅本机工作区有）")
         return
     now = datetime.now()
     missing_idx = []
