@@ -3754,6 +3754,7 @@ function pieOption(list, count) {
   const palette = chartPalette();
   const sliceColors = pieColors();
   const empty = !list.length;
+  const total = money(list.reduce(function (sum, item) { return sum + item.value; }, 0));
 
   return {
     tooltip: {
@@ -3797,7 +3798,7 @@ function pieOption(list, count) {
       {
         name: "本月支出",
         type: "pie",
-        radius: ["40%", "66%"],
+        radius: ["56%", "74%"],
         center: ["50%", "42%"],
         avoidLabelOverlap: true,
         itemStyle: {
@@ -3834,13 +3835,9 @@ function pieOption(list, count) {
             left: "center",
             top: "36%",
             style: {
-              text: money(
-                list.reduce(function (sum, item) {
-                  return sum + item.value;
-                }, 0)
-              ),
+              text: total,
               fill: palette.strong,
-              fontSize: 15,
+              fontSize: total.length > 10 ? 10 : total.length > 7 ? 12 : 15,
               fontWeight: 600,
             },
             silent: true,

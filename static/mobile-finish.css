@@ -103,3 +103,10 @@
     overflow-wrap: anywhere;
   }
 }
+
+@media (max-width: 768px) {
+  html body #mobile-tabbar.zhz-tabbar.iosbar .mtab-item.pt-tab:is(.active,[aria-selected="true"]) {
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+}

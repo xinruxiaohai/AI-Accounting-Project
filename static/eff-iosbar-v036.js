@@ -34,6 +34,7 @@
   var L = 0, R = W, vl = 0, vr = 0, tl = 0, tr = W;
   var kl = 300, kr = 300, raf = 0, last = 0;
   var activeObserver = null;
+  var sizeObserver = null;
 
   function isPhone() {
     return !!(mq && mq.matches);
@@ -98,6 +99,15 @@
     kr = dir > 0 ? 570 : 125;
     pop(items[i].querySelector("svg"));
     if (!raf) { last = 0; raf = requestAnimationFrame(step); }
+  }
+
+  function syncWidth() {
+    if (!row || tabbar.hasAttribute("data-search")) return;
+    var width = row.getBoundingClientRect().width / items.length;
+    if (!(width > 0) || Math.abs(W - width) < .01) return;
+    W = width;
+    row.style.setProperty("--w", W + "px");
+    go(cur, false);
   }
 
   function search(on, anim) {
@@ -196,6 +206,11 @@
     cur = items.findIndex(function (b) { return b.classList.contains("active"); });
     if (cur < 0) cur = 0;
     go(cur, false);
+    syncWidth();
+    if (typeof ResizeObserver === "function") {
+      sizeObserver = new ResizeObserver(syncWidth);
+      sizeObserver.observe(row);
+    }
     return true;
   }
 
@@ -210,6 +225,8 @@
     installed = false;
     if (activeObserver) activeObserver.disconnect();
     activeObserver = null;
+    if (sizeObserver) sizeObserver.disconnect();
+    sizeObserver = null;
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     if (find && find.parentNode) find.parentNode.removeChild(find);
     if (bar && bar.parentNode) bar.parentNode.removeChild(bar);

@@ -162,3 +162,40 @@
     to { opacity: 1; translate: 0 0; }
   }
 }
+
+@media (min-width: 769px) {
+  #page-bills .bills-layout > .bills-tree-panel {
+    align-self: start;
+    height: auto !important;
+    max-height: max(190px, calc(100dvh - 125px));
+  }
+  #page-bills .bills-tree-month {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    text-align: start;
+  }
+}
+/* On mobile the selection controls take the navigation dock's place. */
+@media (max-width: 768px) {
+  body:has(#page-bills.active):has(#batch-bar:not([hidden])) :is(#mobile-tabbar, #fab) {
+    visibility: hidden !important;
+  }
+  body:has(#batch-bar:not([hidden])) #page-bills.active .bills-layout {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(#page-bills.active) #batch-bar {
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 4px;
+  }
+  body:has(#page-bills.active) #batch-bar .batch-bar-actions {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+  body:has(#page-bills.active) #batch-bar .batch-bar-actions .btn {
+    min-height: 44px;
+    padding-inline: 4px;
+    white-space: normal;
+  }
+}
