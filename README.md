@@ -4,7 +4,7 @@
 
 智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.56`（线上演示环境已同步 `v0.16.56`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
+**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.57`（线上演示环境已同步 `v0.16.57`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
 
 **提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
 
@@ -12,7 +12,7 @@
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.16.56`，与本仓库一致（含 13 个蓝图、98 项回归、借贷/报销归档、安全修复与首屏性能优化） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.16.57`，与本仓库一致（含 13 个蓝图、98 项回归、借贷/报销归档、安全修复与首屏性能优化） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
 | 真实账本 | 1969 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
@@ -125,7 +125,7 @@ docs/                   公开文档见 docs/README.md
 
 ### 路线 A：直接看线上（0 分钟）
 
-打开 <https://8.148.195.195> 注册即可体验（线上环境与本仓库均为 `v0.16.56`）。
+打开 <https://8.148.195.195> 注册即可体验（线上环境与本仓库均为 `v0.16.57`）。
 
 ### 路线 B：本地一条命令（约 30–60 秒；全新环境首次装依赖另加约 30–60 秒）
 
@@ -189,7 +189,7 @@ XUNFEI_API_SECRET=your_api_secret
 
 打开 <http://127.0.0.1:5000> 即可体验：首次启动自动建库 `records.db` 并写入默认分类；本机账本与线上环境相互独立。想直接看有数据的界面，可先执行 `python tools/seed_demo.py`（写入与路线 B 相同的演示账号）。
 
-### 10 分钟时间表（评委视角）
+### 10 分钟体验时间表
 
 | 时间 | 做什么 | 命令 / 入口 | 预期看到 |
 | --- | --- | --- | --- |
@@ -268,7 +268,7 @@ curl -s http://127.0.0.1:5000/api/version
 | --- | --- |
 | [docs/README.md](docs/README.md) | 公开文档导航（推荐下一站） |
 | [docs/提交材料对照.md](docs/提交材料对照.md) | 最终提交材料对照：官方 5 项提交物、评分维度自评、数字核对命令 |
-| [docs/architecture.md](docs/architecture.md) | 架构速览（评委 5 分钟版） |
+| [docs/architecture.md](docs/architecture.md) | 架构速览（5 分钟版） |
 | [docs/tech-report.md](docs/tech-report.md) | 技术报告：过程与方法、意图控制与证据口径（PDF 版：[docs/tech-report.pdf](docs/tech-report.pdf)） |
 | [docs/commit-prompt-map.md](docs/commit-prompt-map.md) | Prompt 编号 ↔ 功能模块 ↔ Commit 映射（过程溯源） |
 | [docs/conversation-cases.md](docs/conversation-cases.md) | 三段核心迭代：提问、AI 建议、引导修 Bug 与结果 |
@@ -283,4 +283,4 @@ curl -s http://127.0.0.1:5000/api/version
 
 ## 版本
 
-仓库当前版本为 `v0.16.56`（线上演示环境已同步 `v0.16.56`）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
+仓库当前版本为 `v0.16.57`（线上演示环境已同步 `v0.16.57`）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
