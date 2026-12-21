@@ -7690,28 +7690,6 @@ def list_ai_memories(limit=50):
         conn.close()
 
 
-def list_all_ai_memories(limit=50):
-    """【仅管理员可调用】列出全站纠错记忆，供后台审计使用；普通业务读写一律走
-    list_ai_memories（按当前用户隔离）。当前未接任何路由，由应用层决定是否启用。
-    """
-    try:
-        limit = int(limit)
-    except (TypeError, ValueError):
-        limit = 50
-    limit = max(1, min(200, limit))
-
-    conn = get_conn()
-    try:
-        rows = conn.execute(
-            "SELECT id, original_text, raw_category, corrected_category, note, created_at "
-            "FROM ai_memory ORDER BY id DESC LIMIT ?",
-            (limit,),
-        ).fetchall()
-        return [_row_to_memory(row) for row in rows]
-    finally:
-        conn.close()
-
-
 def list_ai_memories_for_prompt(limit=200):
     """给 AI Prompt 用的记忆：排除【系统示例】，示例只用于后台列表展示。
 

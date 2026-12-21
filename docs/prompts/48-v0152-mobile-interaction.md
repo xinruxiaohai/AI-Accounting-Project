@@ -96,3 +96,9 @@ CDP 脚本放 `temp/mobile-stack/`，使用无头 Chrome，`Emulation.setDeviceM
 ## 九、交付
 
 文件清单（新增/修改 + 行数）、断言统计（9 项逐条通过/失败）、截图路径清单、遗留风险；只提交本次相关文件，不改版本号。提交信息：`feat(mobile): v0.15.2 账户详情全屏二级页与移动端导航栈`。
+
+## 复盘结论
+
+1. **移动端是页面栈，不是把桌面双栏压成上下堆叠**：点条目 push 全屏二级页、返回 pop；复用同一份 DOM（不复制节点），`pushState` / `popstate` 接管系统返回键。
+2. 隐藏底层内容用 `visibility` / `pointer-events` 保留滚动位置，别用 `display:none`；BottomSheet 只承载临时选择或快捷操作。
+3. 触控目标 ≥44×44、行高 ≥56px；桌面 hover 才出现的行内按钮，在触屏上要收敛进二级页。

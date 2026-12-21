@@ -138,3 +138,9 @@ sudo systemctl restart <SERVICE_NAME>
 ```
 
 回滚后核对校验值与备份一致、`PRAGMA integrity_check` 为 `ok`、`/api/version` 未变。
+
+## 复盘结论
+
+1. **`POST /api/records` 要传数字 `category_id`**：传分类文本可能触发自动建分类，污染分类表；`PUT /api/records/<id>` 是整条覆盖，不做局部更新。
+2. 补数据前先只读盘点现有分类、账单与账户余额；写前备份并记录数据库校验值，写入只影响专用演示账号。
+3. 覆盖新分类的样例数据按 40–60 条小批量补，便于在图表与分类占比上直接验收。
