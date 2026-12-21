@@ -36,8 +36,18 @@ def list_debts_api():
     if status and status not in database.DEBT_STATUSES:
         return jsonify(error="status 只能是 unpaid / paid"), 400
 
-    debts = database.list_debts(contact_id=contact_id, status=status or None)
-    return jsonify(count=len(debts), debts=debts)
+    archived_raw = (request.args.get("archived") or "").strip().lower()
+    if archived_raw in ("all", "any"):
+        archived = None
+    elif archived_raw in ("1", "true", "yes"):
+        archived = True
+    else:
+        archived = False
+    debts = database.list_debts(
+        contact_id=contact_id, status=status or None, archived=archived
+    )
+    archived_count = len(database.list_debts(archived=True))
+    return jsonify(count=len(debts), debts=debts, archived_count=archived_count)
 
 
 @debts_bp.route("/api/debts", methods=["POST"])
@@ -112,6 +122,24 @@ def delete_debt_api(debt_id):
     if error is not None:
         return jsonify(error=error), 404
     return jsonify(ok=True)
+
+
+@debts_bp.route("/api/debts/<int:debt_id>/archive", methods=["POST"])
+def archive_debt_api(debt_id):
+    """归档已结清借贷：默认列表不再展示，不影响余额；可随时取消归档。"""
+    debt, error = database.archive_debt(debt_id, True)
+    if error is not None:
+        return jsonify(error=error), (404 if error == "借贷记录不存在" else 400)
+    return jsonify(debt=debt, message="已归档")
+
+
+@debts_bp.route("/api/debts/<int:debt_id>/unarchive", methods=["POST"])
+def unarchive_debt_api(debt_id):
+    """取消归档，恢复到已结清列表。"""
+    debt, error = database.archive_debt(debt_id, False)
+    if error is not None:
+        return jsonify(error=error), (404 if error == "借贷记录不存在" else 400)
+    return jsonify(debt=debt, message="已取消归档")
 
 
 @debts_bp.route("/api/debts/<int:debt_id>/settle", methods=["POST"])

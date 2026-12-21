@@ -10695,6 +10695,18 @@ function bindEvents() {
       openStatDetail(stat.getAttribute("data-stat"));
     });
   }
+  if ($("stat-detail-filters")) {
+    $("stat-detail-filters").addEventListener("click", function (event) {
+      const chip = event.target.closest("[data-reimb-view]");
+      if (!chip) {
+        return;
+      }
+      statDetailReimbView = chip.getAttribute("data-reimb-view");
+      openStatDetail(statDetailReimbView === "archived" ? "archived" : statDetailReimbView, true).catch(function (error) {
+        toast(error.message || "加载失败", "error");
+      });
+    });
+  }
   if ($("stat-detail-list")) {
     $("stat-detail-list").addEventListener("click", function (event) {
       // v0.13.8：明细卡片优先处理业务按钮（还款 / 报销 / 编辑 / 删除）
@@ -12152,6 +12164,7 @@ function statCardActionsHtml(buttons) {
 function debtStatCardHtml(debt) {
   const lend = debt.type === "lend";
   const paid = debt.status === "paid";
+  const archived = Boolean(debt.archived);
   const remaining = Number(
     debt.remaining === undefined || debt.remaining === null
       ? debt.amount
@@ -12162,26 +12175,45 @@ function debtStatCardHtml(debt) {
     !paid &&
     !!debt.due_date &&
     String(debt.due_date).slice(0, 10) < todayText();
-  const badge = paid
+  const badge = archived
+    ? statStatusBadge("已归档", "is-settled")
+    : paid
     ? statStatusBadge("已结清", "is-paid")
     : overdue
     ? statStatusBadge("已逾期", "is-overdue")
     : statStatusBadge("未结清", "is-unpaid");
   const buttons = [];
-  if (!paid) {
+  if (archived) {
     buttons.push({
-      action: "repay",
+      action: "unarchive-debt",
       id: debt.id,
-      label: lend ? "收款结清" : "还款结清",
-      cls: "btn-primary",
+      label: "取消归档",
+      cls: "btn-outline-secondary",
+    });
+  } else {
+    if (!paid) {
+      buttons.push({
+        action: "repay",
+        id: debt.id,
+        label: lend ? "收款结清" : "还款结清",
+        cls: "btn-primary",
+      });
+    }
+    if (paid) {
+      buttons.push({
+        action: "archive-debt",
+        id: debt.id,
+        label: "归档",
+        cls: "btn-outline-secondary",
+      });
+    }
+    buttons.push({
+      action: "edit-debt",
+      id: debt.id,
+      label: "编辑",
+      cls: "btn-outline-secondary",
     });
   }
-  buttons.push({
-    action: "edit-debt",
-    id: debt.id,
-    label: "编辑",
-    cls: "btn-outline-secondary",
-  });
   buttons.push({
     action: "delete-debt",
     id: debt.id,
@@ -12190,7 +12222,7 @@ function debtStatCardHtml(debt) {
   });
   return (
     '<div class="stat-card' +
-    (paid ? " is-settled" : "") +
+    (paid || archived ? " is-settled" : "") +
     '">' +
     '<div class="stat-card-head">' +
     '<span class="stat-card-title">' +
@@ -12226,17 +12258,34 @@ function reimburseStatCardHtml(record, kind) {
   const total = Number(record.total_reimbursement || 0);
   const paid = Number(record.reimbursed_amount || 0);
   const remaining = Math.max(total - paid, 0);
-  const done = kind === "done" || remaining <= 0;
-  const badge = done
+  const archived = Boolean(record.reimburse_archived);
+  const done = archived || kind === "done" || kind === "archived" || remaining <= 0;
+  const badge = archived
+    ? statStatusBadge("已归档", "is-settled")
+    : done
     ? statStatusBadge("已报销", "is-paid")
     : statStatusBadge("待报销", "is-unpaid");
   const buttons = [];
-  if (!done) {
+  if (archived) {
+    buttons.push({
+      action: "unarchive-reimb",
+      id: record.id,
+      label: "取消归档",
+      cls: "btn-outline-secondary",
+    });
+  } else if (!done) {
     buttons.push({
       action: "reimburse",
       id: record.id,
       label: "标记为已报销",
       cls: "btn-primary",
+    });
+  } else {
+    buttons.push({
+      action: "archive-reimb",
+      id: record.id,
+      label: "归档",
+      cls: "btn-outline-secondary",
     });
   }
   buttons.push({
@@ -12287,6 +12336,8 @@ function reimburseStatCardHtml(record, kind) {
 }
 
 let statDetailKind = "borrow";
+let statDetailReimbView = "pending";
+let statDetailReimbCache = [];
 let repayTarget = null;
 let reimburseTarget = null;
 let debtEditTarget = null;
@@ -12493,6 +12544,7 @@ async function submitDebtEdit() {
 let debtManagerType = "grouped";
 let debtManagerStatus = "all";
 let debtManagerCache = [];
+let debtManagerArchived = [];
 let debtManagerInstance = null;
 
 async function loadDebtManager() {
@@ -12504,12 +12556,13 @@ async function loadDebtManager() {
     '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
   let debts = [];
   try {
-    const data = await api("/api/debts");
+    const data = await api("/api/debts?archived=all");
     debts = data.debts || [];
   } catch (error) {
     debts = [];
   }
-  debtManagerCache = debts;
+  debtManagerArchived = debts.filter(function (debt) { return Boolean(debt.archived); });
+  debtManagerCache = debts.filter(function (debt) { return !debt.archived; });
   // 汇总按全局口径（不受下方列表筛选影响），让用户始终看到总账
   let lendOpen = 0;
   let borrowOpen = 0;
@@ -12539,10 +12592,28 @@ async function loadDebtManager() {
   if ($("debt-sum-paid")) {
     $("debt-sum-paid").textContent = paidCount + " 笔";
   }
+  const archChip = document.querySelector(
+    '#debt-manager-modal [data-debt-status="archived"]'
+  );
+  if (archChip) {
+    archChip.textContent = "已归档" + (debtManagerArchived.length ? " " + debtManagerArchived.length : "");
+  }
   renderDebtManagerList();
 }
 
 function debtManagerMatches(debt) {
+  if (debtManagerStatus === "archived") {
+    if (!debt.archived) {
+      return false;
+    }
+    if (debtManagerType === "lend" || debtManagerType === "borrow") {
+      return debt.type === debtManagerType;
+    }
+    return true;
+  }
+  if (debt.archived) {
+    return false;
+  }
   if (debtManagerStatus !== "all" && debt.status !== debtManagerStatus) {
     return false;
   }
@@ -12571,14 +12642,23 @@ function renderDebtManagerList() {
   if (!list) {
     return;
   }
-  const rows = debtManagerCache.filter(debtManagerMatches);
+  const source = debtManagerStatus === "archived" ? debtManagerArchived : debtManagerCache;
+  const rows = source.filter(debtManagerMatches);
   if (debtManagerType === "grouped") {
-    if (!debtManagerCache.length) {
-      list.innerHTML = emptyBlockHtml("还没有借贷记录；在「记一笔」里选「借贷」即可记录");
+    if (!source.length) {
+      list.innerHTML = emptyBlockHtml(
+        debtManagerStatus === "archived"
+          ? "还没有归档的借贷；已结清的借贷可在卡片上点「归档」收起来"
+          : "还没有借贷记录；在「记一笔」里选「借贷」即可记录"
+      );
       return;
     }
     if (!rows.length) {
       list.innerHTML = emptyBlockHtml("当前筛选下没有借贷记录");
+      return;
+    }
+    if (debtManagerStatus === "archived") {
+      list.innerHTML = debtManagerGroupHtml("已归档", "archived", rows);
       return;
     }
     list.innerHTML =
@@ -12588,13 +12668,15 @@ function renderDebtManagerList() {
   }
   if (!rows.length) {
     list.innerHTML = emptyBlockHtml(
-      debtManagerCache.length
+      source.length
         ? "当前筛选下没有借贷记录"
-        : "还没有借贷记录；在「记一笔」里选「借贷」即可记录"
+        : (debtManagerStatus === "archived"
+          ? "还没有归档的借贷；已结清的借贷可在卡片上点「归档」收起来"
+          : "还没有借贷记录；在「记一笔」里选「借贷」即可记录")
     );
     return;
   }
-  const labels = { lend: "借出", borrow: "借入", settled: "已结清" };
+  const labels = { lend: "借出", borrow: "借入", settled: "已结清", archived: "已归档" };
   list.innerHTML = debtManagerGroupHtml(labels[debtManagerType] || "借贷", debtManagerType, rows);
 }
 
@@ -12653,6 +12735,17 @@ async function onDebtManagerAction(action, id) {
   if (action === "edit-debt") {
     if (debt) {
       openDebtEditModal(debt);
+    }
+    return;
+  }
+  if (action === "archive-debt" || action === "unarchive-debt") {
+    const archived = action === "archive-debt";
+    try {
+      await api("/api/debts/" + id + (archived ? "/archive" : "/unarchive"), { method: "POST" });
+      toast(archived ? "已归档" : "已取消归档", "success");
+      await loadDebtManager();
+    } catch (error) {
+      toast(error.message, "error");
     }
     return;
   }
@@ -13553,7 +13646,7 @@ async function reopenStatDetail() {
   if (!statDetailModal || !$("stat-detail-modal").classList.contains("show")) {
     return;
   }
-  await openStatDetail(statDetailKind);
+  await openStatDetail(statDetailKind, true);
 }
 
 async function onStatDetailAction(action, id) {
@@ -13573,6 +13666,29 @@ async function onStatDetailAction(action, id) {
     }
     return;
   }
+  if (action === "archive-debt" || action === "unarchive-debt") {
+    const archived = action === "archive-debt";
+    try {
+      await api("/api/debts/" + id + (archived ? "/archive" : "/unarchive"), { method: "POST" });
+      toast(archived ? "已归档" : "已取消归档", "success");
+      await reopenStatDetail();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+    return;
+  }
+  if (action === "archive-reimb" || action === "unarchive-reimb") {
+    const archived = action === "archive-reimb";
+    try {
+      await api("/api/biz/reimbursements/" + id + (archived ? "/archive" : "/unarchive"), { method: "POST" });
+      toast(archived ? "已归档" : "已取消归档", "success");
+      await refresh();
+      await reopenStatDetail();
+    } catch (error) {
+      toast(error.message, "error");
+    }
+    return;
+  }
   if (action === "delete-debt") {
     if (!askConfirm("stat-debt-" + id, "删除这条借贷？账户余额会一起回退")) {
       return;
@@ -13587,7 +13703,9 @@ async function onStatDetailAction(action, id) {
     }
     return;
   }
-  const record = findRecordById(id);
+  const record =
+    findRecordById(id) ||
+    statDetailReimbCache.find(function (item) { return Number(item.id) === Number(id); });
   if (action === "reimburse") {
     openReimburseModal(record);
     return;
@@ -13613,14 +13731,28 @@ async function onStatDetailAction(action, id) {
   }
 }
 
-async function openStatDetail(kind) {
+async function openStatDetail(kind, keepView) {
   const modalEl = $("stat-detail-modal");
   const list = $("stat-detail-list");
   if (!modalEl || !list) {
     return;
   }
   statDetailKind = kind;
-  $("stat-detail-title").textContent = STAT_DETAIL_TITLES[kind] || "明细";
+  const reimbMode = kind === "pending" || kind === "done" || kind === "archived";
+  if (reimbMode && !keepView) {
+    statDetailReimbView = kind === "archived" ? "archived" : kind;
+  }
+  const filterBar = $("stat-detail-filters");
+  if (filterBar) {
+    filterBar.hidden = !reimbMode;
+    Array.prototype.forEach.call(filterBar.querySelectorAll("[data-reimb-view]"), function (chip) {
+      chip.classList.toggle("active", chip.getAttribute("data-reimb-view") === statDetailReimbView);
+    });
+  }
+  $("stat-detail-title").textContent =
+    reimbMode && statDetailReimbView === "archived"
+      ? "已归档报销"
+      : (STAT_DETAIL_TITLES[kind] || "明细");
   list.innerHTML =
     '<div class="sk-feed-row"><span class="sk-line" style="width:60%"></span></div>';
 
@@ -13642,23 +13774,43 @@ async function openStatDetail(kind) {
       );
     }
   } else {
-    (state.allRecords || []).forEach(function (record) {
-      if (record.type !== "expense" || !record.is_reimbursable) {
-        return;
+    let rows = [];
+    try {
+      const data = await api("/api/biz/reimbursements?archived=all");
+      rows = data.reimbursements || [];
+    } catch (error) {
+      rows = [];
+    }
+    statDetailReimbCache = rows;
+    const view = statDetailReimbView || "pending";
+    rows.forEach(function (record) {
+      const total = Number(record.reimburse_total === undefined ? record.total_reimbursement : record.reimburse_total) || 0;
+      const paid = Number(record.reimburse_paid === undefined ? record.reimbursed_amount : record.reimburse_paid) || 0;
+      const archived = Boolean(record.reimburse_archived);
+      if (view === "archived") {
+        if (!archived) {
+          return;
+        }
+      } else {
+        if (archived) {
+          return;
+        }
+        if (view === "pending" && total > 0 && paid >= total - 0.005) {
+          return;
+        }
+        if (view === "done" && paid <= 0) {
+          return;
+        }
       }
-      const total = Number(record.total_reimbursement || 0);
-      const paid = Number(record.reimbursed_amount || 0);
-      if (kind === "pending" && total <= paid) {
-        return;
-      }
-      if (kind === "done" && paid <= 0) {
-        return;
-      }
-      html += reimburseStatCardHtml(record, kind);
+      html += reimburseStatCardHtml(record, view);
     });
     if (!html) {
       html = emptyBlockHtml(
-        kind === "pending" ? "没有待报销的账目，垫付后记得打开报销开关" : "还没有已报销的账目"
+        view === "archived"
+          ? "还没有归档的报销；已报销完的账目可在卡片上点「归档」收起来"
+          : (view === "pending"
+            ? "没有待报销的账目，垫付后记得打开报销开关"
+            : "还没有已报销的账目")
       );
     }
   }

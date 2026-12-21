@@ -194,18 +194,50 @@ def biz_recurring_generate(template_id):
     return jsonify(record=record)
 
 
+def _archived_flag():
+    """解析 ?archived=：1/true 只看已归档，all 不过滤，默认只看未归档。"""
+    raw = (request.args.get("archived") or "").strip().lower()
+    if raw in ("all", "any"):
+        return None
+    return raw in ("1", "true", "yes")
+
+
+@data_ops_bp.route("/api/biz/reimbursements/<int:record_id>/archive", methods=["POST"])
+@login_required
+def biz_reimbursement_archive(record_id):
+    """归档已报销完的账目：默认列表不再展示，不影响账本与余额。"""
+    ok, error = database.set_reimbursement_archived(record_id, True)
+    if error is not None:
+        return jsonify(error=error), (404 if error == "账目不存在" else 400)
+    return jsonify(ok=True, record=database.get_record(record_id), message="已归档")
+
+
+@data_ops_bp.route("/api/biz/reimbursements/<int:record_id>/unarchive", methods=["POST"])
+@login_required
+def biz_reimbursement_unarchive(record_id):
+    """取消归档，恢复到已报销列表。"""
+    ok, error = database.set_reimbursement_archived(record_id, False)
+    if error is not None:
+        return jsonify(error=error), (404 if error == "账目不存在" else 400)
+    return jsonify(ok=True, record=database.get_record(record_id), message="已取消归档")
+
+
 @data_ops_bp.route("/api/biz/reimbursements", methods=["GET"])
 @login_required
 def biz_reimbursements():
-    """报销列表：?contact_id=&status=all|pending|partial|done。"""
+    """报销列表：?contact_id=&status=all|pending|partial|done&archived=0|1|all。"""
     contact_id = (request.args.get("contact_id") or "").strip()
     status = (request.args.get("status") or "all").strip()
+    archived = _archived_flag()
     rows = database.list_reimbursements(
         contact_id=contact_id or None, status=status,
-        user_id=database.current_user_id(),
+        user_id=database.current_user_id(), archived=archived,
     )
     contacts = database.list_reimbursement_contacts(user_id=database.current_user_id())
-    return jsonify(reimbursements=rows, contacts=contacts)
+    archived_count = len(database.list_reimbursements(
+        archived=True, user_id=database.current_user_id()
+    ))
+    return jsonify(reimbursements=rows, contacts=contacts, archived_count=archived_count)
 
 
 @data_ops_bp.route("/api/biz/reimbursements/export", methods=["GET"])
@@ -216,7 +248,7 @@ def biz_reimbursements_export():
     status = (request.args.get("status") or "all").strip()
     rows = database.list_reimbursements(
         contact_id=contact_id or None, status=status,
-        user_id=database.current_user_id(),
+        user_id=database.current_user_id(), archived=_archived_flag(),
     )
     buffer = io.StringIO()
     buffer.write(chr(0xFEFF))

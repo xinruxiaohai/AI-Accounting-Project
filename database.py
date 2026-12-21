@@ -2799,6 +2799,8 @@ def _init_db_mysql_schema_guard():
             _migrate_v027_currency(conn)
             # v0.16.53：AI 反馈 / 记忆 / 纠错日志补 user_id，历史数据归 1 号管理员
             _migrate_ai_isolation(conn)
+            # v0.16.55：借贷归档 archived_at / 报销归档 reimbursement_archived
+            _migrate_v01655_archive(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -2838,6 +2840,7 @@ def init_db():
                     reimbursement_contact_id INTEGER,
                     reimbursed_amount REAL NOT NULL DEFAULT 0,
                     total_reimbursement REAL NOT NULL DEFAULT 0,
+                    reimbursement_archived INTEGER NOT NULL DEFAULT 0,
                     image_path TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL DEFAULT ''
                 )
@@ -3064,7 +3067,8 @@ def init_db():
                     due_date   TEXT    NOT NULL DEFAULT '',
                     interest   REAL    NOT NULL DEFAULT 0,
                     image_path TEXT    NOT NULL DEFAULT '',
-                    repaid     REAL    NOT NULL DEFAULT 0
+                    repaid     REAL    NOT NULL DEFAULT 0,
+                    archived_at TEXT   NOT NULL DEFAULT ''
                 )
                 """
             )
@@ -3307,6 +3311,10 @@ def init_db():
         # v0.16.53：AI 反馈 / 记忆 / 纠错日志补 user_id（老库幂等 ADD COLUMN，默认归 1 号）
         with conn:
             _migrate_ai_isolation(conn)
+
+        # v0.16.55：借贷与报销归档字段（老库幂等 ADD COLUMN）
+        with conn:
+            _migrate_v01655_archive(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
@@ -5982,7 +5990,7 @@ _RECORD_SELECT = (
     "SELECT r.id, r.amount, r.category, r.category_id, r.note, r.date, "
     "       r.account, r.type, r.currency, r.formula, r.to_account, r.fee, "
     "       r.is_reimbursable, r.reimbursement_contact_id, r.reimbursed_amount, "
-    "       r.total_reimbursement, r.deleted_at, r.image_path, "
+    "       r.total_reimbursement, r.reimbursement_archived, r.deleted_at, r.image_path, "
     "       r.exclude_from_stats, r.source, "
     "       p.name AS category_parent, c.parent_id AS category_parent_id, "
     "       ct.name AS reimbursement_contact_name "
@@ -6170,7 +6178,8 @@ def set_record_reimbursement(
                     """
                     UPDATE records
                        SET is_reimbursable = 0, reimbursement_contact_id = NULL,
-                           reimbursed_amount = 0, total_reimbursement = 0
+                           reimbursed_amount = 0, total_reimbursement = 0,
+                           reimbursement_archived = 0
                      WHERE id = ? AND user_id = ?
                     """,
                     (record_id, _uid()),
@@ -6644,18 +6653,24 @@ def _row_to_debt(row):
         "interest": round(row["interest"] or 0, 2),
         "image_path": row["image_path"] if "image_path" in keys else "",
         "image_url": row["image_path"] if "image_path" in keys else "",
+        "archived": bool(row["archived_at"]) if "archived_at" in keys else False,
+        "archived_at": (row["archived_at"] or "") if "archived_at" in keys else "",
     }
 
 
 DEBT_SELECT = (
     "SELECT d.id, d.contact_id, c.name AS contact_name, d.account, d.amount, "
-    "       d.type, d.date, d.status, d.due_date, d.interest, d.image_path, d.repaid "
+    "       d.type, d.date, d.status, d.due_date, d.interest, d.image_path, d.repaid, "
+    "       d.archived_at "
     "  FROM debts d JOIN contacts c ON c.id = d.contact_id"
 )
 
 
-def list_debts(contact_id=None, status=None):
-    """借贷列表，新的排前面；可按联系人、结清状态筛选。"""
+def list_debts(contact_id=None, status=None, archived=False):
+    """借贷列表，新的排前面；可按联系人、结清状态、归档状态筛选。
+
+    archived: False（默认）只看未归档；True 只看已归档；None / "all" 不过滤。
+    """
     conn = get_conn()
     try:
         sql = DEBT_SELECT
@@ -6667,6 +6682,12 @@ def list_debts(contact_id=None, status=None):
         if status:
             conditions.append("d.status = ?")
             params.append(status)
+        if archived is None or archived == "all":
+            pass
+        elif archived in (True, 1, "1", "true", "yes"):
+            conditions.append("d.archived_at != ''")
+        else:
+            conditions.append("d.archived_at = ''")
         conditions.append("d.user_id = ?")
         params.append(_uid())
         if conditions:
@@ -6869,6 +6890,8 @@ def update_debt(
                     (debt_id, _uid()),
                 ).fetchone()["repaid"] or 0
                 fields["repaid"] = round(min(float(current_repaid), fields["amount"]), 2)
+            if fields.get("status") and fields["status"] != "paid":
+                fields["archived_at"] = ""
             assignments = ", ".join("%s = ?" % key for key in fields)
             conn.execute(
                 "UPDATE debts SET " + assignments + " WHERE id = ? AND user_id = ?",
@@ -6928,6 +6951,34 @@ def delete_debt(debt_id):
     finally:
         conn.close()
 
+
+
+def archive_debt(debt_id, archived=True):
+    """归档 / 取消归档借贷；只有已结清（status='paid'）的借贷可以归档。"""
+    conn = get_conn()
+    try:
+        with conn:
+            row = conn.execute(
+                "SELECT status FROM debts WHERE id = ? AND user_id = ?", (debt_id, _uid())
+            ).fetchone()
+            if row is None:
+                return None, "借贷记录不存在"
+            if archived and row["status"] != "paid":
+                return None, "只有已结清的借贷才能归档"
+            stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S") if archived else ""
+            conn.execute(
+                "UPDATE debts SET archived_at = ? WHERE id = ? AND user_id = ?",
+                (stamp, debt_id, _uid()),
+            )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "debt", _sync_entity_key(uid, debt_id), str(debt_id), "upsert",
+                _sync_row_payload(conn, "debts", "id = ? AND user_id = ?", (debt_id, uid))
+                or {"user_id": uid, "id": debt_id}, user_id=uid,
+            )
+    finally:
+        conn.close()
+    return get_debt(debt_id), None
 
 
 def settle_debt(debt_id, settle_date=None):
@@ -10246,11 +10297,45 @@ def generate_recurring_bill(template_id, data, user_id=None):
     return record, None
 
 
-def list_reimbursements(contact_id=None, status=None, user_id=None):
-    """报销进阶列表：带进度（已报 / 应报）与报销人，可按报销人 / 状态筛选。
+def set_reimbursement_archived(record_id, archived=True):
+    """归档 / 取消归档报销账目；只有已报销完（已报 >= 应报 > 0）的账目可以归档。"""
+    conn = get_conn()
+    try:
+        with conn:
+            row = conn.execute(
+                "SELECT type, is_reimbursable, total_reimbursement, reimbursed_amount "
+                "FROM records WHERE id = ? AND user_id = ? AND deleted_at IS NULL",
+                (record_id, _uid()),
+            ).fetchone()
+            if row is None:
+                return False, "账目不存在"
+            if row["type"] != "expense" or not row["is_reimbursable"]:
+                return False, "只有报销账目可以归档"
+            total = round(float(row["total_reimbursement"] or 0), 2)
+            paid = round(float(row["reimbursed_amount"] or 0), 2)
+            if archived and not (total > 0 and paid >= total - 0.005):
+                return False, "只有已报销完的账目才能归档"
+            conn.execute(
+                "UPDATE records SET reimbursement_archived = ? WHERE id = ? AND user_id = ?",
+                (1 if archived else 0, record_id, _uid()),
+            )
+            uid = _uid()
+            _sync_write_meta(
+                conn, "record", _sync_entity_key(uid, record_id), str(record_id), "upsert",
+                _sync_row_payload(conn, "records", "id = ? AND user_id = ?", (record_id, uid))
+                or {"user_id": uid, "id": record_id}, user_id=uid,
+            )
+    finally:
+        conn.close()
+    return True, None
+
+
+def list_reimbursements(contact_id=None, status=None, user_id=None, archived=False):
+    """报销进阶列表：带进度（已报 / 应报）与报销人，可按报销人 / 状态 / 归档筛选。
 
     口径对齐 get_statistics 的报销聚合：user_id + type='expense'
     + is_reimbursable=1 + deleted_at IS NULL。status: all/pending/partial/done。
+    archived: False（默认）只看未归档；True 只看已归档；None / "all" 不过滤。
     """
     uid = _resolve_user_id(user_id)
     sql = _RECORD_SELECT + " WHERE r.deleted_at IS NULL AND r.user_id = ? " \
@@ -10262,6 +10347,12 @@ def list_reimbursements(contact_id=None, status=None, user_id=None):
         except (TypeError, ValueError):
             return []
         sql += " AND r.reimbursement_contact_id = ?"
+    if archived is None or archived == "all":
+        pass
+    elif archived in (True, 1, "1", "true", "yes"):
+        sql += " AND COALESCE(r.reimbursement_archived, 0) = 1"
+    else:
+        sql += " AND COALESCE(r.reimbursement_archived, 0) = 0"
     conn = get_conn()
     try:
         rows = conn.execute(sql + " ORDER BY r.id DESC", params).fetchall()
@@ -10291,6 +10382,7 @@ def list_reimbursements(contact_id=None, status=None, user_id=None):
         rec["reimburse_remaining"] = remaining
         rec["reimburse_pct"] = pct
         rec["reimburse_state"] = state
+        rec["reimburse_archived"] = bool(rec.get("reimbursement_archived"))
         if status and status != "all" and state != status:
             continue
         out.append(rec)
@@ -13899,6 +13991,33 @@ def _migrate_ai_isolation(conn):
         conn,
         "CREATE INDEX IF NOT EXISTS idx_ai_feedback_user ON ai_feedback (user_id, status)",
     )
+
+
+def _migrate_v01655_archive(conn):
+    """幂等迁移：debts.archived_at / records.reimbursement_archived（v0.16.55 归档）。
+
+    SQLite 走 PRAGMA 守卫；MySQL 走 _phase2_exec_ddl 吞「重复列」错误。
+    """
+    mysql = sqlalchemy_db.is_mysql_runtime()
+    if mysql:
+        _phase2_exec_ddl(
+            conn, "ALTER TABLE debts ADD COLUMN archived_at VARCHAR(32) NOT NULL DEFAULT ''"
+        )
+        _phase2_exec_ddl(
+            conn,
+            "ALTER TABLE records ADD COLUMN reimbursement_archived TINYINT NOT NULL DEFAULT 0",
+        )
+        return
+    cols = [row["name"] for row in conn.execute("PRAGMA table_info(debts)")]
+    if cols and "archived_at" not in cols:
+        conn.execute("ALTER TABLE debts ADD COLUMN archived_at TEXT NOT NULL DEFAULT ''")
+        print("[v0.16.55] debts 已补列 archived_at", flush=True)
+    cols = [row["name"] for row in conn.execute("PRAGMA table_info(records)")]
+    if cols and "reimbursement_archived" not in cols:
+        conn.execute(
+            "ALTER TABLE records ADD COLUMN reimbursement_archived INTEGER NOT NULL DEFAULT 0"
+        )
+        print("[v0.16.55] records 已补列 reimbursement_archived", flush=True)
 
 
 def list_currencies():
