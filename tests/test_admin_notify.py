@@ -801,22 +801,27 @@ def test_admin_admins_management_aliases(client):
     assert all(set(("uid", "id", "email", "nickname", "avatar", "builtin")).issubset(a.keys()) for a in admins)
 
     assert client.post("/api/admin/admins", json=[], headers=auth(ops_token)).status_code == 400
+    # 兼容别名同样要求操作者密码（修复：原来绕过二次验证）
     assert client.post(
-        "/api/admin/admins", json={"uid": 999999}, headers=auth(ops_token)
+        "/api/admin/admins", json={"uid": tid}, headers=auth(ops_token)
+    ).status_code == 400
+    assert client.post(
+        "/api/admin/admins", json={"uid": 999999, "password": "Admin@2026"}, headers=auth(ops_token)
     ).status_code == 404
     assert client.post(
-        "/api/admin/admins", json={"email": "nobody@test.local"}, headers=auth(ops_token)
+        "/api/admin/admins", json={"email": "nobody@test.local", "password": "Admin@2026"}, headers=auth(ops_token)
     ).status_code == 404
     alias_add = client.post(
-        "/api/admin/admins", json={"email": "target_user@test.local"}, headers=auth(ops_token)
+        "/api/admin/admins", json={"email": "target_user@test.local", "password": "Admin@2026"}, headers=auth(ops_token)
     )
     assert alias_add.status_code == 201, alias_add.get_json()
     assert alias_add.get_json()["ok"] is True
     assert any(a["uid"] == tid for a in alias_add.get_json()["admins"])
 
-    assert client.delete("/api/admin/admins/1", headers=auth(ops_token)).status_code == 403
-    assert client.delete("/api/admin/admins/999999", headers=auth(ops_token)).status_code == 404
-    alias_remove = client.delete("/api/admin/admins/%d" % tid, headers=auth(ops_token))
+    assert client.delete("/api/admin/admins/1", json={"password": "Admin@2026"}, headers=auth(ops_token)).status_code == 403
+    assert client.delete("/api/admin/admins/999999", json={"password": "Admin@2026"}, headers=auth(ops_token)).status_code == 404
+    assert client.delete("/api/admin/admins/%d" % tid, headers=auth(ops_token)).status_code == 400
+    alias_remove = client.delete("/api/admin/admins/%d" % tid, json={"password": "Admin@2026"}, headers=auth(ops_token))
     assert alias_remove.status_code == 200, alias_remove.get_json()
     assert all(a["uid"] != tid for a in alias_remove.get_json()["admins"])
     # 被移除后不再具备管理员身份
