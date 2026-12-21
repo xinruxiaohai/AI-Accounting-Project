@@ -197,7 +197,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，91 项回归通过（约 30–35 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，91 项回归通过（约 30–50 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -260,7 +260,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 29 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「91 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「91 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 

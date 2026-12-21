@@ -101,7 +101,7 @@ def step_demo():
 
 
 def step_check():
-    _say("[ .. ] 运行本地自测（python tools/reproduce.py，约 30 秒；只读 / 隔离执行）")
+    _say("[ .. ] 运行本地自测（python tools/reproduce.py，约 30–50 秒；只读 / 隔离执行）")
     code = subprocess.call([sys.executable, os.path.join("tools", "reproduce.py")], cwd=ROOT)
     if code != 0:
         _say("")
