@@ -1,6 +1,6 @@
 # 智汇账 · 技术报告（过程与方法）
 
-> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.16.49 基线
+> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.16.54 基线
 > **技术形态**：Flask 3.x + SQLite + 原生 JS/CSS（零构建、零 npm）的单体 Web 应用，PWA 可安装
 > **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
 > **篇幅**：PDF 版共 7 页（A4，含表格与流程图源码）；见 `docs/tech-report.pdf`。
@@ -11,7 +11,7 @@
 
 智汇账要解决的核心问题不是「记一笔账」，而是**记一笔账的成本太高**：传统记账 App 要选类型、挑分类、定账户、填日期，一天记三笔就足以让人放弃。产品把输入成本压缩到「一句话 / 一张图 / 一段语音 ≈ 3 秒」，同时用会计级约束守住数据一致性——**用 AI 降低输入成本，用会计级约束守住严谨性**。
 
-项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **322 次提交、48 个 Tag**，沉淀 **56 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
+项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **337 次提交、48 个 Tag**，沉淀 **56 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
 
 | 指标 | 真实数值 | 来源 |
 | --- | --- | --- |
@@ -179,7 +179,7 @@ flowchart TD
 
 ### 5.3 版本单一真相
 
-`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.16.49，`app.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
+`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.16.54，`admin_guard.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
 
 ---
 

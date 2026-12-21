@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **322 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **337 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -141,3 +141,24 @@
 | （收尾文档提交，哈希见 `git log -1`） | docs | 最终提交材料整理：README 重写「10 分钟轻松复现」、新增 `docs/提交材料对照.md`、同步文档计数与 PDF | `tools/reproduce.py` 4 步 0 FAIL；干净克隆 62 passed |
 
 > 脱敏说明：脱敏前的历史提交哈希已全部改变（本地旧 `268f62f` → 新 `48e30a9` 等）；`docs/dev-log.md`、本表与 `docs/tech-report.md` 中引用的哈希均已按 `commit-map` 重映射。
+
+---
+
+## 7 团队模式重构与安全修复（2026-12-21，无独立 Prompt 快照）
+
+四名子 agent 并行：api-splitter 负责蓝图拆分与应用层修复，db-fixer 负责数据库隔离与余额口径，test-engineer 负责回归，backend-reviewer 负责独立审查（ponytail-review 口径）；后两者因账号额度限制中断，由 team lead 接手完成。均为工程收口，不新增业务功能、不改前端结构与行为。
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| `cba3e62` | refactor | 抽出投资与行情蓝图 `invest_api.py`（20 路由） | 路由表 238 条 + 62 项 |
+| `88d8967` | refactor | 抽出分类/账户/回收站蓝图 `ledger_api.py`（17 路由） | 路由表 238 条 + 62 项 |
+| `560d5d5` / `c9a4847` | refactor | 抽出后台共享守卫 `admin_guard.py`、邮件 `mail_helpers.py` 与后台蓝图 `admin_api.py`（35 路由） | 81 项 |
+| `1dfaab8` / `fd74a19` | refactor | 上传辅助迁入 `ai_media.py`，抽出通知蓝图 `notify_api.py`（12 路由） | 81 项 + 路由表 238 条 |
+| `9a6c9aa` | fix | `invest_api` 日志改 `current_app.logger`（蓝图内无 `app` 名） | 新回归测试抓到并锁定 |
+| `b99bfb9` | feat | 一键复现：`quickstart --demo` 默认先自测再启动，`reproduce` 自动发现模块与 static/*.js，新增 `start.bat`/`start.sh` | 干净克隆实测 4 步 0 FAIL |
+| `dd3b398` | fix(db) | AI 记忆/纠错日志/反馈按 `user_id` 隔离（老库幂等补列归 1 号）；亲情账户增删改恢复统一走 `_v024_apply_record_effects(reverse)`；`update_debt` 联系人归属校验 | 临时库实测跨用户不可读/删、亲情账户余额恒 0 |
+| `51edb79` | test | 后台/通知与投资/分类账户蓝图回归 19 项 | 81 项 |
+| `8d81e29` | fix(app) | Infinity/NaN 与字段类型校验；ai-revise 负手续费；游客首页泄露；访问密码失败锁定；非 dict JSON 400 | 91 项 |
+| `e1ba5ef` | fix(api) | 别名接口补密码校验；CSV 公式注入；账户余额有限性；limit=inf；life_api 日志；AI 异常文案 | 91 项 |
+| `de85a52` | test | 安全修复回归 10 项 | 91 项 |
+| `1ca251b` | chore | 版本号四处同步 bump 到 `v0.16.54` | `selfcheck --only version` PASS |
