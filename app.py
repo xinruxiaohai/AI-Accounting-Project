@@ -608,7 +608,9 @@ def auth_send_code():
 @app.route("/api/auth/verify-code", methods=["POST"])
 def auth_verify_code():
     """校验邮箱验证码：过期 / 次数超限 / 哈希匹配，成功即失效（一次性）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     email = _normalize_email(data.get("email"))
     code = (data.get("code") or "").strip() if isinstance(data.get("code"), str) else ""
     purpose = "reset" if (data.get("purpose") or "").strip() == "reset" else "register"
@@ -625,7 +627,9 @@ def auth_verify_code():
 @app.route("/api/auth/register", methods=["POST"])
 def auth_register():
     """注册：邮箱唯一、密码至少 6 位；id 由 users 表的自增序列决定（从 10 开始）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     email = _normalize_email(data.get("email"))
     password = data.get("password") if isinstance(data.get("password"), str) else ""
     phone = (data.get("phone") or "").strip() if isinstance(data.get("phone"), str) else ""
@@ -668,7 +672,9 @@ def auth_register():
 @app.route("/api/auth/login", methods=["POST"])
 def auth_login():
     """登录：校验邮箱 + 密码，成功返回 JWT 与用户信息（永不返回密码哈希）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     email = _normalize_email(data.get("email"))
     password = data.get("password") if isinstance(data.get("password"), str) else ""
 
@@ -722,7 +728,9 @@ def auth_login():
 @login_required
 def auth_change_password():
     """登录态改密：校验旧密码 → 强密码校验 → 更新哈希并清空失败计数。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     old_password = data.get("old_password") if isinstance(data.get("old_password"), str) else ""
     new_password = data.get("new_password") if isinstance(data.get("new_password"), str) else ""
     confirm = data.get("confirm_password")
@@ -750,7 +758,9 @@ def auth_change_password():
 @app.route("/api/auth/reset-password", methods=["POST"])
 def auth_reset_password():
     """忘记旧密码：邮箱验证码直接改密（验证码用途必须是 reset）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     email = _normalize_email(data.get("email"))
     code = (data.get("code") or "").strip() if isinstance(data.get("code"), str) else ""
     new_password = data.get("new_password") if isinstance(data.get("new_password"), str) else ""
@@ -819,7 +829,9 @@ def auth_update_profile():
 @login_required
 def auth_update_avatar():
     """个人中心上传头像：先调 /api/upload 拿到 URL，再把 URL 记到当前用户。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     url = data.get("avatar") if isinstance(data.get("avatar"), str) else ""
     url = url.strip()
     if url and not url.startswith("/static/uploads/"):
@@ -1200,6 +1212,26 @@ def _parse_formula(value):
     return text, None
 
 
+def _validate_record_numbers(payload):
+    """金额/手续费/转账账户的统一校验；返回错误文案或 None。"""
+    amount = payload.get("amount")
+    if (isinstance(amount, bool) or not isinstance(amount, (int, float))
+            or not math.isfinite(amount) or amount <= 0):
+        return "amount 必须是大于 0 的数字"
+    fee = payload.get("fee") or 0
+    if (isinstance(fee, bool) or not isinstance(fee, (int, float))
+            or not math.isfinite(fee) or fee < 0):
+        return "fee 必须是不小于 0 的数字"
+    if payload.get("type") == "transfer":
+        account = payload.get("account") or ""
+        to_account = payload.get("to_account") or ""
+        if not isinstance(to_account, str) or not to_account.strip():
+            return "转账必须指定 to_account（转入账户）"
+        if to_account.strip() == account:
+            return "转出账户和转入账户不能相同"
+    return None
+
+
 def _parse_record(data):
     """把请求体校验成一份干净的记录字段。POST 和 PUT 共用这一份规则。
 
@@ -1213,7 +1245,8 @@ def _parse_record(data):
 
     amount = data.get("amount")
     # bool 是 int 的子类，先单独排掉 True/False，否则 isinstance 检查会放过它
-    if isinstance(amount, bool) or not isinstance(amount, (int, float)) or amount <= 0:
+    if (isinstance(amount, bool) or not isinstance(amount, (int, float))
+            or not math.isfinite(amount) or amount <= 0):
         return None, (jsonify(error="amount 必须是大于 0 的数字"), 400)
 
     # 类型只认这三种，其他一律拒绝，不猜
@@ -1225,7 +1258,10 @@ def _parse_record(data):
         )
 
     # 账户允许自定义，前端不传时给默认值"现金"；转账时它就是转出账户
-    account = (data.get("account") or database.DEFAULT_ACCOUNT).strip()
+    raw_account = data.get("account") or database.DEFAULT_ACCOUNT
+    if not isinstance(raw_account, str):
+        return None, (jsonify(error="account 必须是字符串"), 400)
+    account = raw_account.strip()
 
     formula, formula_error = _parse_formula(data.get("formula"))
     if formula_error is not None:
@@ -1234,7 +1270,10 @@ def _parse_record(data):
     fee = 0
     to_account = ""
     if record_type == "transfer":
-        to_account = (data.get("to_account") or "").strip()
+        raw_to_account = data.get("to_account") or ""
+        if not isinstance(raw_to_account, str):
+            return None, (jsonify(error="to_account 必须是字符串"), 400)
+        to_account = raw_to_account.strip()
         if not to_account:
             return None, (jsonify(error="转账必须指定 to_account（转入账户）"), 400)
         if to_account == account:
@@ -1242,7 +1281,8 @@ def _parse_record(data):
 
         raw_fee = data.get("fee", 0)
         # 手续费可以不传（默认 0），传了就必须是不小于 0 的数字，负数等于反向偷钱
-        if isinstance(raw_fee, bool) or not isinstance(raw_fee, (int, float)) or raw_fee < 0:
+        if (isinstance(raw_fee, bool) or not isinstance(raw_fee, (int, float))
+                or not math.isfinite(raw_fee) or raw_fee < 0):
             return None, (jsonify(error="fee 必须是不小于 0 的数字"), 400)
         fee = round(float(raw_fee), 2)
 
@@ -1258,11 +1298,15 @@ def _parse_record(data):
     if date_error is not None:
         return None, (jsonify(error=date_error), 400)
 
+    raw_note = data.get("note") or ""
+    if not isinstance(raw_note, str):
+        return None, (jsonify(error="note 必须是字符串"), 400)
+
     payload = {
         "amount": amount,
         "category": category,
         "category_id": category_id,
-        "note": (data.get("note") or "").strip(),
+        "note": raw_note.strip(),
         "date": date,
         "account": account,
         "type": record_type,
@@ -1293,11 +1337,14 @@ def _parse_record(data):
 @app.route("/", methods=["GET"])
 def index():
     """首页路由：返回记账页面，顺便把分类和账户选项注入模板，下拉框不用再发一次请求。"""
+    user = g.get("current_user")
+    # 未登录访客不能看到 1 号管理员的个性化账户/分类名（非 API 路径兜底 uid=1）
+    categories = database.get_all_categories() if user else []
+    accounts = database.get_all_accounts() if user else []
     return render_template(
         "index.html",
-        # 旧模板只吃「名字列表」，这里仍然给一级分类名，保证 v0.04 的页面还能正常打开
-        categories=database.get_all_categories(),
-        accounts=database.get_all_accounts(),
+        categories=categories,
+        accounts=accounts,
         today=datetime.date.today().isoformat(),
         # 给前端的 datetime-local 一个默认值，格式正好是它要的「YYYY-MM-DDTHH:MM」
         now=datetime.datetime.now().strftime("%Y-%m-%dT%H:%M"),
@@ -1909,7 +1956,9 @@ def create_record_by_ai():
     v0.11.4：带 previous_record_id 时是「补充修改原账单」，覆盖更新而不是新建；
     保存前会查 10 分钟内相似账目，命中返回 409，前端确认后带 force=true 重发。
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return jsonify(error="先输入一句话，比如「昨天打车花了 30」"), 400
@@ -1989,7 +2038,9 @@ def create_record_by_ai_stream():
     - 写库仍走 _apply_ai_intent，落库字段与普通接口一致
     - v0.11.4：带 previous_record_id 时覆盖更新原账单；命中防重时推 duplicate 事件
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     text = data.get("text")
     if not isinstance(text, str) or not text.strip():
         return jsonify(error="先输入一句话，比如「昨天打车花了 30」"), 400
@@ -2276,7 +2327,9 @@ def create_record_by_ai_image():
       4. 压缩失败只告警、按原图落盘，绝不回滚已识别的账目。
     成功返回与 /api/records/ai 同构的 201，额外带 image_path，前端据此显示「查看截图」。
     """
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     image = data.get("image")
     if not isinstance(image, str) or not image.strip():
         return jsonify(error="没有收到图片，请重新选择截图"), 400
@@ -2505,7 +2558,9 @@ def correct_record_category(record_id):
     if (record.get("type") or "") == "transfer":
         return jsonify(error="转账账目没有分类，请直接编辑账单"), 400
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     corrected = data.get("corrected_category")
     if not isinstance(corrected, str) or not corrected.strip():
         return jsonify(error="corrected_category 必须是非空字符串"), 400
@@ -2578,7 +2633,9 @@ def revise_record_by_ai(record_id):
     if record is None:
         return jsonify(error="账单不存在（可能已被删除）"), 404
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
 
     # v0.11.7：详情弹窗的「完整表单」直接走结构化字段，不经自然语言模型；
     # 仍复用 _apply_ai_correction 做全量 UPDATE + 跨账户余额回滚 + 审计日志
@@ -2593,7 +2650,7 @@ def revise_record_by_ai(record_id):
             amount_value = round(float(str(amount_value).replace(",", "").replace("¥", "").strip()), 2)
         except (TypeError, ValueError):
             return jsonify(error="金额必须是数字"), 400
-        if amount_value <= 0:
+        if not math.isfinite(amount_value) or amount_value <= 0:
             return jsonify(error="金额必须大于 0"), 400
         parsed = {
             "action": "record",
@@ -2611,6 +2668,14 @@ def revise_record_by_ai(record_id):
             "auto_corrected": [],
             "auto_corrected_msg": "",
         }
+        try:
+            parsed["fee"] = round(float(str(parsed["fee"]).replace(",", "").strip()), 2)
+        except (TypeError, ValueError):
+            return jsonify(error="fee 必须是不小于 0 的数字"), 400
+        number_error = _validate_record_numbers(parsed)
+        if number_error is not None:
+            return jsonify(error=number_error), 400
+
         account, is_new = _ensure_ai_account(parsed["account"])
         parsed["account"] = account
         text = data.get("text") or (
@@ -2965,7 +3030,9 @@ def import_parse():
 @login_required
 def import_confirm():
     """把预览里勾选的流水批量写进 records，同步账户余额并记录 import_history。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     raw_items = data.get("items")
     if not isinstance(raw_items, list) or not raw_items:
         return jsonify(error="没有勾选任何流水"), 400
@@ -3049,7 +3116,9 @@ def list_ai_memory():
 @app.route("/api/ai-memory", methods=["POST"])
 def create_ai_memory():
     """管理端手动补一条纠错记忆（body：corrected_category 必填）。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     try:
         memory = database.add_ai_memory(
             data.get("original_text"),
@@ -4882,6 +4951,8 @@ def update_record_reimbursement(record_id):
         reimbursed_amount = round(float(data.get("reimbursed_amount") or 0), 2)
     except (TypeError, ValueError):
         return jsonify(error="金额必须是数字"), 400
+    if not (math.isfinite(total_reimbursement) and math.isfinite(reimbursed_amount)):
+        return jsonify(error="金额必须是数字"), 400
 
     updated, error_message = database.set_record_reimbursement(
         record_id,
@@ -4944,16 +5015,28 @@ def access_config():
 @app.route("/api/access/verify", methods=["POST"])
 def access_verify():
     """交密码换 token；没设密码也发一个 token，前端逻辑保持统一。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     config = database.get_access_config()
 
     if config["protected"]:
         password = data.get("password")
         if not isinstance(password, str) or not password:
             return jsonify(error="请输入访问密码", code="access_denied"), 400
+        lock_key = "access:" + _client_ip()
+        locked, locked_until, retry_after = database.get_login_lock(lock_key)
+        if locked:
+            return jsonify(
+                error="访问密码错误次数过多，请 %d 分钟后再试"
+                      % max(1, int((retry_after + 59) // 60)),
+                code="access_locked", locked_until=locked_until, retry_after=retry_after,
+            ), 423
         if not database.verify_access_password(password):
+            database.record_login_failure(lock_key)
             return jsonify(error="密码不正确，请重新输入", code="access_denied"), 401
 
+    database.clear_login_failures("access:" + _client_ip())
     token = database.create_access_session()
     return jsonify(
         ok=True,
@@ -5021,7 +5104,9 @@ def add_access_password():
 @app.route("/api/access/passwords/<int:index>", methods=["DELETE"])
 def delete_access_password(index):
     """删除指定序号的密码，同样要 5 分钟内验证过。"""
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(error="请求体必须是 JSON 对象"), 400
     if not isinstance(data, dict):
         return jsonify(error="请求体必须是 JSON 对象"), 400
 
