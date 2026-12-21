@@ -10,7 +10,7 @@
 (function () {
   "use strict";
 
-  var SRC = "/static/images/zhz-mascot-transparent.png";
+  var SRC = "/static/images/zhz-mascot-transparent.png?v=0.16.55";
 
   function makeImg(cls) {
     var img = document.createElement("img");

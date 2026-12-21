@@ -258,7 +258,7 @@
       '<canvas id="auth-bg-canvas"></canvas>' +
       '<div class="auth-card">' +
         '<div class="auth-brand">' +
-          '<img class="auth-logo-img" id="auth-brand-logo" src="/static/images/logo-main.png" alt="智汇账">' +
+          '<img class="auth-logo-img" id="auth-brand-logo" src="/static/images/logo-main.png?v=0.16.55" alt="智汇账">' +
           "<h1>智汇账</h1>" +
           "<p>您的 AI 资产管家 · 登录后账本只属于你</p>" +
         "</div>" +
@@ -1239,7 +1239,7 @@
     var resolved = brandLogoFile(file);
     return /\.svg$/.test(resolved)
       ? "/static/icons/" + resolved
-      : "/static/images/" + resolved;
+      : "/static/images/" + resolved + "?v=0.16.55";
   }
 
   function readBrandLogo() {
