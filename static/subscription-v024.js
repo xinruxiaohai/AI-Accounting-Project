@@ -675,7 +675,7 @@
             var p = reg.showNotification("智汇账 · 订阅扣款提醒", {
               body: text,
               tag: "zhz-sub-" + id,
-              icon: "/static/images/logo-main.png?v=0.16.55",
+              icon: "/static/images/logo-main.png?v=0.16.57",
               data: { subscriptionId: id }
             });
             if (p && p.catch) { p.catch(function () { fallbackNotify(text); }); }

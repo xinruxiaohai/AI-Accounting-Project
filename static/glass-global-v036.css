@@ -41,7 +41,12 @@
   }
 
   /* ---------- 1.2 卡片 / 统计块 / 占位块 / 账户卡 ---------- */
-  html[data-glass="liquid"] .panel,
+  /* v0.16.57：排除「已套封面」(.zhz-cover-applied) 与品牌渐变主卡 (.hero-card)。
+     本条 `background: ... !important` 是简写，会连 background-image 一起重置，
+     且作者 !important 压过行内封面图（inline 无 !important）——封面卡只剩 66% 半透明
+     浅底 + 封面态白字（首页「本月支出」主卡浅底白字看不见的根因）。
+     封面 / 主卡渐变必须由各自规则接管，玻璃质感只作用于普通表面卡。 */
+  html[data-glass="liquid"] .panel:not(.zhz-cover-applied):not(.hero-card),
   html[data-glass="liquid"] .stat-card,
   html[data-glass="liquid"] .placeholder-box,
   html[data-glass="liquid"] .account-card {

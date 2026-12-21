@@ -916,7 +916,9 @@ html body #page-profile .profile-grid {
   grid-auto-rows: minmax(52px, auto) !important;
   gap: 8px !important;
 }
-html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):not(.profile-card) {
+/* v0.16.57：补 :not(.zhz-cover-applied) —— 原 `background: var(--surface) !important`
+   是简写，会把行内封面图重置成 none，导致「我的」页三张入口卡套封面后变成浅底白字。 */
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):not(.profile-card):not(.zhz-cover-applied) {
   min-height: 52px !important;
   height: auto !important;
   padding: 8px 11px !important;
@@ -930,7 +932,7 @@ html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-re
   background: var(--surface) !important;
   box-shadow: none !important;
 }
-html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):hover {
+html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-return-card):not(.profile-card):not(.zhz-cover-applied):hover {
   border-color: var(--brand-blue) !important;
   background: var(--brand-soft) !important;
 }

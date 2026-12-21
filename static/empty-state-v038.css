@@ -23,7 +23,7 @@
 .zhz-empty__art {
   width: 132px;
   height: 126px; /* 624×595 裁图比例 1.049 */
-  background-image: url("/static/images/zhz-empty-mascot.png?v=0.16.55");
+  background-image: url("/static/images/zhz-empty-mascot.png?v=0.16.57");
   background-repeat: no-repeat;
   background-size: contain;
   background-position: 50% 50%; /* 裁好的插画（已去掉图内假按钮）居中 */
