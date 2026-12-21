@@ -43,7 +43,7 @@ import re
 import threading
 import time
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 
 import cache_ext
 import database
@@ -113,7 +113,7 @@ def invest_search():
 
     items, fallback, reason = invest_eastmoney.search_with_fallback_info(keyword, limit)
     if fallback:
-        app.logger.warning("[v0.13.4][投资搜索][东财不可用，回退本地字典] %s: %s", keyword, reason)
+        current_app.logger.warning("[v0.13.4][投资搜索][东财不可用，回退本地字典] %s: %s", keyword, reason)
     # 两种字段名一起下发：code/name/category/type 是新契约，
     # ticker/asset_type/price 是 v0.13.3 前端已在用的旧字段，改契约要同时改前端，没到那一步。
     out = [
@@ -187,7 +187,7 @@ def invest_overview():
     try:
         accounts = database.list_accounts()
     except Exception as exc:  # noqa: BLE001 - 账户读取失败才整体报错，且要说清原因
-        app.logger.warning("[投资总览] 读取账户列表失败: %s", exc)
+        current_app.logger.warning("[投资总览] 读取账户列表失败: %s", exc)
         return jsonify(error="读取投资账户失败，请稍后重试"), 500
 
     # 用户隔离已由 database.list_accounts() 内部按 user_id 完成，这里只做类型筛选
@@ -209,12 +209,12 @@ def invest_overview():
         try:
             board, error = database.list_invest_board(name)
         except Exception as exc:  # noqa: BLE001 - 单账户异常必须隔离
-            app.logger.warning("[投资总览] 账户「%s」聚合异常: %s", name, exc)
+            current_app.logger.warning("[投资总览] 账户「%s」聚合异常: %s", name, exc)
             skipped.append(name)
             continue
         if error is not None:
             # 例如账户刚被改成普通账户 / 平台数据异常，跳过即可，不影响其它账户
-            app.logger.info("[投资总览] 跳过账户「%s」: %s", name, error)
+            current_app.logger.info("[投资总览] 跳过账户「%s」: %s", name, error)
             skipped.append(name)
             continue
 
@@ -368,7 +368,7 @@ def _invest_fetch_quotes(codes):
     try:
         quotes = invest_eastmoney.fetch_quote_batch(codes)
     except Exception as exc:  # noqa: BLE001 - 上游异常一律降级，不许冒泡成 500
-        app.logger.warning("[行情] 东方财富报价失败，降级本地参考价: %s", exc)
+        current_app.logger.warning("[行情] 东方财富报价失败，降级本地参考价: %s", exc)
         result = (invest_mock.quote_batch(codes), True, "行情服务暂时不可用，当前为本地参考价，仅供界面预览")
         _quote_cache_put(cache_key, result)
         return result
@@ -423,7 +423,7 @@ def invest_kline():
     try:
         result = invest_eastmoney.fetch_kline(code, period, limit)
     except Exception as exc:  # noqa: BLE001 - 断网/上游改版都只降级
-        app.logger.warning("[K线] 东方财富不可用，降级本地模拟曲线: %s", exc)
+        current_app.logger.warning("[K线] 东方财富不可用，降级本地模拟曲线: %s", exc)
         result = {
             "code": code,
             "period": period,
