@@ -10737,38 +10737,36 @@ function bindEvents() {
   if ($("open-debt-manager-btn")) {
     $("open-debt-manager-btn").addEventListener("click", openDebtManager);
   }
-  if ($("debt-manager-modal")) {
-    $("debt-manager-modal").addEventListener("click", function (event) {
-      const action = event.target.closest("[data-stat-action]");
-      if (action) {
-        event.stopPropagation();
-        onDebtManagerAction(
-          action.getAttribute("data-stat-action"),
-          action.getAttribute("data-id")
-        ).catch(function (error) {
-          toast(error.message || "操作失败", "error");
-        });
-        return;
-      }
-      const typeCard = event.target.closest("#debt-summary [data-debt-type]");
-      if (typeCard) {
-        const nextType = typeCard.getAttribute("data-debt-type");
-        // 再点一次当前卡回到默认分组视图，Toggle 语义与 aria-pressed 一致
-        debtManagerType = debtManagerType === nextType ? "grouped" : nextType;
-        syncDebtManagerFilterUi();
-        renderDebtManagerList();
-        return;
-      }
-      const statusChip = event.target.closest(
-        "#debt-manager-modal [data-debt-status].debt-filter-chip"
-      );
-      if (statusChip) {
-        debtManagerStatus = statusChip.getAttribute("data-debt-status");
-        syncDebtManagerFilterUi();
-        renderDebtManagerList();
-      }
-    });
-  }
+  // v0.16.56：手机端子页会把 .modal-dialog 搬出 #debt-manager-modal（zhz-subpage-v031.js），
+  // 事件委托必须挂在 document 上，否则手机端借贷台账的归档/结清/编辑/删除都点不动。
+  document.addEventListener("click", function (event) {
+    const action = event.target.closest("#debt-manager-list [data-stat-action]");
+    if (action) {
+      event.stopPropagation();
+      onDebtManagerAction(
+        action.getAttribute("data-stat-action"),
+        action.getAttribute("data-id")
+      ).catch(function (error) {
+        toast(error.message || "操作失败", "error");
+      });
+      return;
+    }
+    const typeCard = event.target.closest("#debt-summary [data-debt-type]");
+    if (typeCard) {
+      const nextType = typeCard.getAttribute("data-debt-type");
+      // 再点一次当前卡回到默认分组视图，Toggle 语义与 aria-pressed 一致
+      debtManagerType = debtManagerType === nextType ? "grouped" : nextType;
+      syncDebtManagerFilterUi();
+      renderDebtManagerList();
+      return;
+    }
+    const statusChip = event.target.closest(".debt-filter-chip[data-debt-status]");
+    if (statusChip) {
+      debtManagerStatus = statusChip.getAttribute("data-debt-status");
+      syncDebtManagerFilterUi();
+      renderDebtManagerList();
+    }
+  });
   // 汇总卡支持键盘 Enter / Space 切换，与鼠标点击走同一条委托逻辑
   if ($("debt-summary")) {
     $("debt-summary").addEventListener("keydown", function (event) {
@@ -12592,9 +12590,7 @@ async function loadDebtManager() {
   if ($("debt-sum-paid")) {
     $("debt-sum-paid").textContent = paidCount + " 笔";
   }
-  const archChip = document.querySelector(
-    '#debt-manager-modal [data-debt-status="archived"]'
-  );
+  const archChip = document.querySelector('.debt-filter-chip[data-debt-status="archived"]');
   if (archChip) {
     archChip.textContent = "已归档" + (debtManagerArchived.length ? " " + debtManagerArchived.length : "");
   }
@@ -12692,18 +12688,16 @@ function syncDebtManagerFilterUi() {
       }
     );
   }
-  const modal = $("debt-manager-modal");
-  if (modal) {
-    Array.prototype.forEach.call(
-      modal.querySelectorAll("[data-debt-status].debt-filter-chip"),
-      function (chip) {
-        chip.classList.toggle(
-          "active",
-          chip.getAttribute("data-debt-status") === debtManagerStatus
-        );
-      }
-    );
-  }
+  // 手机端子页会把弹窗内容搬出 #debt-manager-modal，这里改为全局查筛选 chip
+  Array.prototype.forEach.call(
+    document.querySelectorAll(".debt-filter-chip[data-debt-status]"),
+    function (chip) {
+      chip.classList.toggle(
+        "active",
+        chip.getAttribute("data-debt-status") === debtManagerStatus
+      );
+    }
+  );
 }
 
 function openDebtManager() {
