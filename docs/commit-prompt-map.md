@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **341 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **347 次提交、48 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -162,3 +162,14 @@
 | `e1ba5ef` | fix(api) | 别名接口补密码校验；CSV 公式注入；账户余额有限性；limit=inf；life_api 日志；AI 异常文案 | 91 项 |
 | `de85a52` | test | 安全修复回归 10 项 | 91 项 |
 | `1ca251b` | chore | 版本号四处同步 bump 到 `v0.16.54` | `selfcheck --only version` PASS |
+
+---
+
+## 8 归档功能、性能优化与上线（2026-12-21）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| `a3b524f` | feat | 借贷/报销归档：`archived_at` / `reimbursement_archived` 幂等迁移，`/api/debts/<id>/archive`、`/unarchive` 与 `/api/biz/reimbursements/<id>/archive`、`/unarchive`、列表/导出 `?archived=` 过滤；前端借贷「已归档」筛选与报销明细「待报销/已报销/已归档」切换 | pytest 98 passed；桌面归档 UI 17/17 |
+| `4fbb56d` | perf | 图片资源压缩（logo/吉祥物 9.2MB→0.6MB），版本 bump `v0.16.55`；线上 Nginx 开启 JS/CSS/JSON gzip（script.js 800KB→240KB、style.css 547KB→136KB、首页 264KB→61KB） | 线上 `/api/version`、`content-encoding: gzip`、首页 200 |
+| `e1c458d` | fix(mobile) | 借贷台账事件委托从 `#debt-manager-modal` 改挂 `document`：手机端子页会搬走 `.modal-dialog`，原委托收不到点击，导致归档/结清/编辑/删除无响应 | 手机端归档 UI 6/6 PASS；桌面 17/17 + 40/40 |
+| `e7ab374` | chore | 版本号四处同步 bump 到 `v0.16.56` 并重新部署 | 线上 `/api/version=v0.16.56`、`/health=good`、语音 `ok:true`、DB integrity ok（1969 账单/6 用户） |

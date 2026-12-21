@@ -4,17 +4,17 @@
 
 智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.54`（线上演示环境 `v0.16.53`，本批重构与安全修复待在线上重新部署）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
+**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.56`（线上演示环境已同步 `v0.16.56`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
 
 **提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
 
-## 线上实测（2026-12-20）
+## 线上实测（2026-12-21）
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.16.53`；本仓库代码为 `v0.16.54`（含 13 个蓝图、91 项回归与安全修复，尚未重新部署到线上） |
-| 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.08 s |
-| 真实账本 | 1972 条账单 · 6 位用户 · 数据完整性 `integrity=ok` |
+| 线上版本 | 线上 `/api/version` 返回 `v0.16.56`，与本仓库一致（含 13 个蓝图、98 项回归、借贷/报销归档、安全修复与首屏性能优化） |
+| 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
+| 真实账本 | 1969 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
 
 > 以上为线上环境在 2026-12-20 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
@@ -60,7 +60,7 @@
 | --- | --- |
 | 多账户与资产 | 账户分组、余额联动、转账与手续费；投资持仓、黄金、多币种与汇率、净资产与外币视图 |
 | 预算与目标 | 月预算、今日建议消费、储蓄目标，把「月底才知道」变成「每天有数」 |
-| 往来与报销 | 借入/借出、待报销/已报销进度，让代买与垫付不漏记 |
+| 往来与报销 | 借入/借出、待报销/已报销进度；已结清借贷与已报销完账目可归档到「已归档」，默认列表保持干净，归档不删除记录、不动余额 |
 | 日历与定期 | 月视图/年视图、农历与节气、定期账单提醒 |
 | 分类与图标 | 两级分类、支出/收入隔离、停用与合并（只改分类，不动金额与余额）、可定制图标风格 |
 | 导入导出 | CSV / Excel 导入导出，保留截图凭证与报销字段 |
@@ -110,7 +110,7 @@ static/charts-v013.js   图表看板
 static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
-tests/                  pytest 回归（91 项，临时空库隔离运行，不碰 records.db）
+tests/                  pytest 回归（98 项，临时空库隔离运行，不碰 records.db）
 tools/quickstart.py     一键本地启动 + 自测（装依赖 / 生成 .env / 演示数据 / 自测 / 启动服务）
 tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
 tools/selfcheck.py      项目自查（8 个检查函数：git/版本/隔离/产物/文档等）
@@ -125,7 +125,7 @@ docs/                   公开文档见 docs/README.md
 
 ### 路线 A：直接看线上（0 分钟）
 
-打开 <https://8.148.195.195> 注册即可体验（线上环境为 `v0.16.53`，本仓库为 `v0.16.54`，差异见「版本」一节）。
+打开 <https://8.148.195.195> 注册即可体验（线上环境与本仓库均为 `v0.16.56`）。
 
 ### 路线 B：本地一条命令（约 30–60 秒；全新环境首次装依赖另加约 30–60 秒）
 
@@ -197,7 +197,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，91 项回归通过（约 30–50 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，98 项回归通过（约 30–50 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -246,7 +246,7 @@ node --check static/script.js
 # 3) 项目自查：8 个检查函数，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
-# 4) 仓库内核心 API 回归（91 项；自动使用临时空库，不碰本机 records.db）
+# 4) 仓库内核心 API 回归（98 项；自动使用临时空库，不碰本机 records.db）
 pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
 python -m pytest tests -q
 
@@ -260,7 +260,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「91 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「98 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 
@@ -283,4 +283,4 @@ curl -s http://127.0.0.1:5000/api/version
 
 ## 版本
 
-仓库当前版本为 `v0.16.54`（线上演示环境 `v0.16.53`，本批模块化重构与安全修复待在线上重新部署）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
+仓库当前版本为 `v0.16.56`（线上演示环境已同步 `v0.16.56`）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
