@@ -57,6 +57,18 @@ from ai_media import (
 
 # v0.16.46 登录态装饰器（app.py 与各业务蓝图共用）
 from auth_guard import login_required
+# v0.16.52 后台共享守卫（RBAC / 访问密码二次校验 / 版本号）与工单回复邮件辅助，原定义在 app.py 内
+from admin_guard import (
+    ADMIN_DENY_MESSAGE,
+    _admin_uid,
+    _fresh_admin_check,
+    _parse_int_arg,
+    _request_access_token,
+    _require_admin_access,
+    _require_rbac_admin,
+    detect_version,
+)
+from mail_helpers import _build_feedback_reply_email, _send_feedback_reply_email
 import cache_ext
 # v0.16.45 通讯录蓝图（/api/contacts*），行为不变
 import contacts_api
@@ -190,34 +202,8 @@ def _needs_access(path, method):
         return True
     return any(path.startswith(prefix) for prefix in ACCESS_PROTECTED_PREFIXES)
 
-# 改密码 / 删密码 / 调超时，要求最近 5 分钟内验证过密码
-ACCESS_REAUTH_MINUTES = 5
-
-
-def _request_access_token():
-    return (request.headers.get("X-Access-Token") or "").strip()
-
-
-def _fresh_admin_check(data):
-    """敏感设置的安全校验：刚输过密码才放行。
-
-    顺序：没设密码直接放行 → 请求里带了 fresh_password 就现场比对 →
-    否则看 X-Access-Token 的年龄是不是在 5 分钟以内。
-    返回 None 表示放行，否则返回 (jsonify, status) 错误响应。
-    """
-    config = database.get_access_config()
-    if not config["protected"]:
-        return None
-
-    fresh = data.get("fresh_password") if isinstance(data, dict) else None
-    if isinstance(fresh, str) and fresh:
-        if database.verify_access_password(fresh):
-            return None
-        return jsonify(error="当前密码不正确", code="access_denied"), 401
-
-    if database.check_access_session(_request_access_token(), ACCESS_REAUTH_MINUTES):
-        return None
-    return jsonify(error="为了安全，请先重新输入当前密码", code="reauth_required"), 401
+# v0.16.52 ACCESS_REAUTH_MINUTES / _request_access_token / _fresh_admin_check
+# 已迁至 admin_guard.py，见顶部 import。
 
 
 @app.before_request
@@ -535,49 +521,8 @@ def _send_verification_email(email, code, purpose):
         return False, str(exc)
 
 
-def _build_feedback_reply_email(to_email, ticket_id, content):
-    """拼装工单回复通知邮件（纯文本 + HTML 双版本）。"""
-    preview = content if len(content) <= 200 else content[:200] + "…"
-    msg = EmailMessage()
-    msg["Subject"] = "【%s】您提交的工单 #%s 有了新回复" % (APP_BRAND_NAME, ticket_id)
-    msg["From"] = formataddr((APP_BRAND_NAME, MAIL_USER)) if MAIL_USER else APP_BRAND_NAME
-    msg["To"] = to_email
-    # v0.15：同验证码邮件，工单回复邮件也必须带 Date 头。
-    msg["Date"] = formatdate(localtime=True)
-    msg.set_content(
-        "%s：您提交的工单 #%s 管理员已回复，内容如下：\n\n%s\n\n登录小程序查看完整对话。"
-        % (APP_BRAND_NAME, ticket_id, content)
-    )
-    msg.add_alternative(
-        '<div style="font-family:sans-serif;max-width:480px;margin:0 auto">'
-        "<h2>%s · 工单 #%s 新回复</h2>"
-        '<p style="white-space:pre-wrap">%s</p>'
-        "<p>登录小程序查看完整对话。</p></div>" % (APP_BRAND_NAME, ticket_id, preview),
-        subtype="html",
-    )
-    return msg
-
-
-def _send_feedback_reply_email(to_email, ticket_id, content):
-    """用 QQ 邮箱 SMTP(465, SSL) 发工单回复通知。返回 (是否发出, 错误信息)。
-
-    被 reply 接口的 try-except 包裹，发送失败绝不拖垮主流程（回复已先落库）。
-    """
-    if not MAIL_CONFIGURED:
-        print(
-            "[v0.14.2][工单回复邮件][未配置SMTP，仅控制台] -> %s (工单 #%s)"
-            % (to_email, ticket_id),
-            flush=True,
-        )
-        return False, "邮箱服务未配置（缺 MAIL_USER/MAIL_PASSWORD）"
-    try:
-        msg = _build_feedback_reply_email(to_email, ticket_id, content)
-        with smtplib.SMTP_SSL(MAIL_SERVER, MAIL_PORT, timeout=10) as server:
-            server.login(MAIL_USER, MAIL_PASSWORD)
-            server.send_message(msg)
-        return True, None
-    except Exception as exc:  # noqa: BLE001 - 回复已落库，邮件失败只是通知不到位
-        return False, str(exc)
+# v0.16.52 工单回复邮件函数 _build_feedback_reply_email / _send_feedback_reply_email
+# 已迁至 mail_helpers.py，见顶部 import。
 
 
 def _verify_email_code(email, code, purpose="register"):
@@ -5579,12 +5524,7 @@ def admin_users():
 # 后台「提示文案管理」用 /api/admin/tips 增删改查，守卫口径跟 /api/admin/users 一致。
 
 
-def _require_admin_access():
-    """后台接口的统一守卫：设了访问密码就必须带有效的 X-Access-Token。"""
-    config = database.get_access_config()
-    if config["protected"] and not database.check_access_session(_request_access_token()):
-        return jsonify(error="请先验证访问密码", code="access_denied"), 401
-    return None
+# v0.16.52 _require_admin_access 已迁至 admin_guard.py，见顶部 import。
 
 
 @app.route("/api/tips", methods=["GET"])
@@ -5789,43 +5729,8 @@ def submit_user_feedback():
 
 # ---------------- v0.14.2 RBAC：管理员身份与增删 ----------------
 
-ADMIN_DENY_MESSAGE = "抱歉呢，前面是管理员后端，用户止步哟！"
-
-
-def _require_rbac_admin():
-    """统一管理员守卫：JWT 合法 + users.is_admin=1，否则 403 + 固定提示语。"""
-    user = g.get("current_user")
-    if user is None:
-        return jsonify(error=ADMIN_DENY_MESSAGE, code="forbidden"), 403
-    try:
-        uid = int(user.get("id") or 0)
-    except (TypeError, ValueError):
-        uid = 0
-    if not database.is_admin(uid):
-        return jsonify(error=ADMIN_DENY_MESSAGE, code="forbidden"), 403
-    return None
-
-
-def _admin_uid():
-    user = g.get("current_user") or {}
-    try:
-        return int(user.get("id") or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
-def _parse_int_arg(name, allowed=None):
-    """解析 query 里的整数参数；返回 (值, 错误响应)，错误响应非 None 时直接 return。"""
-    raw = request.args.get(name)
-    if raw is None or str(raw).strip() == "":
-        return None, None
-    try:
-        value = int(str(raw).strip())
-    except (TypeError, ValueError):
-        return None, (jsonify(error="%s 必须是整数" % name), 400)
-    if allowed is not None and value not in allowed:
-        return None, (jsonify(error="%s 取值非法" % name), 400)
-    return value, None
+# v0.16.52 ADMIN_DENY_MESSAGE / _require_rbac_admin / _admin_uid / _parse_int_arg
+# 已迁至 admin_guard.py，见顶部 import。
 
 
 @app.route("/api/admin/check-identity", methods=["GET"])
@@ -6450,19 +6355,7 @@ def feedback_messages_post_alias(feedback_id):
 
 # ---------------- 版本号：优先环境变量，其次 Git Tag ----------------
 
-APP_VERSION_FALLBACK = "v0.16.49"
-
-
-def detect_version():
-    """返回当前统一版本号 v0.16。
-
-    v0.14.0-TST 修复：原实现优先读本地 Git Tag，但仓库最新 tag 还停在
-    v0.13.9-DEV，导致 /api/version 把侧边栏、「我的」页卡片、后台公告草稿
-    全部串成旧版本，和静态文案对不上。验收期直接钉死内置版本号；
-    部署时仍可用 APP_VERSION 环境变量显式覆盖，封版时同步改本常量即可。
-    """
-    pinned = (os.environ.get("APP_VERSION") or "").strip()
-    return pinned or APP_VERSION_FALLBACK
+# v0.16.52 APP_VERSION_FALLBACK / detect_version 已迁至 admin_guard.py，见顶部 import。
 
 
 @app.route("/api/version")
