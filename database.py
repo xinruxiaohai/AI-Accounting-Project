@@ -1339,15 +1339,15 @@ def _seed_ai_memory_defaults(conn):
     """幂等补齐默认 Few-Shot 纠错示例；按 original_text 判重，重复启动不会插入重复行。"""
     for original_text, raw, corrected, note in DEFAULT_AI_MEMORIES:
         exists = conn.execute(
-            "SELECT 1 FROM ai_memory WHERE original_text = ? LIMIT 1",
-            (original_text,),
+            "SELECT 1 FROM ai_memory WHERE original_text = ? AND user_id = ? LIMIT 1",
+            (original_text, ADMIN_USER_ID),
         ).fetchone()
         if exists:
             continue
         conn.execute(
-            "INSERT INTO ai_memory (original_text, raw_category, corrected_category, note) "
-            "VALUES (?, ?, ?, ?)",
-            (original_text, raw, corrected, note),
+            "INSERT INTO ai_memory (user_id, original_text, raw_category, corrected_category, note) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (ADMIN_USER_ID, original_text, raw, corrected, note),
         )
 
 
@@ -2797,6 +2797,8 @@ def _init_db_mysql_schema_guard():
             _migrate_v024_account_kinds(conn)
             # v0.16.27：accounts / records 各加 1 列 currency + 全局 exchange_rates 表
             _migrate_v027_currency(conn)
+            # v0.16.53：AI 反馈 / 记忆 / 纠错日志补 user_id，历史数据归 1 号管理员
+            _migrate_ai_isolation(conn)
             _boot_temp_notices(conn)
     finally:
         conn.close()
@@ -3106,6 +3108,7 @@ def init_db():
                 """
                 CREATE TABLE IF NOT EXISTS ai_feedback (
                     id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id        INTEGER NOT NULL DEFAULT 1,
                     raw_text       TEXT    NOT NULL,
                     parsed_json    TEXT,
                     corrected_json TEXT,
@@ -3129,6 +3132,7 @@ def init_db():
                 """
                 CREATE TABLE IF NOT EXISTS ai_memory (
                     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id            INTEGER NOT NULL DEFAULT 1,
                     original_text      TEXT    NOT NULL,
                     raw_category       TEXT,
                     corrected_category TEXT    NOT NULL,
@@ -3144,6 +3148,7 @@ def init_db():
                 """
                 CREATE TABLE IF NOT EXISTS ai_correction_log (
                     id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id            INTEGER NOT NULL DEFAULT 1,
                     record_id          INTEGER,
                     source             TEXT    NOT NULL DEFAULT 'bubble',
                     original_text      TEXT,
@@ -3298,6 +3303,10 @@ def init_db():
         # 全局 exchange_rates 表（无 user_id，同 gold_prices 先例）。独占事务段。
         with conn:
             _migrate_v027_currency(conn)
+
+        # v0.16.53：AI 反馈 / 记忆 / 纠错日志补 user_id（老库幂等 ADD COLUMN，默认归 1 号）
+        with conn:
+            _migrate_ai_isolation(conn)
 
         # 第二段：补种子数据 + 回填老数据（DML，失败可以整体回滚）。
         # D5/F3：种子固定传 ADMIN_USER_ID，保持老用户 1 号的分类体系不动
@@ -5682,9 +5691,15 @@ def _v024_accumulate_family_usage(conn, uid, name, delta):
     )
 
 
-def _v024_apply_record_effects(conn, record_type, account, to_account, amount, fee):
-    """余额联动入口：亲情账户改额度，其余账户沿用现有 _balance_effects 口径。"""
+def _v024_apply_record_effects(conn, record_type, account, to_account, amount, fee, reverse=False):
+    """余额联动入口：亲情账户改额度，其余账户沿用现有 _balance_effects 口径。
+
+    reverse=True 表示撤销旧账（编辑 / 删除 / 软删时把旧影响整体取反），
+    亲情账户的额度增减方向随之反转，与普通账户余额口径保持一致。
+    """
     effects = _balance_effects(record_type, account, to_account, amount, fee)
+    if reverse:
+        effects = _reverse_effects(effects)
     uid = _uid()
     family = _v024_family_account_names(conn, uid, {name for name, _ in effects if name})
     if not family:
@@ -5839,13 +5854,10 @@ def update_record(
             if old is None:
                 return False, None
 
-            _apply_effects(
+            _v024_apply_record_effects(
                 conn,
-                _reverse_effects(
-                    _balance_effects(
-                        old["type"], old["account"], old["to_account"], old["amount"], old["fee"]
-                    )
-                ),
+                old["type"], old["account"], old["to_account"], old["amount"], old["fee"],
+                reverse=True,
             )
 
             if record_type == "transfer":
@@ -5888,9 +5900,8 @@ def update_record(
                     _uid(),
                 ),
             )
-            _apply_effects(
-                conn,
-                _balance_effects(record_type, account, to_account, amount, fee),
+            _v024_apply_record_effects(
+                conn, record_type, account, to_account, amount, fee
             )
             # 同步钩子：账目编辑 → 同一 entity_key、rev 自增
             uid = _uid()
@@ -5951,13 +5962,10 @@ def delete_record(record_id):
             conn.execute(
                 "DELETE FROM records WHERE id = ? AND user_id = ?", (record_id, uid)
             )
-            _apply_effects(
+            _v024_apply_record_effects(
                 conn,
-                _reverse_effects(
-                    _balance_effects(
-                        old["type"], old["account"], old["to_account"], old["amount"], old["fee"]
-                    )
-                ),
+                old["type"], old["account"], old["to_account"], old["amount"], old["fee"],
+                reverse=True,
             )
             # 删除账目回滚余额，受影响账户同步
             for acc_name in {old["account"], old["to_account"]} - {""}:
@@ -6264,13 +6272,10 @@ def soft_delete_record(record_id):
                 "UPDATE records SET deleted_at = ? WHERE id = ? AND user_id = ?",
                 (datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), record_id, uid),
             )
-            _apply_effects(
+            _v024_apply_record_effects(
                 conn,
-                _reverse_effects(
-                    _balance_effects(
-                        old["type"], old["account"], old["to_account"], old["amount"], old["fee"]
-                    )
-                ),
+                old["type"], old["account"], old["to_account"], old["amount"], old["fee"],
+                reverse=True,
             )
             # 软删回滚了余额，受影响账户同步
             for acc_name in {old["account"], old["to_account"]} - {""}:
@@ -6299,11 +6304,9 @@ def restore_record(record_id):
                 "UPDATE records SET deleted_at = NULL WHERE id = ? AND user_id = ?",
                 (record_id, _uid()),
             )
-            _apply_effects(
+            _v024_apply_record_effects(
                 conn,
-                _balance_effects(
-                    old["type"], old["account"], old["to_account"], old["amount"], old["fee"]
-                ),
+                old["type"], old["account"], old["to_account"], old["amount"], old["fee"],
             )
             # 从回收站恢复 = 原实体的更新版本，写 upsert（rev 在墓碑基础上自增）
             uid = _uid()
@@ -6833,7 +6836,8 @@ def update_debt(
                 return None, "借贷记录不存在"
             if "contact_id" in fields:
                 contact = conn.execute(
-                    "SELECT 1 FROM contacts WHERE id = ?", (fields["contact_id"],)
+                    "SELECT 1 FROM contacts WHERE id = ? AND user_id = ?",
+                    (fields["contact_id"], _uid()),
                 ).fetchone()
                 if contact is None:
                     return None, "联系人不存在"
@@ -7024,7 +7028,7 @@ def repay_debt(debt_id, amount, account=None, repay_date=None):
                 (_uid(), amount, category, note, when, use_account, record_type),
             )
             record_id = cur.lastrowid
-            _apply_effects(conn, _balance_effects(record_type, use_account, "", amount, 0))
+            _v024_apply_record_effects(conn, record_type, use_account, "", amount, 0)
             new_repaid = round(repaid + amount, 2)
             status = "paid" if new_repaid >= row["amount"] - 1e-9 else "unpaid"
             conn.execute(
@@ -7114,7 +7118,7 @@ def reimburse_record(record_id, amount=None, account=None, reimburse_date=None):
                 (_uid(), amount, note, when, use_account),
             )
             record_new_id = cur.lastrowid
-            _apply_effects(conn, _balance_effects("income", use_account, "", amount, 0))
+            _v024_apply_record_effects(conn, "income", use_account, "", amount, 0)
             conn.execute(
                 "UPDATE records SET reimbursed_amount = ? WHERE id = ? AND user_id = ?",
                 (round(min(paid + amount, total), 2), record_id, _uid()),
@@ -7539,9 +7543,10 @@ def add_feedback(raw_text, parsed_json=None, corrected_json=None, source=None):
     try:
         with conn:
             cursor = conn.execute(
-                "INSERT INTO ai_feedback (raw_text, parsed_json, corrected_json, source) "
-                "VALUES (?, ?, ?, ?)",
+                "INSERT INTO ai_feedback (user_id, raw_text, parsed_json, corrected_json, source) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (
+                    _uid(),
                     raw_text,
                     _dump_feedback_json(parsed_json),
                     _dump_feedback_json(corrected_json),
@@ -7551,8 +7556,8 @@ def add_feedback(raw_text, parsed_json=None, corrected_json=None, source=None):
             new_id = cursor.lastrowid
         row = conn.execute(
             "SELECT id, raw_text, parsed_json, corrected_json, source, status, "
-            "       created_at, updated_at FROM ai_feedback WHERE id = ?",
-            (new_id,),
+            "       created_at, updated_at FROM ai_feedback WHERE id = ? AND user_id = ?",
+            (new_id, _uid()),
         ).fetchone()
         return _row_to_feedback(row)
     finally:
@@ -7563,12 +7568,12 @@ def list_feedback(status=None):
     """列出反馈，新的在前；status 传 pending / processed 时按状态过滤。"""
     sql = (
         "SELECT id, raw_text, parsed_json, corrected_json, source, status, "
-        "       created_at, updated_at FROM ai_feedback"
+        "       created_at, updated_at FROM ai_feedback WHERE user_id = ?"
     )
-    params = ()
+    params = [_uid()]
     if status:
-        sql += " WHERE status = ?"
-        params = (status,)
+        sql += " AND status = ?"
+        params.append(status)
     sql += " ORDER BY id DESC"
 
     conn = get_conn()
@@ -7591,20 +7596,21 @@ def update_feedback_status(feedback_id, status):
     conn = get_conn()
     try:
         exists = conn.execute(
-            "SELECT 1 FROM ai_feedback WHERE id = ?", (feedback_id,)
+            "SELECT 1 FROM ai_feedback WHERE id = ? AND user_id = ?",
+            (feedback_id, _uid()),
         ).fetchone()
         if exists is None:
             return None, None
         with conn:
             conn.execute(
                 "UPDATE ai_feedback SET status = ?, updated_at = datetime('now','localtime') "
-                "WHERE id = ?",
-                (status, feedback_id),
+                "WHERE id = ? AND user_id = ?",
+                (status, feedback_id, _uid()),
             )
         row = conn.execute(
             "SELECT id, raw_text, parsed_json, corrected_json, source, status, "
-            "       created_at, updated_at FROM ai_feedback WHERE id = ?",
-            (feedback_id,),
+            "       created_at, updated_at FROM ai_feedback WHERE id = ? AND user_id = ?",
+            (feedback_id, _uid()),
         ).fetchone()
         return _row_to_feedback(row), None
     finally:
@@ -7643,9 +7649,10 @@ def add_ai_memory(original_text, raw_category, corrected_category, note=""):
         with conn:
             cursor = conn.execute(
                 "INSERT INTO ai_memory "
-                "       (original_text, raw_category, corrected_category, note) "
-                "VALUES (?, ?, ?, ?)",
+                "       (user_id, original_text, raw_category, corrected_category, note) "
+                "VALUES (?, ?, ?, ?, ?)",
                 (
+                    _uid(),
                     original_text,
                     (raw_category or "").strip() or None,
                     corrected_category,
@@ -7655,8 +7662,8 @@ def add_ai_memory(original_text, raw_category, corrected_category, note=""):
             new_id = cursor.lastrowid
         row = conn.execute(
             "SELECT id, original_text, raw_category, corrected_category, note, created_at "
-            "FROM ai_memory WHERE id = ?",
-            (new_id,),
+            "FROM ai_memory WHERE id = ? AND user_id = ?",
+            (new_id, _uid()),
         ).fetchone()
         return _row_to_memory(row)
     finally:
@@ -7665,6 +7672,28 @@ def add_ai_memory(original_text, raw_category, corrected_category, note=""):
 
 def list_ai_memories(limit=50):
     """列出纠错记忆，新的在前；limit 夹在 1~200 之间，避免一次拉全库。"""
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        limit = 50
+    limit = max(1, min(200, limit))
+
+    conn = get_conn()
+    try:
+        rows = conn.execute(
+            "SELECT id, original_text, raw_category, corrected_category, note, created_at "
+            "FROM ai_memory WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            (_uid(), limit),
+        ).fetchall()
+        return [_row_to_memory(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def list_all_ai_memories(limit=50):
+    """【仅管理员可调用】列出全站纠错记忆，供后台审计使用；普通业务读写一律走
+    list_ai_memories（按当前用户隔离）。当前未接任何路由，由应用层决定是否启用。
+    """
     try:
         limit = int(limit)
     except (TypeError, ValueError):
@@ -7776,10 +7805,11 @@ def add_ai_correction_log(
         with conn:
             cursor = conn.execute(
                 "INSERT INTO ai_correction_log "
-                "       (record_id, source, original_text, before_json, after_json, "
+                "       (user_id, record_id, source, original_text, before_json, after_json, "
                 "        confidence, auto_corrected_msg) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (
+                    _uid(),
                     record_id,
                     (source or "bubble").strip()[:20],
                     (original_text or "").strip()[:2000],
@@ -7793,8 +7823,8 @@ def add_ai_correction_log(
         row = conn.execute(
             "SELECT id, record_id, source, original_text, before_json, after_json, "
             "       confidence, auto_corrected_msg, created_at "
-            "FROM ai_correction_log WHERE id = ?",
-            (new_id,),
+            "FROM ai_correction_log WHERE id = ? AND user_id = ?",
+            (new_id, _uid()),
         ).fetchone()
         return _row_to_correction_log(row)
     finally:
@@ -7814,8 +7844,8 @@ def list_ai_correction_logs(limit=50):
         rows = conn.execute(
             "SELECT id, record_id, source, original_text, before_json, after_json, "
             "       confidence, auto_corrected_msg, created_at "
-            "FROM ai_correction_log ORDER BY id DESC LIMIT ?",
-            (limit,),
+            "FROM ai_correction_log WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+            (_uid(), limit),
         ).fetchall()
         return [_row_to_correction_log(row) for row in rows]
     finally:
@@ -7827,7 +7857,10 @@ def delete_ai_memory(memory_id):
     conn = get_conn()
     try:
         with conn:
-            cursor = conn.execute("DELETE FROM ai_memory WHERE id = ?", (memory_id,))
+            cursor = conn.execute(
+                "DELETE FROM ai_memory WHERE id = ? AND user_id = ?",
+                (memory_id, _uid()),
+            )
             return cursor.rowcount > 0
     finally:
         conn.close()
@@ -13853,6 +13886,40 @@ def _migrate_v027_currency(conn):
         conn,
         "CREATE INDEX IF NOT EXISTS idx_exchange_rates_lookup "
         "ON exchange_rates (base, quote, date)",
+    )
+
+
+def _migrate_ai_isolation(conn):
+    """幂等迁移：ai_feedback / ai_memory / ai_correction_log 补 user_id（v0.16.53）。
+
+    老库这三张表没有 user_id，读写全部按当前用户隔离，历史数据默认归 1 号管理员。
+    SQLite 走 PRAGMA 守卫；MySQL 走 _phase2_exec_ddl 吞「重复列」错误。
+    """
+    mysql = sqlalchemy_db.is_mysql_runtime()
+    for table in ("ai_feedback", "ai_memory", "ai_correction_log"):
+        if mysql:
+            _phase2_exec_ddl(
+                conn,
+                "ALTER TABLE %s ADD COLUMN user_id BIGINT NOT NULL DEFAULT 1" % table,
+            )
+        else:
+            columns = [row["name"] for row in conn.execute("PRAGMA table_info(%s)" % table)]
+            if columns and "user_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE %s ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1" % table
+                )
+                print("[v0.16.53] %s 已补列 user_id" % table, flush=True)
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_ai_memory_user ON ai_memory (user_id, id)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_ai_correction_user ON ai_correction_log (user_id, id)",
+    )
+    _phase2_exec_ddl(
+        conn,
+        "CREATE INDEX IF NOT EXISTS idx_ai_feedback_user ON ai_feedback (user_id, status)",
     )
 
 
