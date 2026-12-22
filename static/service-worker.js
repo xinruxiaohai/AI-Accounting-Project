@@ -55,7 +55,7 @@ const PRECACHE_URLS = [
   "/static/script.js?v=" + ASSET_VERSION + "&ui=release-01658",
   "/static/settings-layout-preview.css?v=3",
   "/static/profile-launcher.css?v=1",
-  "/static/about-version.js?v=1",
+  "/static/about-version.js?v=2",
   "/static/access-guard.js?v=" + ASSET_VERSION,
   "/static/charts-v013.js?v=" + ASSET_VERSION,
   "/static/invest-v0133.js?v=" + ASSET_VERSION,

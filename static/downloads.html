@@ -21,6 +21,8 @@
       --green-bg: #dcf4e9;
       --violet: #5940a6;
       --violet-bg: #ece6fc;
+      --amber: #8a5a00;
+      --amber-bg: #fdf1d6;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -36,6 +38,8 @@
         --green-bg: #203f3a;
         --violet: #d6c5ff;
         --violet-bg: #3d3357;
+        --amber: #ffd98a;
+        --amber-bg: #4a3a1c;
       }
     }
     * { box-sizing: border-box; }
@@ -205,8 +209,41 @@
     .download-btn:hover { filter: brightness(1.07); }
     .download-btn:active { transform: translateY(1px); }
     .download-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .platform.android .download-btn { background: var(--green); }
+    .platform-actions {
+      grid-column: 2;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .platform-actions .status,
+    .platform-actions .download-btn { grid-column: auto; }
+    .preview-tag {
+      display: inline-block;
+      vertical-align: middle;
+      margin-left: 6px;
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: var(--amber-bg);
+      color: var(--amber);
+      font-size: 12px;
+      font-weight: 750;
+    }
+    .preview-status { background: var(--amber-bg); color: var(--amber); }
+    .preview-note {
+      margin: -30px 0 16px;
+      padding: 12px 16px;
+      border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line));
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--amber-bg) 55%, var(--card));
+      color: var(--ink);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .preview-note strong { color: var(--amber); }
     .download-note {
-      margin: -28px 0 48px;
+      margin: 0 0 48px;
       color: var(--muted);
       font-size: 13px;
       line-height: 1.7;
@@ -234,7 +271,10 @@
       .platform { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 78px; gap: 12px; }
       .platform h2 { font-size: 17px; }
       .status, .download-btn { grid-column: auto; white-space: nowrap; }
-      .download-note { margin: -2px 0 32px; }
+      .platform-actions { grid-column: auto; justify-content: flex-end; }
+      .preview-status { display: none; }
+      .preview-note { margin: -2px 0 16px; padding: 10px 12px; }
+      .download-note { margin: 0 0 32px; }
     }
   </style>
 </head>
@@ -247,7 +287,7 @@
     <section class="hero" aria-labelledby="download-title">
       <div class="hero-copy">
         <h1 id="download-title">客户端下载</h1>
-        <p>Windows 桌面客户端已开放下载，也可以直接使用网页版记账。</p>
+        <p>Windows 桌面客户端与安卓预览版已开放下载，也可以直接使用网页版记账。</p>
       </div>
       <div class="hero-art" aria-hidden="true">
         <img src="/static/images/zhz-mascot-transparent.png" width="324" height="324" alt="">
@@ -261,8 +301,11 @@
       </article>
       <article class="platform android">
         <div class="platform-icon" aria-hidden="true"><span class="android-mark"></span></div>
-        <div><h2>安卓</h2><p>Android 手机端</p></div>
-        <span class="status">待发布</span>
+        <div><h2>安卓<span class="preview-tag">预览版</span></h2><p>手机端预览版 · v0.17 · 约 9 MB</p></div>
+        <div class="platform-actions">
+          <span class="status preview-status">预览测试版 · 非正式版</span>
+          <a class="download-btn" href="/static/downloads/ZhiHuiZhang-v0.17-Android-preview.apk" download="ZhiHuiZhang-v0.17-Android-preview.apk">下载安卓预览版 (.apk)</a>
+        </div>
       </article>
       <article class="platform ios">
         <div class="platform-icon" aria-hidden="true">iOS</div>
@@ -270,7 +313,8 @@
         <span class="status">待发布</span>
       </article>
     </section>
-    <p class="download-note">Windows 版为单文件可执行程序：下载后直接双击 <code>ZhiHuiZhang.exe</code> 即可运行，无需解压（基于系统 WebView2，界面与网页版一致）；账本与配置保存在 <code>%APPDATA%\ZhiHuiZhang</code>。如果更习惯绿色便携包，也可以下载<a href="/static/downloads/ZhiHuiZhang-v0.17-Windows-portable.zip" download>便携压缩包</a>（解压后运行其中的 <code>ZhiHuiZhang.exe</code>）。手机端客户端仍在准备中，可先用手机浏览器打开网页版。</p>
+    <p class="preview-note"><strong>安卓预览版说明：</strong>预览测试版 · 非正式版 · 与网页手机端界面一致（WebView 套壳，需联网访问线上服务）· 安装需允许未知来源。正式版仍在打磨中，欢迎试用并反馈问题。</p>
+    <p class="download-note">Windows 版为单文件可执行程序：下载后直接双击 <code>ZhiHuiZhang.exe</code> 即可运行，无需解压（基于系统 WebView2，界面与网页版一致）；账本与配置保存在 <code>%APPDATA%\ZhiHuiZhang</code>。如果更习惯绿色便携包，也可以下载<a href="/static/downloads/ZhiHuiZhang-v0.17-Windows-portable.zip" download>便携压缩包</a>（解压后运行其中的 <code>ZhiHuiZhang.exe</code>）。手机端预览版已提供下载（非正式版），安卓用户可安装上方 APK 预览体验；iOS 仍在准备中，可先用手机浏览器打开网页版。</p>
   </main>
 </body>
 </html>

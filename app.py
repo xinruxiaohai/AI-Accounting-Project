@@ -290,6 +290,7 @@ AUTH_PUBLIC_PATHS = {
     "/api/access/config",
     "/api/access/verify",
     "/api/version",
+    "/api/app-update",
     # v0.15：页面顶部跑马灯。登录页 / 注册页同样要显示，未登录也必须能取。
     "/api/notices/active_temp",
     # v0.14.2：这个接口要自己给「非管理员」返回 403 + 指定提示语，
@@ -5229,9 +5230,51 @@ def admin_users():
 # v0.16.52 APP_VERSION_FALLBACK / detect_version 已迁至 admin_guard.py，见顶部 import。
 
 
-@app.route("/api/version")
+# 公开的版本信息接口：桌面端本地页面 / 手机预览版需要跨域读取线上更新信息
+_PUBLIC_VERSION_API_PATHS = frozenset({"/api/version", "/api/app-update"})
+
+# 关于页「检查更新」展示的更新说明（改版本时同步维护）
+APP_UPDATE_NOTES = "修复账单明细表格底部留白；新增手机端预览版与版本检查。"
+APP_UPDATE_PUBLISHED_AT = "2026-12-22"
+
+
+def _app_update_payload():
+    return {
+        "version": detect_version(),
+        "notes": APP_UPDATE_NOTES,
+        "published_at": APP_UPDATE_PUBLISHED_AT,
+        "downloads": {
+            "windows_exe": "/static/downloads/ZhiHuiZhang.exe",
+            "windows_zip": "/static/downloads/ZhiHuiZhang-v0.17-Windows-portable.zip",
+            "android_preview": "/static/downloads/ZhiHuiZhang-v0.17-Android-preview.apk",
+            "downloads_page": "/static/downloads.html",
+        },
+    }
+
+
+@app.after_request
+def _add_public_version_cors(response):
+    """给 /api/version 与 /api/app-update 加 CORS，允许桌面端/手机端跨域检查更新。"""
+    if request.path in _PUBLIC_VERSION_API_PATHS:
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization"
+        response.headers["Access-Control-Max-Age"] = "600"
+    return response
+
+
+@app.route("/api/version", methods=["GET", "OPTIONS"])
 def api_version():
+    if request.method == "OPTIONS":
+        return "", 204
     return jsonify(version=detect_version())
+
+
+@app.route("/api/app-update", methods=["GET", "OPTIONS"])
+def api_app_update():
+    if request.method == "OPTIONS":
+        return "", 204
+    return jsonify(_app_update_payload())
 
 
 # ---------------- 导出 CSV / 拖拽排序 ----------------
