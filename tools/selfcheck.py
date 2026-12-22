@@ -82,13 +82,13 @@ def check_version():
             break
     sw = open(os.path.join(ROOT, "static", "service-worker.js"), encoding="utf-8").read()
     Q = chr(34) + chr(39)  # 引号字符类 "'
-    for key, pat in (("CACHE_NAME", "CACHE_NAME\\s*=\\s*[" + Q + "][^\"']*?([\\d]+\\.[\\d]+\\.[\\d]+(?:\\.[\\d]+)?)[" + Q + "]"),
+    for key, pat in (("CACHE_NAME", "CACHE_NAME\\s*=\\s*[" + Q + "][^\"']*?([\\d]+\\.[\\d]+(?:\\.[\\d]+)?)[" + Q + "]"),
                      ("ASSET_VERSION", "ASSET_VERSION\\s*=\\s*[" + Q + "]([\\d.]+)[" + Q + "]")):
         mm = re.search(pat, sw)
         if mm:
             srcs[key] = mm.group(1)
     tpl = open(os.path.join(ROOT, "templates", "index.html"), encoding="utf-8").read()
-    vers = set(re.findall(r'\?v=([\d]+\.[\d]+\.[\d]+(?:\.[\d]+)?)', tpl))
+    vers = set(re.findall(r'\?v=([\d]+\.[\d]+(?:\.[\d]+)?)', tpl))
     srcs["index.html?v"] = ",".join(sorted(vers))
     versions = set(v for v in srcs.values() if v)
     # index.html 可能含历史资源版本，只要求核心三处一致

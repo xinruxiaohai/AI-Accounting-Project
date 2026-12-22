@@ -1098,3 +1098,18 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **实测（1440×900，`probe-interact-01668.py`，改前 → 改后）**：`page:assets` Task 465→121.5ms（Recalc 234→7.2ms）；`page:home` 224→143.5ms（Recalc 134→7.7ms）；`page:charts` 232→149.1ms（Recalc 70→10ms）；`page:bills` 309→318ms（Recalc 44→31.7ms，剩余以软件渲染下的绘制/布局为主）；`modal:open-record` 212→170.7ms（Recalc 71→15.5ms）；`modal:close-record` 154→96.1ms；`modal:open-settings` 173→138.6ms；`search:type` 271→233.2ms；`search:clear` 123→128.5ms（含重渲染）。逐页空闲 5s 不变（home 171ms / bills 115ms / charts 103ms / assets 70ms / calendar 49ms / profile 64ms，rAF 3 次以内）。
 - **验证**：`verify-01668.py` 29 项全 PASS（增量首屏/滚到底 DOM 逐字节一致/折叠展开/点行开详情/切账户重置/批量栏/原图遮罩 1285/手机 FAB、搜索、账户栈、期间面板、批量、设置子页、弹窗状态类，桌面与手机 0 JS 错误）；`qa-desktop-01663.py` 16 项全 PASS；`qa-mobile-01663.py` FAILS: []；`qa-account-default-01665.py` 14 项全 PASS；`probe-desktop-dialogs.py` 弹窗定尺恒 1.544；`pytest` 98 passed；`node --check` 全通过；`selfcheck --only version` PASS。
 - **版本与安装包**：四处 bump `v0.16.68`；重封装单文件 `ZhiHuiZhang.exe`（66,126,740 字节，sha256 `9e16562d…f668dc`）与 `ZhiHuiZhang-v0.16.68-Windows-portable.zip`（66,174,789 字节，sha256 `86a4f159…037f33c`）；打包版冒烟 `/api/version=v0.16.68`、`/health=good`，内嵌 `downloads.html` 指向 `v0.16.68` 便携包，6 个改动静态资源 sha256 与仓库一致。
+
+
+## v0.17（2026-12-22 · 图表页滚动联动 + 手机时间段紧凑化 + 后端连接池）
+
+- **起因**：用户要求「图表页面滑动时旁边的图表类型选择栏随之高亮；手机端同样调整，并把手机端时间段选择按钮做小；严格检查前后端优化空间，后端自己改、前端先告知；作为 v0.17 发布并同步桌面端」。
+- **图表页滚动联动**（`static/charts-v013.js`）：新增 scroll spy —— 桌面监听 `#page-charts .chart-main`、手机监听 `.main`（`passive: true`），卡片顶部越过判定线即更新 `.chart-subnav [data-chart-section]` 高亮并写入 `storeSection`；手机判定线取吸顶 `.chart-subnav` 底边 + 16px，桌面取容器顶部 + min(120px, 22% 高)；滚到底高亮 `summary`；点击子菜单后 320ms 程序化滚动锁内不回写、结束后强制校准；恢复页面 60ms 后按当前滚动位置同步。
+- **手机端时间段选择器缩小**（`static/overview-water.css`）：`≤768px` 下 `.chart-periods` 由整行 grid 改为居中 4 列 44px 胶囊（190×42），按钮 44×34（原整行宽×50px 高），触控命中区仍由 `touch-target-v031.css` 的 `::after` 保底 44px；`.chart-nav` 仍占满整行。
+- **后端优化**：
+  - `database.py` 新增原生 sqlite3 进程内连接池（`_PooledConnection` / `_CONN_POOL_MAX=6`）：`get_conn()` 复用空闲连接，`close()` 改为回滚未提交事务后归还；已归还连接再访问抛 `ProgrammingError`（与原生关闭一致）；`check_same_thread=False` 但同一时刻只租借给一个调用方；切换 `DB_PATH` 自动丢弃旧连接；MySQL/SQLAlchemy 分支不变。每次新建连接首条查询实测线上 Linux 约 1.47ms、Windows 约 4.4ms，复用后约 0.01ms。
+  - 本地 5108 预览实测（改前 → 改后）：`/api/version` 6.7→1.5ms、`/api/accounts` 11.7→1.5ms、`/api/categories` 13→2.0ms、`/api/notifications` 12~18→2.1ms、`/api/records` 19.5→8~10ms、`/api/invest/overview` 22→2.0ms；120 并发请求 2.07s 全部 200。
+  - `app.py` `/api/records` 透传 `?limit=N`（`database.list_records` 原本已支持 SQL LIMIT，路由此前未接），非法值 400，`limit<=0` 等价不传。
+  - 新增 `tests/test_conn_pool_v017.py` 6 项：复用同一连接、未提交回滚、`with conn` 提交、关闭后 `ProgrammingError`、池上限、`limit` 透传。
+- **前端优化排查（仅告知用户，本版未改动）**：`three.min.js`（654KB）+ `mascot3d.js` 全站同步加载；`script.js` 821KB 单文件同步加载；首页引用 75 个 `<link>` + 56 个 `<script>`；18 个 CSS 仍含 `:has()`（action-controls 11 / style.css 10 / record-keypad 9 / overview-water 7 等）；`html2canvas.min.js` 全站加载但仅月度结单用。
+- **验证**：`pytest` 104 passed（原 98 + 新增 6）；`node --check` 通过；`tools/selfcheck.py --only version` PASS（版本正则放宽为支持两段式 `v0.17`）；`probe-charts-017.py` 桌面+手机全 PASS（手机时间段 190×42 / 按钮 44×34）；`verify-01668.py` 29 项全 PASS；`qa-desktop-01663.py` / `qa-mobile-01663.py` / `qa-account-default-01665.py` FAILS: []；`probe-desktop-dialogs.py` 弹窗定尺恒 1.544。
+- **版本与安装包**：四处 bump `v0.17`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 119 处 `?v=`、`static/downloads.html`）；重封装单文件 `ZhiHuiZhang.exe`（66,130,986 字节，sha256 `db6c037c4542…44d642`）与 `ZhiHuiZhang-v0.17-Windows-portable.zip`（66,179,061 字节，sha256 `9ca0e7e98c5b…c1b84d`），删除旧 v0.16.68 便携包；打包版冒烟 `/api/version=v0.17`、`/health=good`、`downloads.html` 指向 v0.17 便携包、4 个静态资源 sha256 与仓库一致。

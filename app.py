@@ -4863,7 +4863,20 @@ def list_records():
         except (TypeError, ValueError):
             return jsonify(error="parent_id 必须是整数"), 400
 
-    rows = database.list_records(account, category_id, parent_id)
+    limit = request.args.get("limit")
+    if limit is not None and str(limit).strip():
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            return jsonify(error="limit 必须是整数"), 400
+        if limit <= 0:
+            limit = None
+    else:
+        limit = None
+
+    # v0.17：database.list_records 早已支持 SQL 层 LIMIT，这里把 ?limit=N 透传下来，
+    # 不传时行为与之前完全一致（返回全部）。
+    rows = database.list_records(account, category_id, parent_id, limit)
     return jsonify(
         count=len(rows),
         account=account,

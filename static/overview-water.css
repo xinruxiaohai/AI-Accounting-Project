@@ -297,19 +297,30 @@ html:is([data-mode="dark"], [data-theme="dark"]) .overview-wave {
     outline-offset: -2px;
   }
 
-  #page-charts .chart-toolbar > :is(.chart-periods, .chart-nav) {
+  #page-charts .chart-toolbar > .chart-nav {
     width: 100% !important;
   }
 
+  /* v0.17：手机端时间段选择器收小 —— 不再拉满整行，改成居中的紧凑胶囊
+     （4 枚 44×34 按钮 + 3px 内边距 + 2px 间距 = 188×40，原为整行宽×50），
+     触控命中区仍由 touch-target-v031.css 的 ::after 保底 44px 高。 */
   #page-charts .chart-periods {
-    display: grid !important;
+    display: inline-grid !important;
+    grid-template-columns: repeat(4, 44px) !important;
     gap: 2px !important;
     padding: 3px !important;
+    width: auto !important;
+    align-self: center !important;
   }
 
   #page-charts .chart-period-btn {
-    width: 100% !important;
-    min-height: 44px !important;
+    width: 44px !important;
+    min-width: 44px !important;
+    min-height: 34px !important;
+    height: 34px !important;
+    padding: 0 !important;
+    font-size: 12.5px !important;
+    line-height: 1 !important;
   }
 
   #page-charts .chart-nav {

@@ -119,6 +119,124 @@
     });
   }
 
+  /* ============ v0.17：滚动联动子菜单高亮（scroll spy） ============ */
+  var spyBound = false;
+  var spyRaf = 0;
+  var spySettleTimer = 0;
+  var spyProgrammatic = false;
+  var spyCurrent = "";
+
+  function spyScrollContainer() {
+    var main = document.querySelector("#page-charts .chart-main");
+    if (main && main.scrollHeight > main.clientHeight + 4) {
+      return main;
+    }
+    var outer = document.querySelector(".main");
+    if (outer && outer.scrollHeight > outer.clientHeight + 4) {
+      return outer;
+    }
+    return main || outer;
+  }
+
+  function spyLine(container) {
+    var rect = container.getBoundingClientRect();
+    if (window.matchMedia && window.matchMedia("(max-width: 768px)").matches) {
+      var subnav = document.querySelector("#page-charts .chart-subnav");
+      var navRect = subnav ? subnav.getBoundingClientRect() : null;
+      if (navRect && navRect.height > 0 && navRect.bottom > rect.top) {
+        return Math.max(rect.top, navRect.bottom) + 16;
+      }
+    }
+    return rect.top + Math.min(120, rect.height * 0.22);
+  }
+
+  function computeSectionFromScroll() {
+    var page = $("page-charts");
+    if (!page || !page.classList.contains("active")) {
+      return "";
+    }
+    var container = spyScrollContainer();
+    if (!container) {
+      return "";
+    }
+    if (container.scrollTop + container.clientHeight >= container.scrollHeight - 6) {
+      return SECTION_LIST[SECTION_LIST.length - 1];
+    }
+    var line = spyLine(container);
+    var active = SECTION_LIST[0];
+    for (var i = 0; i < SECTION_LIST.length; i++) {
+      var card = cardOfSection(SECTION_LIST[i]);
+      if (!card) {
+        continue;
+      }
+      if (card.getBoundingClientRect().top <= line) {
+        active = SECTION_LIST[i];
+      }
+    }
+    return active;
+  }
+
+  function syncSectionFromScroll(force) {
+    var section = computeSectionFromScroll();
+    if (!section) {
+      return false;
+    }
+    if (!force && section === spyCurrent) {
+      return true;
+    }
+    spyCurrent = section;
+    syncSectionButtons(section);
+    storeSection(section);
+    return true;
+  }
+
+  function scheduleSpySync(force) {
+    if (spyRaf) {
+      return;
+    }
+    spyRaf = window.requestAnimationFrame(function () {
+      spyRaf = 0;
+      syncSectionFromScroll(!!force);
+    });
+  }
+
+  function onChartScroll() {
+    if (!spyBound) {
+      return;
+    }
+    if (spyProgrammatic) {
+      window.clearTimeout(spySettleTimer);
+      spySettleTimer = window.setTimeout(function () {
+        spyProgrammatic = false;
+        scheduleSpySync(true);
+      }, 140);
+      return;
+    }
+    scheduleSpySync(false);
+  }
+
+  function bindScrollSpy() {
+    if (spyBound) {
+      return;
+    }
+    spyBound = true;
+    [
+      document.querySelector("#page-charts .chart-main"),
+      document.querySelector(".main"),
+    ].forEach(function (el) {
+      if (el && typeof el.addEventListener === "function") {
+        el.addEventListener("scroll", onChartScroll, { passive: true });
+      }
+    });
+    window.addEventListener(
+      "resize",
+      function () {
+        scheduleSpySync(false);
+      },
+      { passive: true }
+    );
+  }
+
   /**
    * 取当前主题下的语义色：支出红 / 收入绿 / 结余灰。
    * 必须在每次渲染时调用（不能在本 IIFE 顶层读死），否则切主题后颜色不跟着变。
@@ -3882,8 +4000,11 @@
     // X1：资金流向「自动 / 桑基 / 雷达」按钮高亮
     ensureFlowButtons();
     syncFlowModeButtons();
-    // B3-01：进页面 / 重绘时温和恢复上次选中的子菜单高亮（不强制滚动，避免打断阅读）
-    syncSectionButtons(readStoredSection());
+    // v0.17：滚动联动 —— 页面可见时按当前滚动位置高亮，与可见卡片保持一致
+    spyCurrent = "";
+    if (!syncSectionFromScroll(true)) {
+      syncSectionButtons(readStoredSection());
+    }
     // v0.16.20（F9）：记下本次渲染用的断点档位（resize 时据此判断要不要整页重绘）
     pageState.narrow = isNarrowScreen();
     // v0.16.20（F9）：翻页 / 换周期后若洞察数据还停在上一页，异步补拉再重绘一次
@@ -3991,6 +4112,11 @@
       } else {
         renderAll();
       }
+      // v0.17：渲染完成后按实际滚动位置校准子菜单高亮
+      window.setTimeout(function () {
+        spyCurrent = "";
+        syncSectionFromScroll(true);
+      }, 60);
       // 人格源节点由 dashboard-v017.js 异步写入，挂一次轮询重试兜住时序
       schedulePersonaRetry();
     } catch (error) {
@@ -4223,6 +4349,13 @@
         var section = subnavButton.getAttribute("data-chart-section");
         syncSectionButtons(section);
         // B3-01：切完定位 + 目标卡片短暂高亮，并记住这次选择（下次进页面温和恢复）
+        spyCurrent = section;
+        spyProgrammatic = true;
+        window.clearTimeout(spySettleTimer);
+        spySettleTimer = window.setTimeout(function () {
+          spyProgrammatic = false;
+          scheduleSpySync(true);
+        }, 320);
         scrollToCard(section);
         flashCard(cardOfSection(section));
         storeSection(section);
@@ -4287,6 +4420,9 @@
         attributeFilter: ["data-theme", "data-mode"],
       });
     }
+
+    // v0.17：滚动联动子菜单高亮
+    bindScrollSpy();
 
     if (typeof window.addEventListener === "function") {
       window.addEventListener("records:changed", function () {
