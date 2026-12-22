@@ -25,6 +25,12 @@
   }
 
   function syncModal() {
+    var open = !!doc.querySelector(".modal.show, .modal.in");
+    /* v0.16.68：桌面端也维护 zhz-modal-show，替代 style.css / fab-stack-v031.css 里的
+       body:has(.modal.show) —— :has() 会让每次弹窗开关都把整棵 BODY 子树标记为待重算。 */
+    if (body.classList.contains("zhz-modal-show") !== open) {
+      body.classList.toggle("zhz-modal-show", open);
+    }
     if (!isMobile()) {
       /* v0.16.66：桌面端没有该类时绝不调用 classList.remove —— 对不存在的 class
          调用 remove() 仍会改写 body 的 class 属性并触发本文件的 MutationObserver，
@@ -34,7 +40,6 @@
       }
       return false;
     }
-    var open = !!doc.querySelector(".modal.show, .modal.in");
     if (body.classList.contains(MODAL_CLASS) !== open) {
       body.classList.toggle(MODAL_CLASS, open);
     }
@@ -117,6 +122,10 @@
   }
   window.addEventListener("focusin", syncAll, { passive: true });
   window.addEventListener("focusout", syncAll, { passive: true });
+  /* 弹窗事件（冒泡到 document）第一时间同步 zhz-modal-show，不依赖 class 观察器时序 */
+  ["show.bs.modal", "shown.bs.modal", "hide.bs.modal", "hidden.bs.modal"].forEach(function (name) {
+    doc.addEventListener(name, requestSyncModal, true);
+  });
 
   syncAll();
 

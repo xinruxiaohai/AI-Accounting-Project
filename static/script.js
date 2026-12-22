@@ -2485,6 +2485,8 @@ function clearDetail() {
   $("detail-title").textContent = "账户流水";
   $("quick-add-btn").disabled = true;
   $("account-records").innerHTML = feedEmptyHtml("先在上方点一个账户，这里会显示它的流水");
+  accountFeedShown = 0;
+  accountFeedCarry = null;
   renderAccountBalanceCard();
 }
 
@@ -2516,7 +2518,7 @@ async function selectAccount(name) {
   try {
     const data = await api("/api/records?account=" + encodeURIComponent(name));
     state.detailRecords = data.records || [];
-    renderAccountRecords();
+    renderAccountRecords({ reset: true });
   } finally {
     finish();
   }
@@ -2988,10 +2990,12 @@ function updateBatchBar() {
   }
   if (!state.batchMode) {
     bar.hidden = true;
+    document.body.classList.remove("zhz-batch-open");
     return;
   }
   const count = state.batchMode === "accounts" ? state.batchAccountNames.length : state.batchRecordIds.length;
   bar.hidden = false;
+  document.body.classList.add("zhz-batch-open");
   $("batch-bar-count").textContent = "已选 " + count + " 项";
   $("batch-category-btn").hidden = state.batchMode !== "records";
   $("batch-delete-btn").disabled = count === 0;
@@ -4619,10 +4623,13 @@ function feedGroupsHtml(records, snapshots, options) {
   if (!records.length) {
     return feedEmptyHtml(options.emptyHint || "这里还没有账单");
   }
+  // v0.16.68：分段渲染支持——aggregateRecords 用全量账单算年/月/日汇总（分段时表头金额不缩水），
+  // carry / carryOut 把上一段末尾的 年/月/日 游标带进下一段，跨段不重复输出表头。
+  const aggregate = options.aggregateRecords || records;
   const monthTotals = new Map();
   const dayTotals = new Map();
   const yearTotals = new Map();
-  records.forEach(function (record) {
+  aggregate.forEach(function (record) {
     const key = dateKeyOf(record);
     const monthKey = key.slice(0, 7);
     const yearKey = key.slice(0, 4);
@@ -4644,12 +4651,13 @@ function feedGroupsHtml(records, snapshots, options) {
   });
 
   let html = "";
-  let currentYear = "";
-  let currentMonth = "";
-  let currentDay = "";
-  let yearCollapsed = false;
-  let monthCollapsed = false;
-  let dayCollapsed = false;
+  const carry = options.carry || null;
+  let currentYear = carry ? carry.year || "" : "";
+  let currentMonth = carry ? carry.month || "" : "";
+  let currentDay = carry ? carry.day || "" : "";
+  let yearCollapsed = currentYear ? isCollapsed(LS_FEED_COLLAPSE, "year:" + currentYear) : false;
+  let monthCollapsed = currentMonth ? isCollapsed(LS_FEED_COLLAPSE, "month:" + currentMonth) : false;
+  let dayCollapsed = currentDay ? isCollapsed(LS_FEED_COLLAPSE, "day:" + currentDay) : false;
 
   records.forEach(function (record) {
     const key = dateKeyOf(record);
@@ -4707,6 +4715,11 @@ function feedGroupsHtml(records, snapshots, options) {
     html += feedRowHtml(record, snapshots, options);
   });
 
+  if (options.carryOut) {
+    options.carryOut.year = currentYear;
+    options.carryOut.month = currentMonth;
+    options.carryOut.day = currentDay;
+  }
   return html;
 }
 
@@ -5094,23 +5107,148 @@ function accountRowHtml(record) {
   );
 }
 
-function renderAccountRecords() {
+/* v0.16.68：账户流水增量渲染。
+   旧实现一次性把该账户全部流水塞进 #account-records（线上账户 500+ 条 ≈ 6000 节点），
+   每次切到资产页这些节点都要重新算样式（桌面实测单次样式重算约 230ms）。
+   现在首屏只渲染 24 条左右（按天边界对齐），滚到接近底部再追加下一批；
+   表头汇总仍按全量账单计算、跨段不重复表头，外观与滚动体验和旧版一致。 */
+const ACCOUNT_FEED_STEP = 24;
+let accountFeedShown = 0;
+let accountFeedCarry = null;
+let accountFeedScrollBound = false;
+
+function accountFeedSentinel() {
+  return document.getElementById("account-feed-sentinel");
+}
+
+function removeAccountFeedSentinel() {
+  const old = accountFeedSentinel();
+  if (old && old.parentNode) {
+    old.parentNode.removeChild(old);
+  }
+}
+
+function accountFeedEndIndex(records, from, limit) {
+  let end = Math.min(records.length, from + limit);
+  if (end < records.length) {
+    const lastDay = dateKeyOf(records[end - 1]);
+    while (end < records.length && dateKeyOf(records[end]) === lastDay) {
+      end += 1;
+    }
+  }
+  return end;
+}
+
+function accountFeedSentinelHtml(shown, total) {
+  return '<div class="feed-sentinel" id="account-feed-sentinel">' + sentinelText(shown, total) + "</div>";
+}
+
+function appendAccountRecordsChunk() {
+  const box = $("account-records");
+  const records = state.detailRecords || [];
+  if (!box || accountFeedShown >= records.length) {
+    removeAccountFeedSentinel();
+    return;
+  }
+  const end = accountFeedEndIndex(records, accountFeedShown, ACCOUNT_FEED_STEP);
+  const carryOut = {};
+  const html = feedGroupsHtml(records.slice(accountFeedShown, end), balanceSnapshots(records), {
+    aggregateRecords: records,
+    carry: accountFeedCarry,
+    carryOut: carryOut,
+    emptyHint: "这个账户还没有流水",
+  });
+  removeAccountFeedSentinel();
+  box.insertAdjacentHTML(
+    "beforeend",
+    html + (end < records.length ? accountFeedSentinelHtml(end, records.length) : "")
+  );
+  accountFeedCarry = carryOut;
+  accountFeedShown = end;
+}
+
+function fillAccountFeedViewport() {
+  const box = $("account-records");
+  const records = state.detailRecords || [];
+  if (!box || !box.clientHeight || box.hidden) {
+    return;
+  }
+  let guard = 0;
+  while (
+    accountFeedShown < records.length &&
+    box.scrollHeight <= box.clientHeight + 80 &&
+    guard < 8
+  ) {
+    appendAccountRecordsChunk();
+    guard += 1;
+  }
+}
+
+function bindAccountFeedScroll() {
+  if (accountFeedScrollBound) {
+    return;
+  }
   const box = $("account-records");
   if (!box) {
     return;
   }
+  accountFeedScrollBound = true;
+  box.addEventListener(
+    "scroll",
+    function () {
+      if (accountFeedShown >= (state.detailRecords || []).length) {
+        return;
+      }
+      if (box.scrollTop + box.clientHeight >= box.scrollHeight - 240) {
+        appendAccountRecordsChunk();
+      }
+    },
+    { passive: true }
+  );
+}
 
-  if (!state.detailRecords.length) {
+function renderAccountRecords(options) {
+  const box = $("account-records");
+  if (!box) {
+    return;
+  }
+  const records = state.detailRecords || [];
+
+  if (!records.length) {
+    accountFeedShown = 0;
+    accountFeedCarry = null;
     box.innerHTML = feedEmptyHtml("这个账户还没有流水");
     return;
   }
 
+  if (options && options.reset) {
+    accountFeedShown = 0;
+    accountFeedCarry = null;
+  }
+  if (!accountFeedShown) {
+    accountFeedShown = accountFeedEndIndex(records, 0, ACCOUNT_FEED_STEP);
+  }
+  accountFeedShown = Math.min(accountFeedShown, records.length);
+
   // 旧版：月表头 → 日表头 → 流水行；右侧金额带当时余额快照
   // v0.13.2：默认全展开（不读历史缓存），但点表头仍可收起 / 再展开，会话内保持
-  const snapshots = balanceSnapshots(state.detailRecords);
-  box.innerHTML = feedGroupsHtml(state.detailRecords, snapshots, {
-    empty: "这个账户还没有流水",
+  const snapshots = balanceSnapshots(records);
+  const carryOut = {};
+  const html = feedGroupsHtml(records.slice(0, accountFeedShown), snapshots, {
+    aggregateRecords: records,
+    carryOut: carryOut,
+    emptyHint: "这个账户还没有流水",
   });
+  accountFeedCarry = carryOut;
+  box.innerHTML =
+    html +
+    (accountFeedShown < records.length ? accountFeedSentinelHtml(accountFeedShown, records.length) : "");
+  bindAccountFeedScroll();
+  if (typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(fillAccountFeedViewport);
+  } else {
+    fillAccountFeedViewport();
+  }
 }
 
 async function loadRecords() {
@@ -7796,6 +7934,10 @@ function playPageEnterAnimation(pageName, replay) {
 
 function switchPage(page) {
   const target = PAGE_TITLES[page] ? page : "home";
+  // v0.16.68：当前页写进 body class，替代 CSS 里的 body:has(#page-xxx.active)。
+  // :has() 会让每次切页把整棵 BODY 子树（实测 7000+ 节点）标记为待重算（样式重算 230ms+）。
+  document.body.classList.toggle("zhz-page-bills", target === "bills");
+  document.body.classList.toggle("zhz-page-assets", target === "assets");
   if (!$("page-" + target)?.classList.contains("active")) closeFab();
   $("page-title").textContent = PAGE_TITLES[target];
 
@@ -7858,6 +8000,11 @@ function switchPage(page) {
   // 首页从隐藏变回可见时 ECharts 需要重新量一次容器宽度
   if (target === "home") {
     window.setTimeout(resizeCharts, 40);
+  }
+
+  // 资产页可见后，若增量渲染的流水不足一屏，补到能滚动为止
+  if (target === "assets") {
+    window.setTimeout(fillAccountFeedViewport, 60);
   }
 
   // v0.16：账小幽的主动问候（同页 10 分钟一次、全局每小时 8 条，可在设置里关掉）
@@ -8267,10 +8414,11 @@ function initGlobalSearchPopover() {
     }
   });
 
-  window.addEventListener("resize", positionSearchPopover);
-  window.addEventListener("scroll", positionSearchPopover, true);
-  window.visualViewport?.addEventListener("resize", positionSearchPopover);
-  window.visualViewport?.addEventListener("scroll", positionSearchPopover);
+  window.addEventListener("resize", positionSearchPopover, { passive: true });
+  // v0.16.68：捕获阶段滚动监听改 passive，避免每次滚动都走阻塞式事件路径
+  window.addEventListener("scroll", positionSearchPopover, { capture: true, passive: true });
+  window.visualViewport?.addEventListener("resize", positionSearchPopover, { passive: true });
+  window.visualViewport?.addEventListener("scroll", positionSearchPopover, { passive: true });
   const searchBox = input.closest(".topbar-search");
   if (searchBox && typeof ResizeObserver === "function") {
     new ResizeObserver(positionSearchPopover).observe(searchBox);
@@ -8423,6 +8571,7 @@ function openFab() {
     return;
   }
   fab.classList.add("is-open");
+  document.body.classList.add("zhz-fab-open");
   $("fab-actions")?.removeAttribute("inert");
   $("fab-actions")?.setAttribute("aria-hidden", "false");
   const ball = $("fab-ball");
@@ -8446,6 +8595,7 @@ function closeFab() {
     return;
   }
   fab.classList.remove("is-open");
+  document.body.classList.remove("zhz-fab-open");
   const actions = $("fab-actions");
   if (actions?.contains(document.activeElement)) {
     $("fab-ball")?.focus({ preventScroll: true });
@@ -9100,6 +9250,8 @@ function openImagePreview(url) {
       overflow: document.body.style.overflow,
     };
     imagePreviewModal.show();
+    // v0.16.68：给 body 挂状态类，替代 CSS 里的 body:has(#image-preview-modal.show)
+    document.body.classList.add("zhz-image-preview-open");
     /* ------------------------------------------------------------------
      * v0.16.23.2（U12）：原图必须压在账单详情之上。
      * Bootstrap 5.3 不像 BS4 那样给第二个 modal 递增 z-index（都是 1055），
@@ -9133,6 +9285,7 @@ function openImagePreview(url) {
         // 关闭后清掉内联值，回到 CSS 默认，避免影响下一次/其它弹窗
         previewElement.addEventListener("hidden.bs.modal", function () {
           previewElement.style.zIndex = "";
+          document.body.classList.remove("zhz-image-preview-open");
           // 底下还有弹窗开着（通常是账单详情）→ 把背景滚动锁恢复回去
           const lock = previewElement.__zhzBodyLock;
           if (lock && lock.open && document.querySelector(".modal.show")) {
@@ -17223,7 +17376,14 @@ function bindV010Events() {
   const periodToggle = $("bills-period-toggle");
   if (filterToggle && periodToggle) {
     const mobile = window.matchMedia("(max-width: 768px)");
-    const closePeriod = function () { periodToggle.setAttribute("aria-expanded", "false"); };
+    const billsPageEl = $("page-bills");
+    // v0.16.68：把「期间面板展开」同步成 #page-bills.is-period-open，
+    // 替代 CSS 里的 #page-bills:has(#bills-period-toggle[aria-expanded="true"])。
+    const setPeriodExpanded = function (expanded) {
+      periodToggle.setAttribute("aria-expanded", String(expanded));
+      if (billsPageEl) billsPageEl.classList.toggle("is-period-open", !!expanded);
+    };
+    const closePeriod = function () { setPeriodExpanded(false); };
     const syncControls = function () {
       setBillsFilterOpen(!mobile.matches);
       closePeriod();
@@ -17255,7 +17415,7 @@ function bindV010Events() {
     periodToggle.addEventListener("click", function () {
       const next = periodToggle.getAttribute("aria-expanded") !== "true";
       setBillsFilterOpen(false);
-      periodToggle.setAttribute("aria-expanded", String(next));
+      setPeriodExpanded(next);
     });
     $("bills-tree")?.addEventListener("click", function (event) {
       const chosen = event.target.closest("[data-bills-all], [data-bills-month]");

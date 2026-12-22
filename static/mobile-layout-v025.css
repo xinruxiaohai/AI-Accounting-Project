@@ -1391,7 +1391,7 @@
    * 收起菜单后选择器不再命中，自动恢复可点（不需要 JS 介入）。
    * :has() 由 Edge 158 / Chromium 105+ 原生支持，本机 Edge 可用。
    * ------------------------------------------------------------------ */
-  body.mascot-off:has(#fab.is-open) #mobile-tabbar #mtab-add-record {
+  body.mascot-off.zhz-fab-open #mobile-tabbar #mtab-add-record {
     opacity: 0 !important;
     pointer-events: none !important;
   }
@@ -1497,7 +1497,7 @@
   }
 
   /* 菜单展开时加号让位，避免挡住左上扇形的四入口按钮 */
-  body.mascot-off:has(#fab.is-open) #mobile-tabbar #mtab-add-record {
+  body.mascot-off.zhz-fab-open #mobile-tabbar #mtab-add-record {
     opacity: 0 !important;
     pointer-events: none !important;
   }

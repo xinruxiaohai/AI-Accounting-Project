@@ -15,7 +15,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  #app .topbar:has(.topbar-search.is-open) .topbar-user-name {
+  body.zhz-search-open #app .topbar .topbar-user-name {
     display: none;
   }
 

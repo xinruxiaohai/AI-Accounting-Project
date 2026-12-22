@@ -343,8 +343,9 @@
     state.fallbackTimer = 0;
 
     if (els.box) {
-      els.box.classList.remove("is-active", "is-open");
+      els.box.classList.remove("is-active", "is-open", "has-settings-tabs");
       els.box.setAttribute("aria-hidden", "true"); parkContainer();
+      doc.body.classList.remove("zhz-subpage-settings");
     }
 
     var host = state.customHost;
@@ -512,6 +513,12 @@
     void els.box.offsetWidth;
     els.box.style.transition = "";
     els.box.classList.add("is-open");
+    /* v0.16.68：用类名替代 CSS 里的 :has() —— #zhz-subpage-root.has-settings-tabs
+       对应原 #zhz-subpage-root:has(.settings-tabs)；body.zhz-subpage-settings 隐藏 #fab，
+       对应原 body:has(#zhz-subpage-root.is-open .settings-page-dialog) #fab。 */
+    var isSettings = !custom && !!modal && modal.id === "settings-modal";
+    els.box.classList.toggle("has-settings-tabs", isSettings);
+    doc.body.classList.toggle("zhz-subpage-settings", isSettings);
 
     var historyState = {
       zhzSubpage: HISTORY_VALUE,

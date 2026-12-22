@@ -1003,7 +1003,9 @@ html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-re
     display: none !important;
     margin: 0 !important;
   }
-  html body #page-bills:has(#bills-period-toggle[aria-expanded="true"]) #bills-period-panel {
+  /* v0.16.68：原 :has(#bills-period-toggle[aria-expanded="true"]) 换成 JS 维护的
+     #page-bills.is-period-open，避免账单页子树每次变动都重新评估 :has。 */
+  html body #page-bills.is-period-open #bills-period-panel {
     display: flex !important;
   }
   html body #page-bills .bills-table-panel { grid-area: list; }
@@ -1021,7 +1023,7 @@ html body #page-profile .profile-grid > .panel:is([data-card-action], #invest-re
 
 html body #page-profile #invest-return-card :is(.irr-main,.irr-sub) { display: none !important; }
 
-body:has(#fab.is-open) [data-bubble-kind="mascot"] { visibility: hidden; }
+body.zhz-fab-open [data-bubble-kind="mascot"] { visibility: hidden; }
 
 /* ==========================================================================
  * 18. 设计检查对比度修复（2026-12-19）

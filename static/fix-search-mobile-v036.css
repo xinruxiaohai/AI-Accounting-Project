@@ -143,7 +143,7 @@
     font-size: 16px !important;
   }
 
-  html body #app .topbar:has(.topbar-search.is-open) #page-title {
+  html body.zhz-search-open #app .topbar #page-title {
     flex-basis: 0 !important;
   }
 

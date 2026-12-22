@@ -1082,3 +1082,19 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **回归**：`pytest` 98 passed；`node --check` 通过；`selfcheck --only version` PASS；登录/遮罩/主题切换视觉复核无异常。
 - **版本与安装包**：四处 bump `v0.16.67`；重建单文件 `ZhiHuiZhang.exe`（66,122,963 字节，sha256 `9996a639…8a83`）与 `ZhiHuiZhang-v0.16.67-Windows-portable.zip`（66,170,999 字节，sha256 `16212e79…c227`）；线上部署并核验。
 
+## v0.16.68（2026-12-22 · 交互性能专项：移除高频 :has 整树重算 + 账户流水增量渲染）
+
+- **起因**：用户要求「把所有用户在使用的时候不必要的性能开销全部优化掉（不改变前端页面）再次优化一轮」。交互剖析（1440×900，1295 条账单 / 493 条账户流水）发现：切到资产页单次 `Task 465ms / Recalc 234ms`、首页 224ms（Recalc 134ms）、图表页 232ms、记账弹窗 212ms；Tracing 显示 `StyleRecalcInvalidationTracking` 大量 `Affected by :has()`（切资产页 258 次，节点 BODY）与整页 1146 节点反复重算。
+- **账户流水增量渲染**（`static/script.js`）：旧实现一次性把账户全部流水（线上 493 条 ≈ 5963 节点）塞进 `#account-records`。现在首屏只渲染 24 条（`ACCOUNT_FEED_STEP`，按天边界对齐 `accountFeedEndIndex`），滚到距底 240px 追加下一批；`feedGroupsHtml` 新增 `aggregateRecords`（年/月/日汇总仍按全量算）与 `carry/carryOut`（跨段不重复表头）；容器未满一屏时 `fillAccountFeedViewport` 自动补足；`renderAccountRecords({reset:true})` 切账户重置；清空详情 `clearDetail()` 同步复位。首屏 `#account-records` 节点 5963→301、整页 DOM 13729→8134；滚到底后的 DOM 与旧版全量渲染逐字节一致（312,689 字符）。
+- **移除高频 `body:has(...)`**：把切页/弹窗/搜索/批量模式等会随用户操作频繁切换的 CSS `:has()` 改为 JS 维护的 body 状态类，视觉与交互等价：
+  - `body.zhz-page-bills / .zhz-page-assets`（`switchPage`）；
+  - `body.zhz-fab-open`（`openFab/closeFab`）、`body.zhz-search-open`（手机搜索浮层 `mobile-assets-v0154.js`）、`body.zhz-account-open`（手机账户全栈 `mobile-stack-v0152.js`）、`body.zhz-batch-open`（`updateBatchBar`）、`body.zhz-modal-show`（`fab-stack-v031.js` `syncModal` + modal 事件）；
+  - 涉及 `action-controls.css`、`fab-stack-v031.css`、`fix-search-mobile-v036.css`、`mobile-finish.css`、`ledger-review.css`、`mobile-layout-v025.css`、`mobile-pill-v036.css`、`ui-v032.css`、`style.css`。
+- **其余后代型 `:has()` 收口**：
+  - `overview-water.css` 首页 `#page-home:not(:has(#mtc-home-tools:not([hidden])))` → `#page-home`（`#mtc-home-tools` 自 v0.16.34.15 起不再注入，恒为真）。这是首页数字补间每帧重算 1146 节点的根因：修复后切首页 700ms 内 12 次 1146 元素重算（~130ms）消失，只剩 resizeCharts / 农历定位几毫秒。
+  - `style.css`：`body:has(#image-preview-modal.show) > .modal-backdrop:last-child` → `body.zhz-image-preview-open`（`openImagePreview` 维护）；`body:has(#record-detail-modal.show) #correct-modal/#duplicate-modal` → 相邻兄弟 `#record-detail-modal.show ~ …`；`body:has(#zhz-subpage-root.is-open .settings-page-dialog) #fab` → `body.zhz-subpage-settings`（`zhz-subpage-v031.js` 开关维护）；`action-controls.css` 的 `#zhz-subpage-root:has(.settings-tabs)` → `#zhz-subpage-root.has-settings-tabs`。
+  - `ui-v032.css`：`#page-bills:has(#bills-period-toggle[aria-expanded="true"]) #bills-period-panel` → `#page-bills.is-period-open`（`setPeriodExpanded()` 同步 aria 与类）。
+- **其他**：全局搜索浮层的 resize/scroll/visualViewport 监听改 `{ passive: true }`；弹窗 `syncModal()` 在 modal 事件（show/shown/hide/hidden）时再同步一次，避免 Bootstrap 过渡期间状态类滞后。
+- **实测（1440×900，`probe-interact-01668.py`，改前 → 改后）**：`page:assets` Task 465→121.5ms（Recalc 234→7.2ms）；`page:home` 224→143.5ms（Recalc 134→7.7ms）；`page:charts` 232→149.1ms（Recalc 70→10ms）；`page:bills` 309→318ms（Recalc 44→31.7ms，剩余以软件渲染下的绘制/布局为主）；`modal:open-record` 212→170.7ms（Recalc 71→15.5ms）；`modal:close-record` 154→96.1ms；`modal:open-settings` 173→138.6ms；`search:type` 271→233.2ms；`search:clear` 123→128.5ms（含重渲染）。逐页空闲 5s 不变（home 171ms / bills 115ms / charts 103ms / assets 70ms / calendar 49ms / profile 64ms，rAF 3 次以内）。
+- **验证**：`verify-01668.py` 29 项全 PASS（增量首屏/滚到底 DOM 逐字节一致/折叠展开/点行开详情/切账户重置/批量栏/原图遮罩 1285/手机 FAB、搜索、账户栈、期间面板、批量、设置子页、弹窗状态类，桌面与手机 0 JS 错误）；`qa-desktop-01663.py` 16 项全 PASS；`qa-mobile-01663.py` FAILS: []；`qa-account-default-01665.py` 14 项全 PASS；`probe-desktop-dialogs.py` 弹窗定尺恒 1.544；`pytest` 98 passed；`node --check` 全通过；`selfcheck --only version` PASS。
+- **版本与安装包**：四处 bump `v0.16.68`；重封装单文件 `ZhiHuiZhang.exe`（66,126,740 字节，sha256 `9e16562d…f668dc`）与 `ZhiHuiZhang-v0.16.68-Windows-portable.zip`（66,174,789 字节，sha256 `86a4f159…037f33c`）；打包版冒烟 `/api/version=v0.16.68`、`/health=good`，内嵌 `downloads.html` 指向 `v0.16.68` 便携包，6 个改动静态资源 sha256 与仓库一致。

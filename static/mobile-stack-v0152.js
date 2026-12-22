@@ -215,6 +215,7 @@
        再瞬时置到 100%，下一帧交回 CSS 过渡滑到 0。 */
     el.panel.style.transition = "none";
     el.page.classList.add("is-account-open");
+    if (el.page && el.page.id === "page-assets") doc.body.classList.add("zhz-account-open");
     el.panel.style.transform = "translateX(100%)";
     void el.panel.offsetWidth;
     el.panel.style.transition = "";
@@ -262,6 +263,7 @@
       /* 动画结束后才切回 static：过渡期间必须保持 fixed，否则会瞬间跳回原位 */
       el.panel.style.transition = "none";
       el.page.classList.remove("is-account-open");
+      if (el.page.id === "page-assets") doc.body.classList.remove("zhz-account-open");
       el.panel.style.transform = "";
       void el.panel.offsetWidth;
       el.panel.style.transition = "";

@@ -20229,22 +20229,26 @@ html #page-charts #chart-cumulative-card .chart-canvas {
 }
 
 /* JS 未生效时的兜底：把「最后插入的那层遮罩」抬到一级弹窗之上、原图之下。
-   :has() 不支持时整条规则直接失效，退回 Bootstrap 默认值，不会比改之前更糟。 */
-body:has(#image-preview-modal.show) > .modal-backdrop:last-child {
+   v0.16.68：原 body:has(#image-preview-modal.show) 是后代 :has —— 全文档任何 DOM 变动
+   都会让 Blink 重新评估 body 的 :has 并把整棵子树标脏；改为由 openImagePreview()
+   维护 body.zhz-image-preview-open（打开加、关闭 removed）。 */
+body.zhz-image-preview-open > .modal-backdrop:last-child {
   z-index: 1285;
 }
 
 /* 二级弹窗：详情里再打开的（AI 纠错 / 10 分钟防重复提醒）必须盖住详情。
-   这两个弹窗 DOM 本来就在详情之后，这里把层级写死，避免以后有人调 DOM 顺序又踩同一个坑。 */
-body:has(#record-detail-modal.show) #correct-modal,
-body:has(#record-detail-modal.show) #duplicate-modal {
+   这两个弹窗 DOM 本来就在详情之后，这里把层级写死，避免以后有人调 DOM 顺序又踩同一个坑。
+   v0.16.68：body:has(...) 换成相邻兄弟选择器（三个弹窗都是 body 直接子元素），
+   效果一致且不再让 body 参与 :has 失效追踪。 */
+#record-detail-modal.show ~ #correct-modal,
+#record-detail-modal.show ~ #duplicate-modal {
   z-index: 1090;
 }
 
 /* 兜底：Bootstrap 5.3 关掉「叠在上层的那个弹窗」时会无条件撤掉 body 的 modal-open，
    哪怕底下还有弹窗开着（详情 → 原图，或相册 → 详情），背景就会重新可滚。
    只要还有 .modal.show 在，就把滚动锁住；正常路径下与 BS 的 modal-open 行为一致。 */
-body:has(.modal.show) {
+body.zhz-modal-show {
   overflow: hidden;
 }
 
@@ -21048,8 +21052,7 @@ body:is(
    宽度保持不变；关闭弹窗后规则失效，padding 自动回到原值。只在「真正被锁且原本可滚」的
    .page.active 上生效，不影响弹窗自身滚动，也不影响未锁定的页面。 */
 @media (min-width: 769px) {
-  body:is(.modal-open, .gold-modal-open, .irr-modal-open, .pp-open, .zhz-stack-open, .amm-modal-open, .amf-modal-open) .page.active,
-  body:has(.modal.show) .page.active {
+  body:is(.modal-open, .gold-modal-open, .irr-modal-open, .pp-open, .zhz-stack-open, .amm-modal-open, .amf-modal-open, .zhz-modal-show) .page.active {
     padding-right: 14px !important; /* 原 24px − 10px gutter 消失的补偿：保持内容区宽度不变 */
   }
 }
@@ -21424,8 +21427,10 @@ body:is(
 :is(#settings-modal, #zhz-subpage-root) .icon-picker .icon-preview-sample {
   padding-top: 5px;
 }
-/* The floating mascot belongs to the page beneath full-screen settings. */
-body:has(#zhz-subpage-root.is-open .settings-page-dialog) #fab {
+/* The floating mascot belongs to the page beneath full-screen settings.
+   v0.16.68：body:has(#zhz-subpage-root.is-open .settings-page-dialog) 改为
+   ZhzSubpage 打开设置子页时维护的 body.zhz-subpage-settings（避免 body :has）。 */
+body.zhz-subpage-settings #fab {
   visibility: hidden;
 }
 

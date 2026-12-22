@@ -164,7 +164,7 @@
      记账入口改由 FAB（#fab-ball）或顶栏提供；节点与点击逻辑均不改动。 */
   #mobile-tabbar.zhz-tabbar #mtab-add-record,
   body.mascot-off #mobile-tabbar.zhz-tabbar #mtab-add-record,
-  body.mascot-off:has(#fab.is-open) #mobile-tabbar.zhz-tabbar #mtab-add-record {
+  body.mascot-off.zhz-fab-open #mobile-tabbar.zhz-tabbar #mtab-add-record {
     position: relative !important;
     right: auto !important;
     left: auto !important;
@@ -204,7 +204,7 @@
   /* 放在中央键历史样式之后（同特异性靠后者胜），确保手机上真正不可见 */
   #mobile-tabbar.zhz-tabbar #mtab-add-record,
   body.mascot-off #mobile-tabbar.zhz-tabbar #mtab-add-record,
-  body.mascot-off:has(#fab.is-open) #mobile-tabbar.zhz-tabbar #mtab-add-record {
+  body.mascot-off.zhz-fab-open #mobile-tabbar.zhz-tabbar #mtab-add-record {
     display: none !important;
   }
 

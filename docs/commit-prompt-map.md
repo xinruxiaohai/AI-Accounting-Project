@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **360 次提交、58 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **361 次提交、59 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -213,3 +213,10 @@
 | --- | --- | --- | --- |
 | 本次提交 | fix(perf) | v0.16.67：`auth-v012.js` 登录页粒子背景 `loop()` 改为可停表（登录遮罩收起 / 标签页隐藏 / 画布不可见时 `cancelAnimationFrame` 不再预约下一帧，`showGate`/`hideGate`/`visibilitychange` 联动启停）并节流到 30fps；`eff-daynight-v036.css` 星点闪烁从逐个 SVG `.dn-star` 动画改为整个 `.dn-stars` 容器 opacity 呼吸（合成层，消除 60 次/秒主线程样式重算）；重建单文件 exe 与便携包 | 登录后空闲 5s：`TaskDuration` 0.125s→0.0008s、`RecalcStyleCount` 300→0、rAF 0；登录页 rAF 60fps→30fps 节流；`pytest` 98 passed；exe 冒烟 `/api/version=v0.16.67` |
 
+---
+
+## 13 交互性能专项：移除高频 :has 与账户流水增量渲染（v0.16.68，2026-12-22）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| 本次提交 | perf(web) | v0.16.68：`script.js` 账户流水改增量渲染（首屏 24 条按天对齐，滚动追加，`feedGroupsHtml` 增 `aggregateRecords/carry/carryOut`）；切页/弹窗/搜索/批量/账户栈/设置子页/期间面板等状态改由 JS 维护 body 状态类，替换高频 `body:has(...)` 与后代型 `:has()`（`overview-water.css` 首页规则、`style.css` 原图/详情/子页、`ui-v032.css` 期间面板等）；搜索浮层监听改 passive；重封装 Windows 单文件 exe 与便携包 | `page:assets` Task 465→121.5ms（Recalc 234→7.2ms）、`page:home` 224→143.5ms（Recalc 134→7.7ms）、`page:charts` 232→149.1ms、`modal:open-record` 212→170.7ms；`verify-01668.py` 29 项全 PASS（增量 DOM 与旧版全量逐字节一致）；`pytest` 98 passed；桌面/手机 QA 全 PASS；exe 冒烟 `/api/version=v0.16.68` |

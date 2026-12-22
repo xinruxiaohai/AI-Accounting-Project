@@ -79,6 +79,7 @@
         wrap.style.top = Math.round(bar.getBoundingClientRect().bottom + 6) + "px";
       }
       wrap.classList.add("is-open");
+      document.body.classList.add("zhz-search-open");
       btn.setAttribute("aria-expanded", "true");
       document.addEventListener("keydown", onKey, true);
       document.addEventListener("pointerdown", onOutside, true);
@@ -96,6 +97,7 @@
         return;
       }
       wrap.classList.remove("is-open");
+      document.body.classList.remove("zhz-search-open");
       if (typeof closeSearchPopover === "function") closeSearchPopover();
       const pop = wrap.querySelector("#search-popover");
       if (pop) document.body.append(pop);

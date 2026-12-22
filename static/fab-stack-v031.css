@@ -55,9 +55,9 @@
         隐藏而不是只降 z-index，避免同值按 DOM 顺序仍压住确认按钮；
         :has() 由 fab-stack-v031.js 的 class 兜底，兼容旧内核。 */
   body.zhz-fab-modal-open #fab.fab-menu,
-  body:has(.modal.show) #fab.fab-menu,
+  body.zhz-modal-show #fab.fab-menu,
   body.zhz-fab-modal-open .mascot-chat.is-open,
-  body:has(.modal.show) .mascot-chat.is-open {
+  body.zhz-modal-show .mascot-chat.is-open {
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;

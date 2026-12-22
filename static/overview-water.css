@@ -92,7 +92,11 @@ html:is([data-mode="dark"], [data-theme="dark"]) .overview-wave {
 }
 
 @media (min-width: 769px) {
-  html body #page-home:not(:has(#mtc-home-tools:not([hidden]))) {
+  /* v0.16.68：#mtc-home-tools 自 v0.16.34.15 起不再注入（injectHomeTools 未调用），
+     原 :has(#mtc-home-tools:not([hidden])) 恒为真。这里改成不含 :has 的直接选择器：
+     否则首页子树任何变动（例如数字补间改文本）都会让 Blink 重新评估 :has，
+     把整页 1100+ 节点反复重算（实测每帧 ~10ms）。 */
+  html body #page-home {
     padding-block-start: 24px;
   }
 }

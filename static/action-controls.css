@@ -120,7 +120,7 @@ body :is(#bills-batch-toggle, #accounts-batch-toggle).is-active::before {
 }
 
 @media (max-width: 768px) {
-  html body:has(#page-bills.active) #batch-bar .batch-bar-actions {
+  html body.zhz-page-bills #batch-bar .batch-bar-actions {
     grid-template-columns: none;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
@@ -345,7 +345,7 @@ html[data-glass="liquid"] body #app .topbar {
 }
 
 @media (max-width: 768px) {
-  html body:has(#page-bills.active) #batch-bar .batch-bar-actions > .btn:not([hidden]) {
+  html body.zhz-page-bills #batch-bar .batch-bar-actions > .btn:not([hidden]) {
     display: grid;
     justify-items: center;
     align-content: center;
@@ -604,11 +604,11 @@ html[data-glass="liquid"] body #app .sidebar {
 }
 
 @media (max-width: 768px) {
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .modal-body {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .modal-body {
     padding-inline: 12px;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-tabs {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-tabs {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -616,32 +616,32 @@ html[data-glass="liquid"] body #app .sidebar {
     scrollbar-width: thin;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-tabs > button {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-tabs > button {
     flex: 0 0 auto;
     min-height: 44px;
     padding-inline: 8px;
     white-space: nowrap;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-subtabs {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-subtabs {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-subtabs > button {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-subtabs > button {
     min-height: 36px;
     padding-inline: 3px;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-pane {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-pane {
     padding-bottom: 16px;
     overflow-wrap: anywhere;
   }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-hint { line-height: 1.5; }
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .settings-hint { line-height: 1.5; }
 
-  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .modal-footer {
+  :is(#settings-modal, #zhz-subpage-root.has-settings-tabs) .modal-footer {
     padding-bottom: calc(10px + env(safe-area-inset-bottom));
   }
 }
@@ -757,7 +757,7 @@ html body #fab.fab-menu.is-open .fab-action {
     transition: translate .26s cubic-bezier(.25,.8,.2,1), opacity .2s, visibility .26s;
   }
 
-  body:has(#fab.is-open) #mobile-tabbar.zhz-tabbar.iosbar {
+  body.zhz-fab-open #mobile-tabbar.zhz-tabbar.iosbar {
     translate: calc(-100% - 24px);
     opacity: 0;
     pointer-events: none;
@@ -829,7 +829,7 @@ html body #fab.fab-menu.is-open .fab-action {
     border-radius: 14px;
   }
 
-  body:has(.topbar-search.is-open) :is(#fab, #mobile-tabbar, #zhz-topbar-pill) {
+  body.zhz-search-open :is(#fab, #mobile-tabbar, #zhz-topbar-pill) {
     visibility: hidden;
   }
 
@@ -1321,7 +1321,7 @@ html body #page-assets .accounts-panel .account-row {
 }
 
 @media (max-width: 768px) {
-  html body:not(.modal-open):not(.zhz-stack-open) #app .main:has(#page-assets.active:not(.is-account-open)) {
+  html body:not(.modal-open):not(.zhz-stack-open).zhz-page-assets:not(.zhz-account-open) #app .main {
     overflow-y: auto !important;
     overscroll-behavior-y: contain;
   }
