@@ -18790,13 +18790,20 @@ function mascotSync3D() {
   const fab = $("fab");
   const host = mascot3dHost();
   const api = mascot3dApi();
-  if (!fab || !host || !api) {
-    fab && fab.classList.remove("fab-3d-on");
-    // F7：即使历史环境已经 mount 过画布，也强制藏起来，SVG 才是唯一可见造型。
+  const dropClass = function () {
+    if (fab && fab.classList.contains("fab-3d-on")) {
+      fab.classList.remove("fab-3d-on");
+    }
+  };
+  const hideCanvas = function () {
     const canvas = host && host.querySelector("canvas#fab-mascot-3d");
-    if (canvas) {
+    if (canvas && canvas.style.display !== "none") {
       canvas.style.display = "none";
     }
+  };
+  if (!fab || !host || !api) {
+    dropClass();
+    hideCanvas();
     mascot3dState.visible = false;
     return;
   }
@@ -18808,11 +18815,27 @@ function mascotSync3D() {
   }
   if (!supported) {
     mascot3dState.failed = true;
-    fab.classList.remove("fab-3d-on");
+    dropClass();
     mascot3dState.visible = false;
     return;
   }
   const should = mascot3dShouldShow();
+  /* v0.16.66：3D 关闭档下不再 mount。旧逻辑先 mount 再 setVisible(false)：画布虽被隐藏，
+     但 WebGL 上下文 / three.js 场景 / 纹理常驻内存；且每次 body class 变动都会走到
+     setSize → renderer.setSize 重置画布缓冲，形成常态开销。 */
+  if (!should) {
+    if (mascot3dState.mounted) {
+      try {
+        api.setVisible(false);
+      } catch (error) {
+        /* 已挂载的历史画布：停掉渲染即可 */
+      }
+    }
+    hideCanvas();
+    dropClass();
+    mascot3dState.visible = false;
+    return;
+  }
   const size = mascotSizePx() + 8;
   const period = Number(mascotActivity().spinMs) || 20000;
   try {
@@ -18825,12 +18848,14 @@ function mascotSync3D() {
     api.setVisible(should);
   } catch (error) {
     mascot3dState.failed = true;
-    fab.classList.remove("fab-3d-on");
+    dropClass();
     mascot3dState.visible = false;
     return;
   }
   mascot3dState.visible = should;
-  fab.classList.toggle("fab-3d-on", should);
+  if (fab.classList.contains("fab-3d-on") !== should) {
+    fab.classList.toggle("fab-3d-on", should);
+  }
 }
 
 /* ---------- 场景化气泡 ---------- */

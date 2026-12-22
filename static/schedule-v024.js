@@ -981,6 +981,9 @@
     if (!state.pollTimer) {
       state.pollTimer = window.setInterval(function () {
         if (state.modalOpen) return;
+        /* v0.16.66：日历页不可见时不做任何查询（旧版在首页/账单页也每 900ms 数一遍格子） */
+        var calPage = document.getElementById("page-calendar");
+        if (calPage && !calPage.classList.contains("active")) return;
         var n = document.querySelectorAll("#calendar-grid .cal-cell[data-date]").length;
         if (n !== state.lastCellCount) {
           state.lastCellCount = n;

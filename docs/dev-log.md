@@ -1051,3 +1051,24 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **验证**：`qa-account-default-01665.py` 手机 390×844 + 桌面 1440×900 共 12 项全 PASS（首页默认现金、账户页默认当前账户、转账转出/转入、真实保存 1.23 落入储蓄卡、返回首页恢复现金、快捷按钮仍生效、0 JS 错误）。
 - **回归**：`pytest` 98 passed；`qa-desktop-01663.py`（5108）/`qa-mobile-01663.py`（5109）全 PASS；弹窗定尺仍恒 1.544。
 - **版本与安装包**：四处 bump `v0.16.65`；重封装 `ZhiHuiZhang-v0.16.65-Windows-portable.zip`（66,170,689 字节，sha256 `cb403c5d…35fd`）；打包版冒烟 `/api/version=v0.16.65`、`/health=good`。
+
+## v0.16.66（2026-12-22 · 全量体检：根除空闲 60fps 自触发循环、下载页改单文件 exe）
+
+- **起因**：用户反馈软件常态性能开销偏高（任务管理器约 7.3% CPU / 31 MB），下载页按钮下的是 zip 而不是 exe；随后要求全量排查是否还有其他问题。
+- **性能根因（`static/fab-stack-v031.js`）**：`syncModal()` 每帧无条件执行 `body.classList.remove("zhz-fab-modal-open")`，即使类不存在也会改写 class 属性 → 触发自身的 `MutationObserver(documentElement, {subtree, attributes, attributeFilter:["class"]})` → 再次 `requestAnimationFrame(run)` → 60fps 自触发死循环；并连带触发 `script.js` 监听 body class 的 `mascotSync3D()`（3s 内 73 次）与 `renderer.setSize` 重置 3D 画布。修复：所有 class / style 写入前先判是否真的变化（`syncModal` / `syncKeyboard` / `fab-3d-on`）。
+- **同类空转一并收口**：
+  - `static/mascot3d.js`：`applySize()` 宽高与 dpr 未变直接返回，`cleanup()` 重置缓存；3D 关闭档不再 mount WebGL 画布。
+  - `static/script.js` `mascotSync3D()`：仅在状态变化时改 class / 隐藏 canvas。
+  - `static/mobile-viz-v036.js`：永久 `setInterval(scan, 500)` 改为按需轮询——两个实例都包装完成后 `stopPoll()`，`records:changed` 时再唤醒。
+  - `static/schedule-v024.js` / `static/calendar-lunar-v026.js`：900ms 轮询在 `#page-calendar` 非 active 时提前 return。
+- **实测（1440×900 空闲 10s，首屏稳定 12s 后）**：修复前 `TaskDuration 0.213s / ScriptDuration 0.034s / RecalcStyleCount 301`、rAF 302 次；修复后 `TaskDuration 0.0071s / ScriptDuration 0.0003s / LayoutCount 0 / RecalcStyleCount 3`、rAF 0 次、`webgl:false`。空闲 15s 网络请求 0；空闲 30s 堆内存 19.4→17.8 MB 无增长。
+- **全量体检结论**（`probe-pages-01666.py` / `probe-audit-01666.py` / `probe-leak2-01666.py` / `probe-gc-01666.py` / `probe-misc-01666.py`）：
+  - 逐页空闲 5s：home 0.0035s、bills 0.036s、charts 0.015s、assets 0.027s、calendar 0.006s、profile 0.009s、记账/转账弹窗 0.006/0.009s、设置 0.004s，rAF 仅切页问候 2 次；
+  - 反复切页 8 轮：首轮一次性 +89 监听器 / +8335 节点（账单/图表/资产页首次懒渲染），之后监听器 0 增长、节点在 ±2000 内波动；
+  - 记账弹窗开关 8 轮、设置弹窗 6 轮：CDP 节点/监听器增长经 `HeapProfiler.collectGarbage` 后全部回落（监听器 1114→1116、节点 28988→29094），确认只是 V8 尚未回收的临时垃圾，非泄漏；
+  - 其余常驻定时器（`currency-v027` 4s 单节点、`invest-v0133` 行情、`access-guard` 15s、`marquee` 60s）均有可见性/状态守卫，工作量为常数级；`record-keypad-v031.js` 两处 MutationObserver 经核对不自触发；
+  - 可见 `backdrop-filter` 9 处共约 151 万 px²（侧栏/顶栏 blur 18px，首页 6 张卡 blur 16px）属液态玻璃视觉设计，保持不动；空闲常驻动画仅 5 个（水面波 7s×2 次后自停、预算条 shimmer、小幽灵浮动/呼吸），不改视觉。
+- **下载页（`static/downloads.html`）**：主按钮改为 `/static/downloads/ZhiHuiZhang.exe`（单文件，63.1 MB，`download` 属性），文案「下载 Windows 版 (.exe)」；说明改为单文件双击即用，并保留「便携压缩包」文字链；桌面 1440×900 / 手机 390×844 截图核对无溢出、0 JS 错误。
+- **回归**：`pytest` 98 passed；`node --check static/*.js` 全通过；`selfcheck --only version` PASS；`qa-desktop-01663.py` / `qa-mobile-01663.py` / `qa-account-default-01665.py` / `probe-desktop-dialogs.py` 全 PASS。
+- **版本与安装包**：四处 bump `v0.16.66`；重封装单文件 `ZhiHuiZhang.exe`（66,124,305 字节，sha256 `2d0d6887…c526`）与 `ZhiHuiZhang-v0.16.66-Windows-portable.zip`（66,173,173 字节，sha256 `8ec0c52f…2674`）；单文件版冒烟 `/api/version=v0.16.66`、`/health=good`、内嵌 `downloads.html` 已指向 `.exe`。
+

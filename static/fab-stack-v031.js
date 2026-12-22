@@ -26,11 +26,18 @@
 
   function syncModal() {
     if (!isMobile()) {
-      body.classList.remove(MODAL_CLASS);
+      /* v0.16.66：桌面端没有该类时绝不调用 classList.remove —— 对不存在的 class
+         调用 remove() 仍会改写 body 的 class 属性并触发本文件的 MutationObserver，
+         形成 60fps 自触发死循环（每帧一次 rAF + 全页样式重算）。 */
+      if (body.classList.contains(MODAL_CLASS)) {
+        body.classList.remove(MODAL_CLASS);
+      }
       return false;
     }
     var open = !!doc.querySelector(".modal.show, .modal.in");
-    body.classList.toggle(MODAL_CLASS, open);
+    if (body.classList.contains(MODAL_CLASS) !== open) {
+      body.classList.toggle(MODAL_CLASS, open);
+    }
     return open;
   }
 
@@ -49,13 +56,21 @@
 
   function syncKeyboard(forceInset) {
     if (!isMobile()) {
-      body.classList.remove(KEYBOARD_CLASS);
+      if (body.classList.contains(KEYBOARD_CLASS)) {
+        body.classList.remove(KEYBOARD_CLASS);
+      }
       return 0;
     }
     var inset = typeof forceInset === "number" ? Math.max(0, Math.round(forceInset)) : keyboardInset();
-    body.classList.toggle(KEYBOARD_CLASS, inset > 120);
+    var open = inset > 120;
+    if (body.classList.contains(KEYBOARD_CLASS) !== open) {
+      body.classList.toggle(KEYBOARD_CLASS, open);
+    }
     try {
-      doc.documentElement.style.setProperty("--zhz-fab-kb-inset", inset > 120 ? inset + "px" : "0px");
+      var nextInset = open ? inset + "px" : "0px";
+      if (doc.documentElement.style.getPropertyValue("--zhz-fab-kb-inset") !== nextInset) {
+        doc.documentElement.style.setProperty("--zhz-fab-kb-inset", nextInset);
+      }
     } catch (error) {
       /* 老浏览器不支持 setProperty 时只影响诊断变量，不影响隐藏逻辑 */
     }

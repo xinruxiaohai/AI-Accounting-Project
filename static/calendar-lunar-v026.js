@@ -418,6 +418,9 @@
       window.__zhzLunarTimer = window.setInterval(function () {
         var g = document.getElementById(GRID_ID);
         if (!g) return;
+        /* v0.16.66：日历页不可见时直接返回，不做 getBoundingClientRect / 查询 */
+        var calPage = document.getElementById("page-calendar");
+        if (calPage && !calPage.classList.contains("active")) return;
         var r = g.getBoundingClientRect();
         if (r.width < 8 || r.height < 8) return;
         var n = g.querySelectorAll(".cal-cell[data-date]").length;

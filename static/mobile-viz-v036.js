@@ -158,6 +158,31 @@
     }
   }
 
+  var pollTimer = 0;
+
+  function allWrapped() {
+    for (var i = 0; i < IDS.length; i += 1) {
+      var instance = instanceOf(IDS[i]);
+      if (!instance || !instance[WRAP_FLAG]) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function stopPoll() {
+    if (pollTimer) {
+      window.clearInterval(pollTimer);
+      pollTimer = 0;
+    }
+  }
+
+  function ensurePoll() {
+    if (!pollTimer) {
+      pollTimer = window.setInterval(scan, 500);
+    }
+  }
+
   function scan() {
     for (var i = 0; i < IDS.length; i += 1) {
       var instance = instanceOf(IDS[i]);
@@ -167,6 +192,11 @@
       if (wrapInstance(instance) && isMobile()) {
         applyInstance(instance);
       }
+    }
+    /* v0.16.66：两个实例都包好就停掉 500ms 轮询（旧版整个会话一直空转）；
+       数据刷新若重建了实例，由 records:changed 重新拉起。 */
+    if (allWrapped()) {
+      stopPoll();
     }
   }
 
@@ -237,8 +267,12 @@
     bindMedia(MOBILE_QUERY, onMediaChange);
     bindMedia(REDUCE_QUERY, applyAll);
     window.addEventListener("resize", scan, { passive: true });
-    // script.js 的实例在数据到达后才 init；用轻量轮询兜住时序（只查 2 个 id，开销可忽略）
-    window.setInterval(scan, 500);
+    // script.js 的实例在数据到达后才 init；用轻量轮询兜住时序（两个实例包好后自动停止）
+    ensurePoll();
+    window.addEventListener("records:changed", function () {
+      ensurePoll();
+      scan();
+    });
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", scan);
     }

@@ -50,7 +50,10 @@
     period: DEFAULT_PERIOD,
     reduced: false,
     disposables: [],
-    lastAngle: 0
+    lastAngle: 0,
+    lastW: 0,
+    lastH: 0,
+    lastDpr: 0
   };
 
   function safe(fn, fallback) {
@@ -417,7 +420,13 @@
     if (!state.renderer || !state.canvas) return;
     var w = Math.max(1, Math.round(state.size));
     var h = Math.round(state.size * ASPECT_H * 100) / 100;
-    state.renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, 2));
+    var dpr = Math.min(global.devicePixelRatio || 1, 2);
+    /* v0.16.66：尺寸未变不重复 setSize —— 每次调用都会重置 canvas 宽高属性与绘制缓冲 */
+    if (state.lastW === w && state.lastH === h && state.lastDpr === dpr) return;
+    state.lastW = w;
+    state.lastH = h;
+    state.lastDpr = dpr;
+    state.renderer.setPixelRatio(dpr);
     state.renderer.setSize(w, h, false);
     state.canvas.style.width = w + 'px';
     state.canvas.style.height = h + 'px';
@@ -448,6 +457,9 @@
     }
     state.renderer = state.scene = state.camera = state.root = null;
     state.canvas = state.host = null;
+    state.lastW = 0;
+    state.lastH = 0;
+    state.lastDpr = 0;
     state.mounted = false;
   }
 

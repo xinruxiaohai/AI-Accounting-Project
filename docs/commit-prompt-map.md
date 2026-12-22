@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **358 次提交、56 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **359 次提交、57 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -196,3 +196,12 @@
 | `00e5efd` | chore | 下载入口加版本串 `downloads.html?v=0.16.63` 并同步文档统计 | 线上下载页 200、zip 哈希一致 |
 | 本次提交 | fix(web) | v0.16.64：转账卡片显示账户图标（`entityIconHtml` 复用，转出/转入各自同步）、手机卡片定高 `clamp(88px,16.5dvh,160px)` 收敛过大高度、桌面卡片改 flex 单行；重封装 Windows 便携包并更新下载页 | `pytest` 98 passed；桌面/手机 QA 全 PASS；打包版 `/api/version=v0.16.64` |
 | 本次提交 | feat(web) | v0.16.65：账户页内记账默认带入当前账户（`currentAccountPageName()`：手机账户全屏层 / 桌面资产页选中账户；其他页面回退现金）；重封装 Windows 便携包并更新下载页 | `qa-account-default-01665.py` 12 项全 PASS；`pytest` 98 passed；打包版 `/api/version=v0.16.65` |
+
+---
+
+## 11 全量体检与单文件 exe（v0.16.66，2026-12-22）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| 本次提交 | fix(perf) | v0.16.66：根除 `fab-stack-v031.js` 空闲 60fps 自触发循环（class/style 写入前判变化）；`mascot3d.js` 尺寸/dpr 未变不重设、3D 关闭档不 mount WebGL；`mobile-viz-v036.js` 轮询按需自停；`schedule-v024.js` / `calendar-lunar-v026.js` 900ms 轮询加日历页可见守卫；下载页主按钮改为单文件 `ZhiHuiZhang.exe`；重封装单文件 exe 与便携包 | 空闲 10s `TaskDuration` 0.213s→0.0071s、rAF 302→0、`RecalcStyleCount` 301→3；`pytest` 98 passed；桌面/手机 QA 全 PASS；exe 冒烟 `/api/version=v0.16.66` |
+
