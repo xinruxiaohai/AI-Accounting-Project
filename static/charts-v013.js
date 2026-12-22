@@ -3888,6 +3888,8 @@
     pageState.narrow = isNarrowScreen();
     // v0.16.20（F9）：翻页 / 换周期后若洞察数据还停在上一页，异步补拉再重绘一次
     ensureInsights();
+    // v0.16.62：记录本次渲染签名，供 renderChartsPage 判断「切页回来是否需要重建 ECharts」
+    pageState.renderSig = renderSignature(records);
   }
 
   /** script.js 的 state 是全局词法变量（const），只能按名字取，不在 window 上 */
@@ -3924,6 +3926,47 @@
     return Array.isArray(pageState.records) && pageState.records.length > 0;
   }
 
+  /* v0.16.62：切页免重绘签名。
+     reloadChartsPage() 已经做到「数据没变不再请求」，但每次回到图表页仍会走 renderAll()
+     把 6 个 ECharts 全部重建一遍（桌面实测单次 130–215ms 长任务，就是切页卡顿的来源）。
+     这里给当前渲染状态算一个签名：周期 / 锚点 / 系列 / 分类模式 / 流向模式 / 断点档位 /
+     洞察月份 / 记录条数 + 首尾 id。签名没变说明画面和数据完全一致，直接跳过重绘，
+     只补一次 resize（页面从 display:none 回来时保证画布尺寸正确）。 */
+  function renderSignature(records) {
+    var recs = records || [];
+    var first = recs.length ? (recs[0] && (recs[0].id || recs[0].record_id || "")) : "";
+    var last = recs.length ? (recs[recs.length - 1] && (recs[recs.length - 1].id || recs[recs.length - 1].record_id || "")) : "";
+    var anchor = pageState.anchor instanceof Date ? pageState.anchor.toISOString().slice(0, 10) : String(pageState.anchor || "");
+    return [
+      pageState.period || "",
+      anchor,
+      pageState.series || "",
+      pageState.categoryMode || "",
+      pageState.flowMode || "",
+      isNarrowScreen() ? "n" : "w",
+      insights.key || "",
+      recs.length,
+      first,
+      last,
+      typeof state !== "undefined" && state && state.accounts ? state.accounts.length : 0
+    ].join("|");
+  }
+
+  function resizeChartsAll() {
+    [
+      pageState.chart,
+      pageState.compareChart,
+      pageState.cumulativeChart,
+      pageState.assetTrendChart,
+      pageState.categoryChart,
+      pageState.sankeyChart,
+    ].forEach(function (instance) {
+      if (instance && typeof instance.resize === "function") {
+        try { instance.resize(); } catch (error) { /* 容器隐藏时忽略 */ }
+      }
+    });
+  }
+
   async function renderChartsPage(force) {
     if (pageState.loading) {
       return;
@@ -3941,7 +3984,13 @@
       // v0.16.20（F9）：B4 四个洞察接口一次拉齐；全部失败也只会是 null，
       // 不抛错、不阻塞——每张卡各自回退本地聚合，页面照常渲染
       await loadInsights(force);
-      renderAll();
+      var sig = renderSignature(records);
+      if (!force && pageState.renderSig === sig && pageState.chart) {
+        // 数据与视图状态都没变：不重建 ECharts，只校准画布尺寸
+        resizeChartsAll();
+      } else {
+        renderAll();
+      }
       // 人格源节点由 dashboard-v017.js 异步写入，挂一次轮询重试兜住时序
       schedulePersonaRetry();
     } catch (error) {

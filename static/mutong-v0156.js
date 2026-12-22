@@ -725,14 +725,57 @@
   }
 
   function pumpEnrich() {
-    while (enrichBusy < ENRICH_CONCURRENCY && enrichQueue.length) {
-      var id = enrichQueue.shift();
-      enrichBusy += 1;
-      enrichOne(id).then(function () {
-        enrichBusy -= 1;
-        pumpEnrich();
-      });
+    if (enrichBusy > 0 || !enrichQueue.length) {
+      return;
     }
+    // v0.16.61：批量拉取（每批 120 条，3 条 SQL 出全量），替代逐条 3 次请求。
+    // 批量接口不可用时自动回退到逐条 enrichOne，展示与缓存语义完全不变。
+    var batch = enrichQueue.splice(0, 120);
+    enrichBusy += 1;
+    getJSON("/api/records/meta?ids=" + batch.join(",")).then(
+      function (data) {
+        var items = (data && data.items) || {};
+        for (var j = 0; j < batch.length; j += 1) {
+          var id = batch[j];
+          var meta = metaOf(id);
+          var item = items[String(id)] || {};
+          var list = item.tags || [];
+          meta.tags = [];
+          for (var k = 0; k < list.length; k += 1) {
+            var it = list[k] || {};
+            if (it.id !== undefined && it.id !== null) {
+              meta.tags.push({
+                id: Number(it.id),
+                name: String(it.name || ""),
+                color: safeColor(it.color)
+              });
+            }
+          }
+          var inst = item.installment;
+          meta.inst = inst && num(inst.total_periods) > 0 ? inst : null;
+          var refund = item.refund;
+          meta.refund = refund && num(refund.refund_amount) > 0 ? refund : null;
+          meta.tagsLoaded = true;
+          meta.instLoaded = true;
+          meta.refundLoaded = true;
+        }
+        enrichBusy -= 1;
+        decorateSoon();
+        pumpEnrich();
+      },
+      function () {
+        var index = 0;
+        var fallback = function () {
+          if (index >= batch.length) {
+            enrichBusy -= 1;
+            pumpEnrich();
+            return;
+          }
+          enrichOne(batch[index]).then(fallback);
+        };
+        fallback();
+      }
+    );
   }
 
   function enrichOne(recordId) {

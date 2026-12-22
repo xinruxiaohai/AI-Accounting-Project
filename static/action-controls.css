@@ -1,0 +1,1651 @@
+/* Action icons live in CSS so label updates can keep using textContent. */
+#add-record-btn, #quick-add-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%205v14M5%2012h14'/%3E%3C/svg%3E");
+}
+
+#bills-batch-toggle, #accounts-batch-toggle, #batch-select-all {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M9%2019h10a2%202%200%200%200%202-2V8M8%209l2%202%204-4'/%3E%3Crect%20x='3'%20y='3'%20width='14'%20height='13'%20rx='3'/%3E%3C/svg%3E");
+}
+
+#import-bill-btn, #import-confirm-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M12%203v12m-4-4%204%204%204-4M5%2015v4a2%202%200%200%200%202%202h10a2%202%200%200%200%202-2v-4'/%3E%3C/svg%3E");
+}
+
+#bills-reset-btn, #settings-reset-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M3%2010a9%209%200%201%201%202%208M3%204v6h6'/%3E%3C/svg%3E");
+}
+
+#budget-edit-btn, #batch-category-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M13%206l5%205M4%2020l4.5-1%2011-11a2.8%202.8%200%200%200-4-4l-11%2011L4%2020z'/%3E%3C/svg%3E");
+}
+
+#batch-delete-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M4%207h16M9%207V4h6v3M6%207l1%2013h10l1-13M10%2011v5m4-5v5'/%3E%3C/svg%3E");
+}
+
+#mtc-combine-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M5%204v3a5%205%200%200%200%205%205h8m-4-4%204%204-4%204M5%2020v-3a5%205%200%200%201%205-5'/%3E%3C/svg%3E");
+}
+
+#batch-cancel-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Cpath%20d='m6%206%2012%2012M18%206%206%2018'/%3E%3C/svg%3E");
+}
+
+#recent-toggle {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='m6%2015%206-6%206%206'/%3E%3C/svg%3E");
+}
+
+#save-btn, #budget-save-btn, #settings-save-btn, #settings-nickname-save, #phone-modal-submit, #holding-save-btn, #save-account-btn, #contact-save-btn, #fd-save-btn, #inv-save-btn, #debt-edit-confirm {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='m5%2012%204.5%204.5L19%207'/%3E%3C/svg%3E");
+}
+
+#import-pick-btn, #open-category-btn {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M3%207a2%202%200%200%201%202-2h4l2%202h8a2%202%200%200%201%202%202v8a2%202%200%200%201-2%202H5a2%202%200%200%201-2-2z'/%3E%3C/svg%3E");
+}
+
+button:is(#add-record-btn, #quick-add-btn,
+  #bills-batch-toggle, #accounts-batch-toggle, #batch-select-all,
+  #batch-category-btn, #batch-delete-btn, #batch-cancel-btn, #mtc-combine-btn,
+  #import-bill-btn, #import-confirm-btn,
+  #bills-reset-btn, #settings-reset-btn,
+  #budget-edit-btn, #recent-toggle,
+  #save-btn, #budget-save-btn, #settings-save-btn, #settings-nickname-save, #phone-modal-submit, #holding-save-btn, #save-account-btn, #contact-save-btn, #fd-save-btn, #inv-save-btn, #debt-edit-confirm,
+  #import-pick-btn, #open-category-btn)::before {
+  content: "";
+  display: inline-block;
+  width: 1.12em;
+  height: 1.12em;
+  margin-inline-end: .42em;
+  vertical-align: -.2em;
+  background-color: currentColor;
+  -webkit-mask: var(--action-icon) center / contain no-repeat;
+  mask: var(--action-icon) center / contain no-repeat;
+}
+
+#recent-toggle[aria-expanded="false"]::before {
+  transform: rotate(180deg);
+}
+
+body :is(#page-bills #bills-reset-btn, #page-bills #bills-batch-toggle,
+  #page-bills #import-bill-btn, #quick-add-btn, #budget-edit-btn, #add-record-btn,
+  #import-pick-btn, .modal-footer > .btn) {
+  border-radius: 10px;
+  font-weight: 650;
+  transition: background-color .16s ease, border-color .16s ease, box-shadow .16s ease;
+}
+
+body :is(#page-bills #bills-reset-btn, #page-bills #bills-batch-toggle,
+  #page-bills #import-bill-btn, #quick-add-btn, #budget-edit-btn, #add-record-btn,
+  #import-pick-btn, #recent-toggle, .modal-footer > .btn):focus-visible {
+  outline: 2px solid var(--brand-blue-ink, var(--accent));
+  outline-offset: 2px;
+}
+
+body :is(#add-record-btn, #quick-add-btn, #save-btn, #settings-save-btn,
+  #budget-save-btn, #import-confirm-btn, #save-account-btn):not(:disabled) {
+  border-color: color-mix(in srgb, var(--brand-blue) 36%, var(--line));
+  background: linear-gradient(165deg, var(--surface), color-mix(in srgb, var(--brand-blue) 15%, var(--surface)));
+  color: var(--brand-blue-ink, var(--accent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 16%),
+              0 3px 9px color-mix(in srgb, var(--brand-blue) 17%, transparent);
+}
+
+body :is(#bills-batch-toggle, #accounts-batch-toggle).is-active {
+  color: var(--brand-blue-ink, var(--accent));
+  border-color: currentColor;
+  background-color: color-mix(in srgb, var(--brand-blue) 14%, var(--surface));
+}
+
+#page-bills :is(#bills-batch-toggle, #import-bill-btn, #bills-reset-btn):not(.is-active) {
+  background-color: color-mix(in srgb, var(--surface-2, var(--surface)) 75%, var(--surface));
+}
+
+#page-bills :is(#bills-batch-toggle, #import-bill-btn, #bills-reset-btn)::before,
+#settings-reset-btn::before {
+  background-color: var(--brand-blue-ink, var(--accent));
+}
+
+body :is(#bills-batch-toggle, #accounts-batch-toggle).is-active::before {
+  --action-icon: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2024%2024'%20fill='none'%20stroke='black'%20stroke-width='1.8'%20stroke-linecap='round'%3E%3Cpath%20d='m6%206%2012%2012M18%206%206%2018'/%3E%3C/svg%3E");
+}
+
+@media (hover: hover) {
+  body :is(#add-record-btn, #quick-add-btn, #save-btn, #settings-save-btn,
+    #budget-save-btn, #import-confirm-btn, #save-account-btn):not(:disabled):hover {
+    background: color-mix(in srgb, var(--brand-blue) 22%, var(--surface));
+  }
+  #page-bills :is(#bills-batch-toggle, #import-bill-btn, #bills-reset-btn):not(.is-active):hover {
+    background-color: color-mix(in srgb, var(--brand-blue) 12%, var(--surface));
+  }
+}
+
+@media (max-width: 768px) {
+  html body:has(#page-bills.active) #batch-bar .batch-bar-actions {
+    grid-template-columns: none;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+  }
+
+  /* The account toolbar and budget already use icon-only buttons on phones. */
+  #page-assets .accounts-panel .panel-tools .btn::before {
+    margin-inline-end: 0;
+  }
+
+  #page-home #budget-edit-btn::before {
+    content: none;
+  }
+
+  #page-home #home-recent-panel > .panel-head {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+
+  #page-home #home-recent-panel > .panel-head > .panel-tools {
+    flex: 0 0 auto;
+    margin-inline-start: 0;
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  #page-home #recent-toggle {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 12px;
+    font-size: 0;
+    color: var(--brand-blue-ink, var(--accent));
+  }
+
+  #page-home #recent-toggle::before {
+    width: 17px;
+    height: 17px;
+    margin: 0;
+  }
+
+  #page-assets .accounts-panel .account-row-balance {
+    max-width: 65% !important;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  #page-assets .accounts-panel .account-row-balance.is-negative {
+    color: var(--danger) !important;
+  }
+
+  #page-profile .profile-grid > .panel[data-card-action]:focus-visible {
+    outline: 2px solid var(--brand-blue-ink, var(--brand-blue));
+    outline-offset: 2px;
+  }
+
+  #page-profile .profile-grid > .panel[data-card-action] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  #page-profile .profile-grid > :is(.invest-overview-card, .fixed-deposit-card, .invest-return-card) {
+    --prd-brand-ink: color-mix(in srgb, var(--pos) 82%, var(--text-main));
+    --prd-brand-soft: color-mix(in srgb, var(--pos) 12%, var(--surface));
+  }
+
+  #page-profile .profile-grid > :is(.contacts-panel, .album-card) {
+    --prd-brand-ink: color-mix(in srgb, #8b5cf6 78%, var(--text-main));
+    --prd-brand-soft: color-mix(in srgb, #8b5cf6 13%, var(--surface));
+  }
+
+  #page-profile .profile-grid > .trash-card {
+    --prd-brand-ink: var(--neg);
+    --prd-brand-soft: color-mix(in srgb, var(--neg) 10%, var(--surface));
+  }
+
+  #app #page-profile #p1b-profile-name {
+    white-space: normal !important;
+    overflow-wrap: anywhere !important;
+  }
+
+  html body #page-profile .profile-grid > .import-export-card {
+    grid-column: 1 / -1 !important;
+    min-height: 58px !important;
+    height: auto !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px 10px !important;
+    padding: 7px 9px !important;
+  }
+
+  html body #page-profile .profile-grid > .import-export-card > .export-head {
+    flex: 1 1 auto !important;
+    align-items: flex-start !important;
+    width: auto !important;
+  }
+
+  html body #page-profile .profile-grid > .import-export-card > .export-actions {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  #page-profile .import-export-card .export-actions > .btn {
+    min-height: 44px;
+    padding-inline: 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+}
+
+html[data-glass="liquid"] body #app .topbar {
+  background: color-mix(in srgb, var(--surface) 44%, transparent) !important;
+}
+
+#search-popover {
+  box-sizing: border-box;
+  overscroll-behavior-y: contain;
+}
+
+#search-popover .search-pop-item {
+  min-height: 44px;
+}
+
+#search-popover .search-pop-item:focus-visible {
+  outline: 2px solid var(--brand-blue-ink);
+  outline-offset: -2px;
+}
+
+#mascot-chat .mascot-chat-body {
+  min-height: 0;
+  overscroll-behavior-y: contain;
+}
+
+#mascot-chat .mascot-chat-foot {
+  flex-shrink: 0;
+}
+
+#batch-bar:not([hidden]) {
+  font-variant-numeric: tabular-nums;
+}
+
+#batch-bar .batch-bar-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+#batch-select-all:not([hidden]) {
+  min-height: 34px;
+  white-space: nowrap;
+}
+
+#batch-bar .btn:focus-visible {
+  outline: 2px solid var(--brand-blue-ink);
+  outline-offset: 2px;
+}
+
+#settings-pane-personal #card-visibility .card-visibility-item {
+  cursor: pointer;
+}
+
+#settings-pane-personal #card-visibility .card-visibility-item:has(input:checked) {
+  border-color: color-mix(in srgb, var(--brand-blue) 24%, var(--line));
+  background: color-mix(in srgb, var(--brand-soft) 42%, var(--surface));
+}
+
+#settings-pane-personal #card-visibility .card-visibility-item:has(input:focus-visible) {
+  outline: 2px solid var(--brand-blue-ink);
+  outline-offset: 2px;
+}
+
+#settings-pane-personal .settings-icon-shortcut #settings-open-icons {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 44px;
+}
+
+@media (min-width: 769px) {
+  #settings-modal:has(#settings-pane-personal:not([hidden]) #settings-subtab-layout[aria-selected="true"]) {
+    --zhz-dialog-height: min(438px, calc(100dvh - 32px));
+  }
+
+  #record-modal {
+    --zhz-dialog-height: min(600px, 84dvh);
+  }
+}
+
+@media (max-width: 768px) {
+  #record-modal #record-form .rk-seg .rk-seg-item {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #settings-pane-personal #card-visibility .card-visibility-item {
+    transition: background-color 150ms ease-out, border-color 150ms ease-out;
+  }
+
+  #record-modal #record-form .rk-seg .rk-seg-item {
+    transition: background-color 150ms ease-out, color 150ms ease-out;
+  }
+
+  #batch-bar:not([hidden]) {
+    animation: batch-bar-appear 190ms ease-out both;
+  }
+
+  @keyframes batch-bar-appear {
+    from { opacity: 0; translate: 0 6px; }
+    to { opacity: 1; translate: 0 0; }
+  }
+}
+
+@media (max-width: 768px) {
+  html body:has(#page-bills.active) #batch-bar .batch-bar-actions > .btn:not([hidden]) {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 3px;
+    padding-block: 4px;
+    line-height: 1.2;
+  }
+
+  #batch-bar .batch-bar-actions > .btn::before {
+    margin: 0;
+  }
+
+  #batch-select-all:not([hidden]) {
+    min-height: 44px;
+    margin-inline-start: auto;
+  }
+
+  html body #page-bills #bills-filters-toggle.has-filters {
+    background: var(--brand-soft) !important;
+    color: var(--brand-blue-ink);
+    border-color: color-mix(in srgb, var(--brand-blue) 42%, var(--line));
+  }
+
+  #page-bills #bills-filters-toggle:focus-visible {
+    outline: 2px solid var(--brand-blue-ink);
+    outline-offset: 2px;
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar {
+    --overview-dock-height: 64px;
+    --overview-dock-gutter: max(12px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    left: var(--overview-dock-gutter) !important;
+    transform: none !important;
+    bottom: calc(16px + env(safe-area-inset-bottom)) !important;
+    width: calc(100% - 2 * var(--overview-dock-gutter) - 80px) !important;
+    height: var(--overview-dock-height) !important;
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar .pt-bar {
+    width: 100% !important;
+    height: var(--overview-dock-height) !important;
+    border-radius: calc(var(--overview-dock-height) / 2);
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar .pt-row {
+    width: calc(100% - 6px);
+    height: calc(var(--overview-dock-height) - 6px);
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar :is(.pt-lens, .pt-tab) {
+    height: calc(var(--overview-dock-height) - 6px) !important;
+    border-radius: 999px;
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar .pt-tab {
+    font-size: 12px !important;
+    gap: 3px !important;
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar .pt-tab svg {
+    width: 22px !important;
+    height: 22px !important;
+  }
+
+  html:is(:root, [data-glass]) body #mobile-tabbar.zhz-tabbar.iosbar .pt-tab:focus-visible {
+    outline: 2px solid var(--brand-blue-ink);
+    outline-offset: -3px;
+    box-shadow: none !important;
+  }
+
+  html[data-glass="liquid"] body #mobile-tabbar.zhz-tabbar.iosbar .pt-bar {
+    background: color-mix(in srgb, var(--surface) 24%, transparent) !important;
+  }
+  html[data-glass="liquid"] body :is(.mobile-glass-pill, .calendar-tools,
+    .panel-tools, .bills-filter-toggle, .topbar-search) {
+    background-color: color-mix(in srgb, var(--surface) 44%, transparent) !important;
+  }
+  html[data-glass="liquid"] #page-bills .bills-table-head > .panel-tools {
+    border: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (min-width: 769px) {
+  html[data-glass="liquid"] body #app .sidebar {
+    background-color: color-mix(in srgb, var(--sidebar-bg) 30%, transparent) !important;
+  }
+  html[data-glass="liquid"] body #app :is(.panel, .stat-card, .placeholder-box, .account-card) {
+    background-color: color-mix(in srgb, var(--surface) 55%, transparent) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body :is(#bills-reset-btn, #bills-batch-toggle, #import-bill-btn, #quick-add-btn,
+    #budget-edit-btn, #add-record-btn, #import-pick-btn, .modal-footer > .btn) {
+    transition: none;
+  }
+}
+
+#fab .fab-ball {
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+#preview-cat-picker :is(.preview-cat-item, .cat-flyout-item):focus-visible {
+  outline: 2px solid var(--brand-blue-ink);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #preview-cat-flyout:is(.is-above, .is-below):not(.d-none) {
+    animation: preview-category-reveal 160ms ease-out both;
+  }
+
+  @keyframes preview-category-reveal {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+}
+
+/* The button stays anchored while its artwork and menu animate separately. */
+html body #fab.fab-menu #fab-ball {
+  transform: none !important;
+}
+
+html body #fab.fab-menu {
+  width: var(--mascot-w, 64px) !important;
+  height: var(--mascot-w, 64px) !important;
+}
+
+@media (max-width: 768px) {
+  html body #fab.fab-menu {
+    right: max(12px, env(safe-area-inset-right)) !important;
+    bottom: calc(12px + env(safe-area-inset-bottom) + (72px - var(--mascot-w, 64px)) / 2) !important;
+  }
+
+  html body #fab.fab-menu:is(.is-auto-yield, .is-content-yielding):not(.is-open) #fab-ball:not(:focus-visible) {
+    border-color: transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+@media (min-width: 769px) {
+  html body #fab.fab-menu {
+    right: calc(24px + env(safe-area-inset-right)) !important;
+    bottom: calc(24px + env(safe-area-inset-bottom)) !important;
+  }
+}
+
+#fab .fab-shortcut-icon:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  overflow: hidden;
+  background: radial-gradient(circle at 30% 15%, rgb(255 255 255 / 32%), transparent 60%),
+              var(--brand-blue);
+  color: #fff;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #fab .fab-shortcut-icon:not([hidden])::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(115deg, transparent 25%, rgb(255 255 255 / 32%) 50%, transparent 74%);
+    animation: fab-shortcut-reflection 440ms ease-out both;
+  }
+
+  @keyframes fab-shortcut-reflection {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+}
+
+#fab .fab-shortcut-icon svg {
+  width: 54%;
+  height: 54%;
+}
+
+#fab[data-shortcut]:not([data-shortcut="chat"]) .fab-mascot-wrap {
+  visibility: hidden;
+}
+
+#fab .fab-action[aria-pressed="true"] {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: 2px;
+}
+
+#page-home #home-hero-card #home-cover-btn.hero-cover-hit {
+  display: block !important;
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+#home-hero-card .hero-cover-hit:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+#page-home #home-hero-card .hero-head {
+  padding-inline-end: 0 !important;
+}
+
+#home-hero-card .hero-month {
+  margin-inline-end: 0 !important;
+  right: auto !important;
+}
+
+#page-assets #asset-detail-btn { right: 54px !important; }
+#page-assets #hero-eye-btn { right: 14px !important; }
+
+#page-assets .account-row-balance,
+#page-assets .asset-stat-value {
+  text-align: end;
+  white-space: nowrap;
+}
+
+#page-assets .account-row :is(.account-row-edit, .account-row-del) {
+  width: 24px;
+  flex: 0 0 24px;
+}
+
+#page-assets .account-row-name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+html body #fab.fab-menu #fab-ball {
+  width: 100% !important;
+  height: 100% !important;
+  position: absolute !important;
+  inset: 0 !important;
+  margin: 0 !important;
+}
+
+html body #fab.fab-menu:not(.is-open):not(.is-fab-dim) .fab-mascot-wrap {
+  opacity: 1 !important;
+}
+
+html[data-glass="liquid"] body #app .sidebar {
+  backdrop-filter: blur(18px) saturate(135%);
+}
+
+@media (max-width: 768px) {
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .modal-body {
+    padding-inline: 12px;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+    scrollbar-width: thin;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-tabs > button {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-subtabs > button {
+    min-height: 36px;
+    padding-inline: 3px;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-pane {
+    padding-bottom: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .settings-hint { line-height: 1.5; }
+
+  :is(#settings-modal, #zhz-subpage-root:has(.settings-tabs)) .modal-footer {
+    padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+}
+
+
+
+
+#page-assets .accounts-panel :is(.account-group-total, .account-row-balance) {
+  padding-inline-end: 0 !important;
+  padding-right: 0 !important;
+}
+
+#theme-mode.is-eff-daynight {
+  display: flex;
+  width: fit-content;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0;
+  background: transparent !important;
+  box-shadow: none;
+  gap: 8px;
+}
+
+#theme-mode.is-eff-daynight .eff-dn-settings {
+  display: grid;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+}
+
+#theme-mode .eff-dn-settings-tip {
+  margin: 0;
+}
+
+html body #fab.fab-menu.is-open .fab-action {
+  min-width: 44px;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--shortcut-tint, var(--brand-blue)) 34%, var(--surface)) !important;
+  color: var(--text-main) !important;
+}
+
+#fab [data-fab-action="record"] { --shortcut-tint: #eaac48; }
+#fab [data-fab-action="ai"] { --shortcut-tint: #e8867f; }
+#fab [data-fab-action="chat"] { --shortcut-tint: #4db6a5; }
+#fab [data-fab-action="shot"] { --shortcut-tint: #679fea; }
+
+#mascot-size { flex: 1; min-width: 52px; }
+#mascot-size-text { min-width: 4ch; white-space: nowrap; text-align: end; }
+
+@media (max-width: 768px) {
+  #settings-pane-personal > .settings-group[data-settings-group="look"] {
+    margin: 10px 0;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+  }
+
+  #settings-pane-personal .settings-label {
+    display: block;
+    margin-block-end: 8px;
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  #settings-pane-personal .settings-hint {
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.55;
+  }
+}
+
+
+
+.mobile-search-back { display: none; }
+
+.entry-option-scroll,
+.entry-option-media { display: contents; }
+
+#stat-detail-modal .asset-debt-add {
+  align-self: flex-end;
+  margin: 8px 16px 16px;
+  padding: 0 18px;
+  min-height: 46px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--brand-blue);
+  color: white;
+  font-weight: 650;
+}
+
+#auth-gate .auth-card {
+  color: #f6f8ff;
+  background: linear-gradient(145deg, #becfff2e, #b1d6e11a) !important;
+  border: 1px solid #ffffff52;
+  box-shadow: inset 0 1px #ffffff45, 0 22px 65px #080f3755;
+  backdrop-filter: blur(22px) saturate(150%);
+}
+
+#auth-gate .auth-card :is(h1, .form-label) { color: #f6f8ff !important; }
+#auth-gate .auth-card :is(p, .text-muted) { color: #d7e2f5 !important; }
+#auth-gate .auth-card a { color: #c6dcff; }
+#auth-gate .auth-card .form-control {
+  color: #f6f8ff;
+  background: #0b183044 !important;
+  border-color: #d4e5ff58;
+}
+#auth-gate .auth-card .form-control::placeholder { color: #c6d2e6; }
+
+@media (max-width: 768px) {
+  html body #mobile-tabbar.zhz-tabbar.iosbar {
+    transition: translate .26s cubic-bezier(.25,.8,.2,1), opacity .2s, visibility .26s;
+  }
+
+  body:has(#fab.is-open) #mobile-tabbar.zhz-tabbar.iosbar {
+    translate: calc(-100% - 24px);
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
+  body > .topbar-search.is-open {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 4000;
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr);
+    align-items: stretch;
+    gap: 10px;
+    box-sizing: border-box;
+    width: 100% !important;
+    height: 100dvh !important;
+    max-width: none !important;
+    padding: max(12px, env(safe-area-inset-top)) 14px 12px;
+    border: 0;
+    border-radius: 0 !important;
+    transform: none !important;
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+
+  /* v0.16.62：液态玻璃下整屏搜索浮层必须是「整屏」毛玻璃。
+     此前 mobile-glass-v036.css 的 `html[data-glass="liquid"] .topbar-search`
+     给浮层带了 border-radius:999px !important + 44% 半透明底，
+     结果 390×844 的全屏浮层被裁成一个巨大椭圆，模糊只覆盖椭圆内部、
+     四角露出未模糊的页面。这里用更高优先级把它拉回直角全屏，
+     并让 backdrop-filter 覆盖整个视口；底色保留 72% 表面色保证结果可读。 */
+  html[data-glass="liquid"] body > .topbar-search.is-open {
+    background: color-mix(in srgb, var(--surface) 72%, transparent) !important;
+    -webkit-backdrop-filter: blur(22px) saturate(160%) !important;
+    backdrop-filter: blur(22px) saturate(160%) !important;
+  }
+
+  body > .topbar-search.is-open .mobile-search-back {
+    display: block;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    padding-inline: 12px;
+    background: var(--surface-2);
+    color: var(--text-main);
+  }
+
+  body > .topbar-search.is-open > .search-icon { display: none; }
+
+  body > .topbar-search.is-open #global-search {
+    width: 100% !important;
+    min-width: 0;
+    padding-inline: 13px !important;
+    font-size: 16px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface-2);
+  }
+
+  body > .topbar-search.is-open #search-popover:not([hidden]) {
+    grid-column: 1 / -1;
+    position: static !important;
+    width: auto !important;
+    height: auto;
+    max-height: none !important;
+    overflow-y: auto;
+    box-shadow: none;
+    border-radius: 14px;
+  }
+
+  body:has(.topbar-search.is-open) :is(#fab, #mobile-tabbar, #zhz-topbar-pill) {
+    visibility: hidden;
+  }
+
+  #stat-detail-modal .modal-header {
+    display: grid !important;
+    align-items: center;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    padding: max(8px, env(safe-area-inset-top)) 14px 12px;
+    gap: 6px;
+  }
+
+  #stat-detail-modal .modal-header > .btn-close {
+    grid-area: 1 / 1 !important;
+    position: static !important;
+    inset: auto !important;
+    margin: 0 !important;
+    transform: none !important;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  #stat-detail-modal .modal-header > .modal-title {
+    grid-area: 1 / 2 !important;
+    justify-self: center;
+    margin: 0;
+  }
+
+  #stat-detail-modal .asset-detail-switch {
+    grid-area: 2 / 1 / 2 / -1 !important;
+    justify-self: center;
+  }
+
+  #record-modal .modal-content {
+    background: linear-gradient(155deg, var(--brand-soft), var(--surface) 52%);
+  }
+
+  #record-modal #record-form {
+    display: grid !important;
+    min-height: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(104px, 38%);
+    align-content: start;
+    gap: 8px 5px;
+  }
+
+  #record-modal #record-form > .mb-3,
+  #record-modal #record-form > .row.g-3 > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  #record-modal #record-form > .mb-3 { margin-bottom: 0 !important; }
+  #record-modal[data-type="debt"] .rk-seg { display: none; }
+  #record-modal #record-form > .row.g-3 > #category-col { order: 0; }
+  #record-modal #category-col > .form-label { display: none; }
+  #record-modal #category-col .cat-item { border-radius: 12px; }
+  #record-modal #category-col .cat-item:not(.is-active) { background: transparent; }
+
+  #record-modal #record-form > .row.g-3 > .entry-option-field:not(.entry-option-open):not(:has(.is-invalid)) {
+    display: none !important;
+  }
+
+  #record-modal #record-form > .row.g-3 > .entry-option-open {
+    order: 89;
+    padding: 8px !important;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface);
+  }
+
+  #record-modal #record-form > .row.g-3 > #note-col,
+  #record-modal #record-form > .row.g-3 > #amount-col {
+    order: 90;
+    align-self: end;
+    grid-column: 1;
+  }
+
+  #record-modal #record-form > .row.g-3 > #amount-col { grid-column: 2; }
+  #record-modal :is(#note-col, #amount-col) > .form-label,
+  #record-modal #amount-input-hint { display: none; }
+  #record-modal #note {
+    min-height: 44px;
+    padding-inline: 10px;
+    border-color: transparent;
+    background: color-mix(in srgb, var(--surface) 65%, transparent);
+    font-size: 16px;
+  }
+
+  #record-modal #record-form > .row.g-3 > .entry-options {
+    order: 91;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  #record-modal .entry-option-scroll {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    padding: 2px;
+    scrollbar-width: none;
+  }
+
+  #record-modal .entry-option-media {
+    display: flex;
+    flex: none;
+    border-inline-start: 1px solid var(--line);
+    padding-inline-start: 7px;
+  }
+
+  #record-modal :is(.entry-option, .entry-image-menu > button) {
+    flex: none;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--surface) 80%, transparent);
+    color: var(--text-main);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  #record-modal .entry-option[aria-expanded="true"] {
+    background: var(--brand-soft);
+    border-color: var(--brand-blue);
+  }
+
+  #record-modal .entry-option-camera { width: 46px; padding: 0; color: var(--brand-blue); }
+  #record-modal .entry-option-camera svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+  }
+
+  #record-modal .entry-image-menu:not([hidden]) {
+    order: 92;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 8px;
+    border-radius: 15px;
+    background: var(--surface-2);
+  }
+
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > #account-col { order: 10; }
+  #record-modal[data-type="transfer"] #record-form > .row.g-3 > #to-account-wrap { order: 11; }
+
+  #record-modal[data-type="transfer"] .rk-acct-card {
+    min-height: 72px;
+    border-radius: 20px;
+  }
+
+  #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
+    color: white;
+    background: var(--brand-blue);
+    border: 2px solid var(--surface);
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  #record-modal .rk-pad-num {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(58px, .85fr);
+    grid-template-areas: "k1 k2 k3 del" "k4 k5 k6 fx" "k7 k8 k9 save" "again k0 dot save";
+    grid-auto-rows: clamp(44px, 6.4dvh, 58px);
+  }
+  #record-modal .rk-pad-num [data-k="1"] { grid-area: k1; }
+  #record-modal .rk-pad-num [data-k="2"] { grid-area: k2; }
+  #record-modal .rk-pad-num [data-k="3"] { grid-area: k3; }
+  #record-modal .rk-pad-num [data-k="4"] { grid-area: k4; }
+  #record-modal .rk-pad-num [data-k="5"] { grid-area: k5; }
+  #record-modal .rk-pad-num [data-k="6"] { grid-area: k6; }
+  #record-modal .rk-pad-num [data-k="7"] { grid-area: k7; }
+  #record-modal .rk-pad-num [data-k="8"] { grid-area: k8; }
+  #record-modal .rk-pad-num [data-k="9"] { grid-area: k9; }
+  #record-modal .rk-pad-num [data-k="0"] { grid-area: k0; }
+  #record-modal .rk-pad-num [data-k="."] { grid-area: dot; }
+  #record-modal .rk-pad-num [data-k="del"] { grid-area: del; }
+  #record-modal .rk-pad-num [data-k="fx"] { grid-area: fx; }
+  #record-modal .rk-pad-num [data-k="again"] { grid-area: again; }
+  #record-modal .rk-pad-num .rk-save { grid-area: save !important; height: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body #mobile-tabbar.zhz-tabbar.iosbar { transition: none; }
+}
+
+
+#auth-gate .auth-tabs {
+  background: #141e4166;
+  border: 1px solid #ffffff26;
+}
+#auth-gate .auth-tabs button { color: #dce8ff; }
+#auth-gate .auth-tabs button.is-active {
+  color: #fff;
+  background: #a6c5fb41;
+  box-shadow: inset 0 1px #ffffff4d;
+}
+#record-modal[data-type="debt"] #record-form > .mb-3 { display: none; }
+
+@media (max-width: 768px) {
+  #stat-detail-modal .modal-header > .btn-close {
+    position: absolute !important;
+    left: 12px !important;
+    top: max(8px, env(safe-area-inset-top)) !important;
+    right: auto !important;
+    translate: none !important;
+  }
+
+  #record-modal .modal-content {
+    background: linear-gradient(155deg, var(--brand-soft), transparent 64%),
+      var(--surface, white) !important;
+    background-color: var(--bg, #f6f8fc) !important;
+  }
+
+  #record-modal #record-form { grid-auto-flow: row dense; }
+
+  #record-modal #record-form > .row.g-3 > #category-col {
+    min-height: clamp(152px, calc(100dvh - 480px), 460px);
+  }
+
+  #record-modal #category-grid {
+    max-height: clamp(125px, calc(100dvh - 506px), 432px) !important;
+    overflow-y: auto;
+  }
+
+  #record-modal #record-form > .row.g-3 > #note-col { align-self: center; }
+  #record-modal #record-form > .row.g-3 > #amount-col { align-self: center; }
+  #record-modal #note { width: 100%; text-overflow: ellipsis; }
+
+  /* v0.16.62：转账态垂直分布重做。
+     v0.16.60 及以前用 (100dvh - 680px)/3 与 /2 给两张账户卡硬塞上下外边距，
+     390×844 上分别产生 55px / 82px 的突兀空隙；v0.16.61 直接删掉规则后，
+     内容全部挤到顶部、键盘上方反而空出 188px 的大洞（用户反馈「空隙更加大」）。
+     现在改为：去掉所有硬编码外边距，让表单行在剩余高度里用 space-between
+     均匀分布——分段栏 / 转出卡+交换钮 / 转入卡 / 备注+金额 / 快捷栏 五块
+     等距铺满到键盘上沿，既没有局部大空隙，也没有底部空洞。 */
+  #record-modal[data-type="transfer"] #record-form {
+    align-content: space-between;
+  }
+  #record-modal[data-type="transfer"] #note-col {
+    margin-top: 0 !important;
+  }
+}
+
+#record-modal .entry-option-icon {
+  width: 15px;
+  height: 15px;
+  margin-inline-end: 5px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  color: var(--brand-blue);
+}
+
+
+@media (max-width: 768px) and (min-height: 780px) {
+  #record-modal #record-form > .row.g-3 > #category-col {
+    min-height: min(calc(100dvh - 515px), 420px);
+  }
+  #record-modal #category-grid {
+    max-height: min(calc(100dvh - 541px), 392px) !important;
+  }
+}
+
+#record-modal .entry-option.has-reimbursement {
+  color: var(--brand-blue);
+  border-color: var(--brand-blue);
+  background: var(--brand-soft);
+}
+
+#record-modal #category-grid .cat-item {
+  min-width: 0;
+  min-height: 82px;
+  gap: 6px;
+  padding: 7px 3px 6px;
+}
+#record-modal #category-grid .cat-item-icon {
+  display: grid;
+  place-items: center;
+}
+#record-modal #category-grid .cat-item-icon,
+#record-modal #category-grid .cat-item-icon :is(svg, img, .entity-badge) {
+  width: 46px !important;
+  height: 46px !important;
+}
+#record-modal #category-grid .cat-item-name {
+  font-size: 13px;
+  line-height: 1.25;
+  min-height: 16px;
+  font-weight: 500;
+}
+#record-modal #category-grid .cat-item.is-active {
+  border-radius: 15px;
+  background: var(--brand-soft);
+}
+#record-modal #category-grid .cat-item.is-active .cat-item-name {
+  color: var(--brand-blue-ink, var(--brand-blue));
+  font-weight: 650;
+}
+#record-modal #category-grid .cat-item-more {
+  top: 5px;
+  right: 4px;
+  min-width: 16px;
+  height: 16px;
+  line-height: 16px;
+  font-size: 10px;
+  border-radius: 8px;
+}
+#record-modal #category-flyout .cat-flyout-item {
+  min-height: 48px;
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  #record-modal .entry-option-scroll {
+    touch-action: pan-x;
+    cursor: grab;
+    -webkit-overflow-scrolling: touch;
+    user-select: none;
+  }
+  #record-modal .entry-option-scroll:active { cursor: grabbing; }
+  #record-modal .entry-option-scroll button { touch-action: pan-x; }
+  #record-modal #category-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 6px 3px;
+  }
+  #record-modal #category-grid .cat-item {
+    min-height: 82px !important;
+  }
+}
+@media (max-width: 360px) {
+  #record-modal #category-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #record-modal #record-form:has(.entry-option-open) #category-col {
+    min-height: 0;
+  }
+  #record-modal #record-form:has(.entry-option-open) #category-grid {
+    max-height: clamp(85px, calc(100dvh - 650px), 250px) !important;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 620px) {
+  #record-modal #record-form > .row.g-3 > #category-col {
+    min-height: 104px;
+  }
+  #record-modal #category-grid {
+    max-height: 92px !important;
+  }
+}
+
+#record-modal #category-col .cat-item.is-active {
+  background: color-mix(in srgb, var(--brand-blue) 13%, transparent) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-blue) 24%, transparent);
+}
+#record-modal #category-col .cat-picked-hint.is-picked {
+  color: var(--brand-blue-ink, var(--brand-blue)) !important;
+  background: var(--brand-soft) !important;
+}
+#record-modal #category-grid .cat-item:focus-visible {
+  outline: 2px solid var(--brand-blue);
+  outline-offset: -2px;
+}
+
+#record-modal .category-retry {
+  min-height: 36px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--brand-blue);
+}
+
+/* Account groups share the same continuous list surface. */
+html body #page-assets .assets-left > .accounts-panel {
+  background: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  gap: 0;
+}
+html body #page-assets .accounts-panel > #account-groups {
+  gap: 0 !important;
+  padding: 0 !important;
+}
+html body #page-assets .accounts-panel .account-group {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+}
+html body #page-assets .accounts-panel .account-group + .account-group {
+  border-top: 1px solid var(--line) !important;
+}
+html body #page-assets .accounts-panel .account-group-head {
+  background: transparent;
+  padding-inline: 12px;
+}
+html body #page-assets .accounts-panel .account-row:not(.active):not(.is-editing) {
+  background: transparent;
+}
+html body #page-assets .accounts-panel .account-row {
+  border-radius: 0;
+}
+
+@media (max-width: 768px) {
+  html body:not(.modal-open):not(.zhz-stack-open) #app .main:has(#page-assets.active:not(.is-account-open)) {
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
+  }
+  html body #page-assets.active:not(.is-account-open) {
+    overflow: visible !important;
+    touch-action: pan-y;
+    padding-bottom: 8px !important;
+  }
+  html body #page-assets:not(.is-account-open) :is(.assets-split, .assets-left, .accounts-panel, #account-groups, .account-group, .account-list) {
+    height: auto !important;
+    max-height: none !important;
+    min-height: 0;
+    flex: 0 0 auto !important;
+    overflow: visible !important;
+    overscroll-behavior: auto !important;
+  }
+  html body #page-assets .assets-left > .accounts-panel > .panel-head {
+    padding: 10px 12px;
+    min-height: 48px;
+    border-bottom: 1px solid var(--line);
+  }
+  html body #page-assets .accounts-panel .account-row {
+    touch-action: pan-y;
+  }
+}
+
+
+@media (max-width: 768px) {
+  #record-modal #category-col:has(#recent-cats-wrap:not(.d-none)) {
+    min-height: 0 !important;
+  }
+  #record-modal #category-col:has(#recent-cats-wrap:not(.d-none)) #category-grid {
+    max-height: clamp(92px, calc(100dvh - 540px), 395px) !important;
+  }
+}
+@media (max-width: 768px) and (min-height: 780px) {
+  #record-modal #category-col:has(#recent-cats-wrap:not(.d-none)) #category-grid {
+    max-height: min(calc(100dvh - 575px), 358px) !important;
+  }
+}
+
+/* Keep the amount prompt aligned with its currency prefix and regular text weight. */
+@media (min-width: 769px) {
+  #record-modal #record-form #amount:placeholder-shown {
+    text-align: start;
+    padding-inline: 14px;
+  }
+  #record-modal #record-form #amount::placeholder {
+    font-size: 16px;
+    font-weight: 400;
+  }
+}
+
+@media (max-width: 768px) {
+  #record-modal #record-form {
+    row-gap: 5px;
+  }
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form {
+    height: 100%;
+    grid-template-rows: auto minmax(90px, 1fr);
+    grid-auto-rows: max-content;
+  }
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form > .row.g-3 > #category-col {
+    min-height: 0 !important;
+  }
+  #record-modal #record-form > .row.g-3 > .entry-options {
+    margin-block: 0 !important;
+    padding-block: 0;
+  }
+  #record-modal .entry-option-scroll {
+    padding-block: 0;
+  }
+  #record-modal #amount-col #amount {
+    font-size: 29px !important;
+    font-weight: 600;
+  }
+  #record-modal #amount-col #amount::placeholder {
+    font-weight: 500;
+  }
+  #record-modal .modal-body {
+    padding-bottom: 4px !important;
+  }
+}
+
+@media (max-width: 768px) {
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form > .row.g-3 > #category-col {
+    display: flex;
+    flex-direction: column;
+  }
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form #category-col #cat-picker {
+    min-height: 0;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+  }
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form #category-col #category-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none !important;
+    align-content: start;
+    overflow-y: auto;
+  }
+  #record-modal:is([data-type="expense"], [data-type="income"]) #record-form #category-col #category-hint {
+    flex: none;
+    align-self: flex-start;
+  }
+}
+
+/* ==========================================================================
+   v0.16.60：手机端记账快捷项「向右展开」+ 手续费内联输入
+   - 点击 时间 / 手续费 / 币种 / 报销 等按钮时，原字段被 JS 搬到按钮右侧，
+     留在同一条横向滚动快捷栏内（不再在备注/金额上方新开一行）；
+   - 字段在栏内压成 44px 高的紧凑编辑条，标签/说明隐藏，只留控件本体；
+   - 手续费打开时数字键盘写入 #fee（由 record-keypad-v031.js 路由），
+     fx 键置灰避免误切算式层。
+   ========================================================================== */
+@media (max-width: 768px) {
+  #record-modal #record-form .entry-option-scroll > .entry-option-inline {
+    display: flex !important;
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    order: 0 !important;
+    width: auto !important;
+    max-width: none !important;
+    height: 44px;
+    min-height: 44px;
+    margin: 0 !important;
+    padding: 0 8px;
+    border: 1px solid var(--brand-blue);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: 0 0 0 3px var(--brand-soft);
+    overflow: visible;
+  }
+  #record-modal #record-form .entry-option-scroll > .entry-option-inline[hidden],
+  #record-modal #record-form .entry-option-scroll > .entry-option-inline.d-none {
+    display: none !important;
+  }
+  #record-modal #record-form .entry-option-scroll > .entry-option-inline > :is(.form-label, .mtc-hint, .formula-hint, small, .text-muted) {
+    display: none !important;
+  }
+  #record-modal .entry-option-inline .form-control,
+  #record-modal .entry-option-inline .form-select {
+    box-shadow: none;
+  }
+
+  /* 手续费：¥ + 数字，数字由内置键盘写入 */
+  #record-modal #fee-wrap.entry-option-inline .input-group {
+    display: flex;
+    align-items: center;
+    width: auto;
+    height: 36px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #record-modal #fee-wrap.entry-option-inline .input-group-text {
+    height: auto;
+    padding: 0 2px 0 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-blue);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  #record-modal #fee-wrap.entry-option-inline #fee {
+    width: 84px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-strong);
+    font-size: 18px;
+    font-weight: 700;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  #record-modal #fee-wrap.entry-option-inline #fee:focus {
+    outline: none;
+    box-shadow: none;
+  }
+
+  /* 时间 */
+  #record-modal #time-col.entry-option-inline #record-time {
+    width: 168px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* 账户（支出/收入/借贷）：只留账户下拉 */
+  #record-modal #account-col.entry-option-inline .rk-acct-card {
+    display: flex;
+    align-items: center;
+    height: 36px;
+    min-height: 0;
+    padding: 0 2px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  #record-modal #account-col.entry-option-inline .rk-acct-card::after,
+  #record-modal #account-col.entry-option-inline .rk-acct-tag,
+  #record-modal #account-col.entry-option-inline .rk-acct-amount {
+    display: none !important;
+  }
+  #record-modal #account-col.entry-option-inline .rk-acct-select {
+    width: 156px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 18px 0 4px;
+    border: 0;
+    background-color: transparent;
+    color: var(--text-main);
+    font-size: 15px;
+    font-weight: 650;
+  }
+
+  /* 报销：联系人下拉 + 待报销金额 */
+  #record-modal #record-reimb-col.entry-option-inline #record-reimb-contact {
+    width: 100px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 20px 0 8px;
+    font-size: 14px;
+    border-radius: 10px;
+  }
+  #record-modal #record-reimb-col.entry-option-inline #record-reimb-total {
+    width: 84px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 16px;
+    border-radius: 10px;
+    text-align: right;
+  }
+
+  /* 币种：只留下拉，搜索框在桌面端仍保留 */
+  #record-modal #cur-record-col.entry-option-inline .cur-combo {
+    width: auto;
+    gap: 0;
+  }
+  #record-modal #cur-record-col.entry-option-inline .cur-search {
+    display: none;
+  }
+  #record-modal #cur-record-col.entry-option-inline .cur-select {
+    width: 126px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 22px 0 8px;
+    font-size: 14px;
+    border-radius: 10px;
+    background-position: calc(100% - 13px) 15px, calc(100% - 8px) 15px;
+  }
+
+  /* 常用金额：横向排开的快捷金额胶囊 */
+  #record-modal #amount-shortcut-col.entry-option-inline {
+    padding-inline: 6px;
+  }
+  #record-modal #amount-shortcut-col.entry-option-inline .amount-shortcuts {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin: 0;
+    overflow: visible;
+  }
+  #record-modal #amount-shortcut-col.entry-option-inline .amount-chip {
+    min-height: 32px;
+    height: 32px;
+    padding: 0 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  /* 标签：横向排开的标签胶囊 */
+  #record-modal .entry-option-inline:has(#mtc-form-tags) #mtc-form-tags {
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin: 0;
+    overflow: visible;
+  }
+  #record-modal .entry-option-inline:has(#mtc-form-tags) .mtc-chip {
+    flex: 0 0 auto;
+    padding: 3px 8px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  /* 分期：勾选 + 三格紧凑输入 */
+  #record-modal .entry-option-inline:has(#mtc-inst-enable) {
+    gap: 6px;
+  }
+  #record-modal .entry-option-inline .mtc-check-line {
+    margin: 0;
+    gap: 5px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  #record-modal .entry-option-inline .mtc-inst-grid {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin: 0;
+  }
+  #record-modal .entry-option-inline .mtc-inst-grid[hidden] {
+    display: none !important;
+  }
+  #record-modal .entry-option-inline .mtc-inst-grid > div {
+    width: 52px;
+  }
+  #record-modal .entry-option-inline .mtc-inst-grid .form-label {
+    display: none !important;
+  }
+  #record-modal .entry-option-inline .mtc-inst-grid .form-control {
+    height: 34px;
+    min-height: 34px;
+    padding: 0 2px;
+    font-size: 15px;
+    text-align: center;
+    border-radius: 8px;
+  }
+
+  /* 不计入统计：只留开关与文案 */
+  #record-modal #exclude-stats-col.entry-option-inline .exclude-switch {
+    gap: 6px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  #record-modal #exclude-stats-col.entry-option-inline .exclude-switch-text {
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  /* 借贷：还款日 / 利息 */
+  #record-modal #debt-due-wrap.entry-option-inline #debt-due {
+    width: 138px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--text-main);
+    font-size: 15px;
+  }
+  #record-modal #debt-interest-wrap.entry-option-inline .input-group {
+    display: flex;
+    align-items: center;
+    width: auto;
+    height: 36px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  #record-modal #debt-interest-wrap.entry-option-inline .input-group-text {
+    height: auto;
+    padding: 0 2px 0 0;
+    border: 0;
+    background: transparent;
+    color: var(--brand-blue);
+    font-size: 14px;
+    font-weight: 700;
+  }
+  #record-modal #debt-interest-wrap.entry-option-inline #debt-interest {
+    width: 84px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--text-strong);
+    font-size: 16px;
+    font-weight: 700;
+    text-align: right;
+  }
+
+  /* 手续费编辑中：数字键盘的算式切换键置灰（手续费只收小数） */
+  #record-modal.is-fee-editing .rk-pad-num .rk-fx {
+    opacity: 0.35;
+    pointer-events: none;
+  }
+}

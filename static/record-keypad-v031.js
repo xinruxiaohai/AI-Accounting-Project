@@ -30,6 +30,7 @@
     origPlaceholder: null,
     origNotePlaceholder: null,
     bound: false,
+    closeOptions: null,   // 由 bindEntryOptions 注入：保存前收起内联快捷项，键盘目标回到金额
   };
 
   function $(id) {
@@ -102,8 +103,19 @@
    *   · $("amount").input → updateAmountHint()（公式提示）
    *   · bindErrorClearing() 在 .form-control 上的 input → 清红框
    */
-  function writeAmount(next) {
-    var input = amountEl();
+  /** 当前键盘写入目标：手机端打开手续费内联输入时写 #fee，否则写 #amount。 */
+  function padTarget() {
+    var modal = modalEl();
+    if (modal && modal.dataset.padTarget === "fee" && isMobile()) {
+      var fee = $("fee");
+      if (fee && !fee.disabled && !fee.closest(".d-none")) {
+        return fee;
+      }
+    }
+    return amountEl();
+  }
+
+  function writeTarget(input, next) {
     if (!input) {
       return;
     }
@@ -113,12 +125,18 @@
     }
     input.value = text;
     input.dispatchEvent(new Event("input", { bubbles: true }));
-    syncCardAmounts();
-    fitAmountWidth();
+    if (input === amountEl()) {
+      syncCardAmounts();
+      fitAmountWidth();
+    }
   }
 
-  function currentValue() {
-    var input = amountEl();
+  function writeAmount(next) {
+    writeTarget(amountEl(), next);
+  }
+
+  function currentValue(input) {
+    input = input || amountEl();
     return input ? String(input.value || "") : "";
   }
 
@@ -129,7 +147,31 @@
   }
 
   function appendKey(k) {
-    var value = currentValue();
+    var input = padTarget();
+    var value = currentValue(input);
+    if (input !== amountEl()) {
+      // 手续费等简单小数输入：只收数字与一个小数点，不参与公式
+      if (k === ".") {
+        if (value.indexOf(".") !== -1) {
+          return;
+        }
+        if (!value || value === "0") {
+          writeTarget(input, "0.");
+          return;
+        }
+        writeTarget(input, value + ".");
+        return;
+      }
+      if (!/^\d$/.test(k)) {
+        return;
+      }
+      if (value === "0") {
+        writeTarget(input, k);
+        return;
+      }
+      writeTarget(input, value + k);
+      return;
+    }
     if (k === ".") {
       var seg = tailSegment(value);
       if (seg.indexOf(".") !== -1) {
@@ -144,8 +186,13 @@
   }
 
   function backspace() {
-    var value = currentValue();
+    var input = padTarget();
+    var value = currentValue(input);
     if (!value.length) {
+      return;
+    }
+    if (input !== amountEl()) {
+      writeTarget(input, value.length === 1 ? "" : value.slice(0, -1));
       return;
     }
     writeAmount(value.slice(0, -1));
@@ -227,6 +274,9 @@
     if (toggle) {
       toggle.checked = !!continuous;
     }
+    if (typeof state.closeOptions === "function") {
+      state.closeOptions(false);
+    }
     btn.click();
 
     // 连续记账保存后 prepareNextContinuousRecord() 直接清空 #amount.value（不派发 input），
@@ -262,13 +312,13 @@
         backspace();
         break;
       case "clear":
-        writeAmount("");
+        writeTarget(padTarget(), "");
         break;
       case "fx":
-        setPadLayer(true);
+        if (padTarget() === amountEl()) setPadLayer(true);
         break;
       case "back":
-        setPadLayer(false);
+        if (padTarget() === amountEl()) setPadLayer(false);
         break;
       case "again":
         doSave(true);
@@ -412,6 +462,25 @@
         noteEl.setAttribute("placeholder", state.origNotePlaceholder);
       }
     }
+    var fee = $("fee");
+    if (fee) {
+      if (on) {
+        if (!fee.dataset.rkType) fee.dataset.rkType = fee.type || "number";
+        if (fee.type !== "text") fee.type = "text";
+        fee.setAttribute("readonly", "readonly");
+        fee.setAttribute("inputmode", "none");
+        fee.setAttribute("tabindex", "-1");
+        if (!fee.getAttribute("placeholder")) fee.setAttribute("placeholder", "0.00");
+      } else {
+        var feeVal = String(fee.value || "").trim();
+        if (/\.$/.test(feeVal)) fee.value = feeVal.slice(0, -1);
+        if (fee.value === "") fee.value = "0";
+        if (fee.dataset.rkType) fee.type = fee.dataset.rkType;
+        fee.removeAttribute("readonly");
+        fee.removeAttribute("inputmode");
+        fee.removeAttribute("tabindex");
+      }
+    }
     setPadLayer(false);
     syncCardAmounts();
     fitAmountWidth();
@@ -448,7 +517,7 @@
 
   /* -------------------------------------------------------------- 初始化 */
 
-  function bindDesktopOptions(modal) {
+  function bindEntryOptions(modal) {
     var row = modal.querySelector("#record-form > .row.g-3");
     if (!row) return;
     var desktop = window.matchMedia("(min-width: 769px)");
@@ -457,26 +526,51 @@
     toolbar.setAttribute("role", "group");
     toolbar.setAttribute("aria-label", "记账快捷设置");
 
+    var methods = document.createElement("div");
+    methods.className = "entry-option-scroll";
+    toolbar.appendChild(methods);
+    var media = document.createElement("div");
+    media.className = "entry-option-media";
+    toolbar.appendChild(media);
+    var imageMenu = document.createElement("div");
+    imageMenu.className = "entry-image-menu";
+    imageMenu.hidden = true;
+    imageMenu.innerHTML = '<button type="button" data-image-source="album">相册</button>' +
+      '<button type="button" data-image-source="camera">拍照</button>';
+    row.appendChild(imageMenu);
+
     var specs = [
       ["account-col", "账户", "select"],
       ["time-col", "时间", "input"],
       ["mtc-form-tags", "标签", "button"],
+      ["record-reimb-col", "报销", "select"],
       ["fee-wrap", "手续费", "input"],
       ["cur-record-col", "币种", "input"],
       ["amount-shortcut-col", "常用金额", "button"],
-      ["mtc-inst-grid", "分期", "input"],
+      ["mtc-inst-enable", "分期", "input"],
       ["exclude-stats-col", "不计入统计", "input"],
       ["debt-due-wrap", "还款日", "input"],
       ["debt-interest-wrap", "利息", "input"],
       ["record-receipt-col", "图片附件", 'input[type="file"]'],
       ["debt-voucher-wrap", "凭证图片", 'input[type="file"]']
     ];
+    var icons = {
+      "account-col": '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18m-6 5h3"/>',
+      "time-col": '<rect x="4" y="6" width="16" height="15" rx="2"/><path d="M8 3v6m8-6v6M4 12h16"/>',
+      "mtc-form-tags": '<path d="M4 5h8l8 8-7 7-8-8zM8 9h.01"/>',
+      "record-reimb-col": '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 9h6m-3-3v6"/>',
+      "fee-wrap": '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M9 12h6m-3-3v6"/>',
+      "mtc-inst-enable": '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>'
+    };
     var active = null;
     var entries = specs.map(function (spec) {
       var button = document.createElement("button");
       button.type = "button";
       button.className = "entry-option";
       button.textContent = spec[1];
+      if (icons[spec[0]]) {
+        button.insertAdjacentHTML("afterbegin", '<svg class="entry-option-icon" viewBox="0 0 24 24" aria-hidden="true">' + icons[spec[0]] + '</svg>');
+      }
       button.hidden = true;
       button.setAttribute("aria-expanded", "false");
       if (spec[2] === 'input[type="file"]') {
@@ -484,20 +578,101 @@
         button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h3l2-2h4l2 2h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="3.5"/></svg>';
         button.setAttribute("aria-label", spec[1]);
       }
-      toolbar.appendChild(button);
+      (spec[2] === 'input[type="file"]' ? media : methods).appendChild(button);
       return { id: spec[0], label: spec[1], selector: spec[2], button: button };
     });
     row.appendChild(toolbar);
     row.classList.add("has-entry-options");
 
+    // Touch uses native scrolling; mouse drags are captured after crossing a small threshold.
+    let drag = null;
+    let suppressClick = false;
+    methods.addEventListener("pointerdown", function (event) {
+      if (event.pointerType !== "mouse" || event.button !== 0 || methods.scrollWidth <= methods.clientWidth) return;
+      suppressClick = false;
+      drag = { id: event.pointerId, x: event.clientX, left: methods.scrollLeft, moved: false };
+    });
+    methods.addEventListener("pointermove", function (event) {
+      if (!drag || drag.id !== event.pointerId) return;
+      const delta = event.clientX - drag.x;
+      if (!drag.moved && Math.abs(delta) < 6) return;
+      drag.moved = true;
+      methods.setPointerCapture(event.pointerId);
+      methods.scrollLeft = drag.left - delta;
+      event.preventDefault();
+    });
+    function stopDrag(event) {
+      if (!drag || drag.id !== event.pointerId) return;
+      suppressClick = drag.moved;
+      drag = null;
+    }
+    window.addEventListener("pointerup", stopDrag);
+    window.addEventListener("pointercancel", stopDrag);
+    methods.addEventListener("click", function (event) {
+      if (!suppressClick) return;
+      suppressClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    methods.addEventListener("wheel", function (event) {
+      if (methods.scrollWidth <= methods.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      const before = methods.scrollLeft;
+      methods.scrollLeft += event.deltaY;
+      if (methods.scrollLeft !== before) event.preventDefault();
+    }, { passive: false });
+
+    function normalizeFee() {
+      var fee = $("fee");
+      if (!fee) return;
+      var value = String(fee.value || "").trim();
+      if (!value || !Number.isFinite(Number(value))) {
+        fee.value = "0";
+      } else if (/\.$/.test(value)) {
+        fee.value = value.slice(0, -1);
+      }
+    }
+
+    function revealInline(entry) {
+      if (!entry || !entry.field || entry.field.parentNode !== methods) return;
+      var sr = methods.getBoundingClientRect();
+      var fr = entry.field.getBoundingClientRect();
+      if (!sr.width || !fr.width) return;
+      var gap = 4;
+      if (fr.width > sr.width - gap * 2) {
+        var br = entry.button.getBoundingClientRect();
+        methods.scrollLeft += br.left - sr.left - 4;
+        return;
+      }
+      if (fr.right > sr.right - gap) {
+        methods.scrollLeft += fr.right - sr.right + gap;
+      } else if (fr.left < sr.left + gap) {
+        methods.scrollLeft -= sr.left - fr.left + gap;
+      }
+    }
+
     function close(restoreFocus) {
+      imageMenu.hidden = true;
       if (!active) return;
       var previous = active;
       active = null;
-      previous.field.classList.remove("entry-option-open");
+      var field = previous.field;
+      if (field) {
+        field.classList.remove("entry-option-inline");
+        if (previous.home && field.parentNode !== previous.home.parent) {
+          var next = previous.home.next;
+          if (next && next.parentNode !== previous.home.parent) next = null;
+          if (!next && toolbar.parentNode === previous.home.parent) next = toolbar;
+          previous.home.parent.insertBefore(field, next);
+        }
+        field.classList.remove("entry-option-open");
+      }
       previous.button.setAttribute("aria-expanded", "false");
+      delete modal.dataset.padTarget;
+      modal.classList.remove("is-fee-editing");
+      normalizeFee();
       if (restoreFocus) previous.button.focus({ preventScroll: true });
     }
+    state.closeOptions = close;
 
     function refresh() {
       entries.forEach(function (entry) {
@@ -506,6 +681,9 @@
         if (!field) return;
         entry.field = field;
         entry.control = field.querySelector(entry.selector);
+        if (!entry.home && field.parentNode && !toolbar.contains(field)) {
+          entry.home = { parent: field.parentNode, next: field.nextSibling };
+        }
         var transferAccount = entry.id === "account-col" && modal.dataset.type === "transfer";
         var debtReceipt = entry.id === "record-receipt-col" && modal.dataset.type === "debt";
         field.classList.toggle("entry-option-field", !transferAccount);
@@ -515,6 +693,10 @@
         var file = entry.control && entry.control.type === "file" && entry.control.files[0];
         entry.button.classList.toggle("has-attachment", !!file);
         entry.button.title = file ? file.name : entry.label;
+        if (entry.id === "record-reimb-col") {
+          const enabled = Boolean(entry.control?.value);
+          entry.button.classList.toggle("has-reimbursement", enabled);
+        }
         if (entry.selector === 'input[type="file"]') {
           entry.button.setAttribute("aria-label", file ? entry.label + "，已选择 " + file.name : entry.label);
         }
@@ -526,21 +708,63 @@
       if (!entry || !entry.field) return;
       if (entry === active) return close(true);
       close(false);
+      if (entry.control?.type === "file" && !desktop.matches) {
+        active = entry;
+        entry.button.setAttribute("aria-expanded", "true");
+        imageMenu.querySelector('[data-image-source="remove"]')?.remove();
+        if (entry.control.files.length && entry.id === "record-receipt-col") {
+          const remove = document.createElement("button");
+          remove.type = "button";
+          remove.dataset.imageSource = "remove";
+          remove.textContent = "移除附件";
+          imageMenu.appendChild(remove);
+        }
+        imageMenu.hidden = false;
+        return;
+      }
       if (entry.control?.type === "file" && !entry.control.files.length) {
         entry.control.click();
         return;
       }
       active = entry;
-      entry.field.classList.add("entry-option-open");
       entry.button.setAttribute("aria-expanded", "true");
-      entry.control?.focus({ preventScroll: true });
+      if (!desktop.matches && entry.home && entry.field) {
+        entry.field.classList.add("entry-option-open", "entry-option-inline");
+        methods.insertBefore(entry.field, entry.button.nextSibling);
+        if (entry.id === "fee-wrap") {
+          modal.dataset.padTarget = "fee";
+          modal.classList.add("is-fee-editing");
+          entry.control?.focus({ preventScroll: true });
+        }
+        window.requestAnimationFrame(function () {
+          if (active === entry) revealInline(entry);
+        });
+        return;
+      }
+      entry.field.classList.add("entry-option-open");
+      if (desktop.matches) entry.control?.focus({ preventScroll: true });
+      else entry.field.scrollIntoView({ block: "nearest" });
+    });
+
+    imageMenu.addEventListener("click", function (event) {
+      const source = event.target.closest("[data-image-source]")?.dataset.imageSource;
+      if (!source || !active?.control) return;
+      const input = active.control;
+      close(true);
+      if (source === "remove") {
+        $("record-receipt-clear")?.click();
+        refresh();
+        return;
+      }
+      if (source === "camera") input.setAttribute("capture", "environment");
+      else input.removeAttribute("capture");
+      input.click();
     });
 
     row.addEventListener("change", function (event) {
-      if (!desktop.matches) return;
       var field = event.target.closest(".entry-option-field");
       if (active && field === active.field &&
-          (event.target.matches('select, input[type="file"], input[type="datetime-local"], input[type="date"]') ||
+          ((event.target.matches('select, input[type="file"], input[type="datetime-local"], input[type="date"]') && field.id !== "record-reimb-col") ||
             field.id === "exclude-stats-col")) {
         close(true);
       }
@@ -554,7 +778,7 @@
     });
 
     modal.addEventListener("keydown", function (event) {
-      if (!desktop.matches || !active) return;
+      if (!active) return;
       if (event.key === "Escape" || (event.key === "Enter" && event.target.matches('input[type="number"]'))) {
         event.preventDefault();
         event.stopPropagation();
@@ -563,7 +787,9 @@
     }, true);
 
     document.addEventListener("pointerdown", function (event) {
-      if (desktop.matches && active && !active.field.contains(event.target) && !toolbar.contains(event.target)) {
+      var pad = $("record-keypad");
+      if (active && !active.field.contains(event.target) && !toolbar.contains(event.target) &&
+          !imageMenu.contains(event.target) && !(pad && pad.contains(event.target))) {
         close(false);
       }
     });
@@ -587,16 +813,20 @@
     bindKeypad();
     bindSwap();
     bindGridScrollFix();
-    bindDesktopOptions(modal);
+    bindEntryOptions(modal);
     syncMode();
     syncTypeState();
 
     // 手机 / 桌面切换：重新决定键盘显隐与 #amount 只读态
     var mq = window.matchMedia("(max-width: 768px)");
+    var onModeChange = function () {
+      if (typeof state.closeOptions === "function") state.closeOptions(false);
+      syncMode();
+    };
     if (mq.addEventListener) {
-      mq.addEventListener("change", syncMode);
+      mq.addEventListener("change", onModeChange);
     } else if (mq.addListener) {
-      mq.addListener(syncMode);
+      mq.addListener(onModeChange);
     }
 
     var prefix = document.querySelector("#amount-col .input-group-text");

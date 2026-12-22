@@ -155,7 +155,7 @@
     return !!(MQ_MOBILE && MQ_MOBILE.matches);
   }
 
-  function below(cell, span, dayEl) {
+  function below(cell, span, dayEl, geo) {
     span.classList.remove("is-side");
     span.classList.add("is-below");
     span.style.left = "2px";
@@ -163,15 +163,15 @@
     span.style.lineHeight = "";
     var mobile = isMobile();
     var gap = mobile ? 2 : 1;
-    var top = (!dayEl ? 2 : dayEl.offsetTop + dayEl.offsetHeight + gap);
+    var top = (!dayEl ? 2 : geo.dt + geo.dh + gap);
     if (mobile && dayEl) {
       /* 2026-12-12 裁切修复：手机格真实高度可能是 44px（touch-target-v031.css
          的 #calendar-grid button.cal-cell{min-height:44px} 压过 style.css 的 56px）。
          不能沿用桌面量出的 top，否则 10px 行盒会越过格底被 overflow:hidden 裁掉。
          先保证不压数字（>= 数字底），再按 44px 格 + 10px 行盒收紧上限；
          两者冲突时优先不压数字。桌面分支完全不变。 */
-      var floor = dayEl.offsetTop + dayEl.offsetHeight;
-      var ceil = (cell.clientHeight || 44) - 10;
+      var floor = geo.dt + geo.dh;
+      var ceil = (geo.ch || 44) - 10;
       if (ceil < floor) ceil = floor;
       if (top > ceil) top = ceil;
       if (top < floor) top = floor;
@@ -185,9 +185,9 @@
   /* 格子还在 display:none（手机日历页未激活）时，offsetTop / offsetHeight 全是 0，
    * 这时下任何定位都是错的（会落到 top:2px 压住日期数字）。先把这次定位记为待办，
    * 等格子真正可见（IntersectionObserver / 下一次装饰）再摆。 */
-  function measurable(cell, dayEl) {
-    if (cell.clientWidth < 12) return false;
-    return dayEl ? dayEl.offsetHeight > 0 : cell.clientHeight > 0;
+  function measurable(geo, hasDay) {
+    if (geo.cw < 12) return false;
+    return hasDay ? geo.dh > 0 : geo.ch > 0;
   }
 
   function markPending(cell) {
@@ -200,9 +200,15 @@
     }
   }
 
-  /* ---------- 定位 ---------- */
-  function place(cell, span, text) {
-    var dayEl = cell.querySelector(".cal-day");
+  /* ---------- 定位（v0.16.62：读/写分离） ----------
+   * 旧版 place() 逐格执行「读 offset/clientWidth → 写 style → 再读下一格」，
+   * 42 个格子会触发 42 次强制同步布局（桌面实测单次 50ms+）。
+   * 现在几何量测集中在 decorate() 第 2 遍，这里只消费缓存好的 geo 并写样式。 */
+  function place(item, mobile) {
+    var cell = item.cell;
+    var span = item.span;
+    var dayEl = item.dayEl;
+    var geo = item.geo;
     span.classList.remove("is-side", "is-below");
     span.style.left = "";
     span.style.right = "";
@@ -210,7 +216,7 @@
     span.style.lineHeight = "";
     span.style.removeProperty("--zhz-lunar-mobile-top");
 
-    if (!measurable(cell, dayEl)) {
+    if (!measurable(geo, !!dayEl)) {
       // 不可测量：占位但不定位，避免压在日期数字上；decorate 里会安排补摆
       span.classList.add("is-below");
       span.style.visibility = "hidden";
@@ -222,33 +228,33 @@
     span.style.visibility = "";
 
     if (!dayEl) {
-      below(cell, span, null);
+      below(cell, span, null, geo);
       return;
     }
 
     // 手机：跳过宽度试算，直接另起一行（请见上方 isMobile 注释）
-    if (isMobile()) {
-      below(cell, span, dayEl);
+    if (mobile) {
+      below(cell, span, dayEl, geo);
       return;
     }
 
-    var dayRight = dayEl.offsetLeft + dayEl.offsetWidth;
-    var avail = cell.clientWidth - dayRight - 3;
-    var need = measure(text);
+    var dayRight = geo.dl + geo.dw;
+    var avail = geo.cw - dayRight - 3;
+    var need = item.need;
 
     if (avail >= need && need > 0) {
       // 放得下：贴在日期数字右侧，同一行
       span.classList.add("is-side");
       span.style.left = (dayRight + 3) + "px";
       span.style.right = "2px";
-      span.style.top = dayEl.offsetTop + "px";
-      span.style.lineHeight = dayEl.offsetHeight + "px";
+      span.style.top = geo.dt + "px";
+      span.style.lineHeight = geo.dh + "px";
     } else {
       // 窄格放不下：另起一行，贴着日期数字下方
       span.classList.add("is-below");
       span.style.left = "2px";
       span.style.right = "2px";
-      span.style.top = (dayEl.offsetTop + dayEl.offsetHeight + 1) + "px";
+      span.style.top = (geo.dt + geo.dh + 1) + "px";
     }
   }
 
@@ -256,8 +262,11 @@
    * C3（schedule-v024.js）把日程摘要放在「日期数字下方」，我们另起一行时会撞上。
    * 这里只在窄格（is-below）时把它的 top / maxHeight 往下让一行，
    * 不改它的节点结构、不改它的 DOM 顺序，C3 自己重绘后我们再量一次。
+   * v0.16.62：span 高度用第 2 遍读到的 item.sh，避免写后读再触发同步布局。
    */
-  function makeRoomForSched(cell, span) {
+  function makeRoomForSched(item) {
+    var cell = item.cell;
+    var span = item.span;
     var wrap = cell.querySelector(".zhz-sched-celllabels");
     if (!wrap) return;
     if (!wrap.getAttribute("data-zhz-lunar-base")) {
@@ -267,7 +276,7 @@
     var baseTop = parseFloat(wrap.getAttribute("data-zhz-lunar-base")) || 0;
     var baseMax = parseFloat(wrap.getAttribute("data-zhz-lunar-max")) || 0;
     if (span.classList.contains("is-below")) {
-      var h = (span.offsetHeight || 11) + 1;
+      var h = (item.sh || 11) + 1;
       wrap.style.top = (baseTop + h) + "px";
       wrap.style.maxHeight = Math.max(0, baseMax - h) + "px";
     } else {
@@ -276,17 +285,38 @@
     }
   }
 
+  /* pick() 结果按日期缓存：农历/节日是静态数据，不需要每次装饰都重算 42 次 */
+  var pickCache = {};
+  function pickCached(key) {
+    if (Object.prototype.hasOwnProperty.call(pickCache, key)) return pickCache[key];
+    var info = pick(key);
+    pickCache[key] = info;
+    return info;
+  }
+
   /* ---------- 注入 ---------- */
   function decorate() {
     var grid = document.getElementById(GRID_ID);
     if (!grid) return;
+    // v0.16.62：日历网格不可见（所在页未激活 / 手机日历页未显示）时直接跳过。
+    // 旧实现会在隐藏态逐格读 offset 并标记 pending，再每 200ms 重试 20 次，
+    // 叠加 900ms 兜底定时器，导致用户切到任何页面都在后台反复强制布局（桌面切页卡顿根因之一）。
+    // 切回可见时由 IntersectionObserver / 900ms 兜底重新触发装饰。
+    // 注意：桌面端 #calendar-grid 在首页卡片里、手机端在 #page-calendar 里，不能按固定页面 id 判断，
+    // 统一用网格自身尺寸判可见性（display:none 时宽高为 0）。
+    var gridRect = grid.getBoundingClientRect();
+    if (gridRect.width < 8 || gridRect.height < 8) return;
     var cells = grid.querySelectorAll(".cal-cell[data-date]");
-    var pending = 0;
-    for (var i = 0; i < cells.length; i += 1) {
-      var cell = cells[i];
-      var key = cell.getAttribute("data-date");
-      var info = pick(key);
-      var span = cell.querySelector("." + TAG);
+    if (!cells.length) return;
+
+    var items = [];
+    var i, cell, key, info, span;
+    // 第 1 遍（纯写）：补齐农历节点与文案，不读任何布局属性
+    for (i = 0; i < cells.length; i += 1) {
+      cell = cells[i];
+      key = cell.getAttribute("data-date");
+      info = pickCached(key);
+      span = cell.querySelector("." + TAG);
 
       if (!info) {
         if (span && span.parentNode) span.parentNode.removeChild(span);
@@ -311,10 +341,32 @@
       if (span.className !== cls) span.className = cls;
       if (span.textContent !== info.text) span.textContent = info.text;
       span.setAttribute("data-lunar", info.text);
+      items.push({ cell: cell, span: span, text: info.text, dayEl: cell.querySelector(".cal-day") });
+    }
+    if (!items.length) return;
 
-      place(cell, span, info.text);
-      if (cell.getAttribute("data-zhz-lunar-pending")) pending += 1;
-      makeRoomForSched(cell, span);
+    // 第 2 遍（纯读）：一次性量完全部几何（宽度/高度/偏移/文字宽）
+    var mobile = isMobile();
+    for (i = 0; i < items.length; i += 1) {
+      var it = items[i];
+      var geo = { cw: it.cell.clientWidth, ch: it.cell.clientHeight, dh: 0, dw: 0, dl: 0, dt: 0 };
+      if (it.dayEl) {
+        geo.dh = it.dayEl.offsetHeight;
+        geo.dw = it.dayEl.offsetWidth;
+        geo.dl = it.dayEl.offsetLeft;
+        geo.dt = it.dayEl.offsetTop;
+      }
+      it.geo = geo;
+      it.sh = it.span.offsetHeight || 11;
+      it.need = mobile ? 0 : measure(it.text);
+    }
+
+    // 第 3 遍（纯写）：落定位 + 日程摘要让位
+    var pending = 0;
+    for (i = 0; i < items.length; i += 1) {
+      place(items[i], mobile);
+      if (items[i].cell.getAttribute("data-zhz-lunar-pending")) pending += 1;
+      makeRoomForSched(items[i]);
     }
     // 有「不可测量」的格子（切页瞬间 / 页面刚从 display:none 变可见）→ 限次补摆，
     // 不用 rAF 自激，避免隐藏时死循环空转。
@@ -361,10 +413,13 @@
       }
     }
     // 切页 / 年月视图切换会整体换掉格子以外的节点，补一个低频兜底
+    // v0.16.62：网格不可见时连数格子都不做（旧版 900ms 一次全量扫描会触碰隐藏页布局）
     if (!window.__zhzLunarTimer) {
       window.__zhzLunarTimer = window.setInterval(function () {
         var g = document.getElementById(GRID_ID);
         if (!g) return;
+        var r = g.getBoundingClientRect();
+        if (r.width < 8 || r.height < 8) return;
         var n = g.querySelectorAll(".cal-cell[data-date]").length;
         var marked = g.querySelectorAll(".cal-cell[data-date] ." + TAG).length;
         var pendingN = g.querySelectorAll(".cal-cell[data-date][data-zhz-lunar-pending]").length;

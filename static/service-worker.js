@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.16.57";
+const CACHE_NAME = "ai-accounting-v0.16.62";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.16.57";
+const ASSET_VERSION = "0.16.62";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -39,6 +39,10 @@ const PRECACHE_URLS = [
   "/static/login-devices-v0154.js?v=" + ASSET_VERSION,
   // v0.15.4：移动端资产页搜索浮层
   "/static/mobile-assets-v0154.js?v=" + ASSET_VERSION,
+  "/static/action-controls.css?v=0.16.62",
+  "/static/overview-water.css?v=0.16.62",
+  "/static/mobile-assets-v0154.js?v=0.16.62&ui=nav4",
+  "/static/record-keypad-v031.js?v=0.16.62&ui=entry-options-01661",
   "/static/script.js",
   "/static/script.js?v=" + ASSET_VERSION,
   "/static/auth-v012.js?v=" + ASSET_VERSION + "-mobile2",
@@ -48,7 +52,7 @@ const PRECACHE_URLS = [
   "/static/surface-refinement.css?v=1",
   "/static/chat-polish.css?v=2",
   "/static/onboarding-v036.js?v=" + ASSET_VERSION + "-notice1",
-  "/static/script.js?v=" + ASSET_VERSION + "&ui=nav3-ledger3",
+  "/static/script.js?v=" + ASSET_VERSION + "&ui=release-01658",
   "/static/settings-layout-preview.css?v=2",
   "/static/profile-launcher.css?v=1",
   "/static/about-version.js?v=1",

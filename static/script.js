@@ -1265,6 +1265,7 @@ function applyTypeUi() {
   $("debt-voucher-wrap").classList.toggle("d-none", !debt);
   // debts 表没有备注字段，借贷模式不显示备注，免得填了却没处存
   $("note-col").classList.toggle("d-none", debt);
+  $("record-reimb-col").hidden = currentType() !== "expense" || Boolean(state.editingId);
 
   let label = "账户";
   if (transfer) {
@@ -1546,13 +1547,16 @@ function renderCategoryGrid() {
   }
   const income = currentType() === "income";
   grid.dataset.type = income ? "income" : "expense";
-  const topId = selectedTopCategoryId();
   const wantType = income ? "income" : "expense";
-  grid.innerHTML = categorySource()
-    .filter(function (top) {
-      // 收支分类彻底隔离：只渲染当前收支类型下的分类，互不串
-      return (top.type || "expense") === wantType;
-    })
+  const categories = categorySource().filter(top => (top.type || "expense") === wantType);
+  const selected = findCategory(selectedCategoryId());
+  if (!selected || ((selected.parent || selected.node).type || "expense") !== wantType) {
+    const first = categories.find(top => !top.is_disabled);
+    $("category").value = first ? String(first.id) : "";
+    fillCategoryChild($("category").value, "");
+  }
+  const topId = selectedTopCategoryId();
+  grid.innerHTML = categories
     .map(function (top) {
       const active = Number(top.id) === Number(topId);
       const disabled = !!top.is_disabled;
@@ -1580,6 +1584,19 @@ function renderCategoryGrid() {
     })
     .join("");
   updateCategoryHint();
+  if (!categories.length) {
+    const hint = $("category-hint");
+    hint.classList.remove("is-picked");
+    hint.textContent = categoriesRequest ? "正在加载分类…" : navigator.onLine ? "暂无可用分类，" : "离线时无法加载分类";
+    if (!categoriesRequest && navigator.onLine) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "category-retry";
+      retry.textContent = "重新加载";
+      retry.addEventListener("click", () => loadCategories().catch(error => toast(error.message, "error")));
+      hint.appendChild(retry);
+    }
+  }
 }
 
 /** 只切换选中样式，不重建节点（重建会把当前 click 的 target 摘掉） */
@@ -1814,13 +1831,19 @@ function applyCategoryTree(tree) {
   renderPreviewCategoryGrid();
 }
 
-async function loadCategories() {
-  // B7: 离线冷启动时不要在最前面的分类请求处中断，交给 refresh() 统一落离线显示。
-  if (!navigator.onLine) {
-    return;
+let categoriesRequest = null;
+function loadCategories() {
+  if (!navigator.onLine) return Promise.resolve();
+  if (!categoriesRequest) {
+    categoriesRequest = api("/api/categories")
+      .then(data => applyCategoryTree(data.categories || []))
+      .finally(function () {
+        categoriesRequest = null;
+        renderCategoryGrid();
+      });
+    renderCategoryGrid();
   }
-  const data = await api("/api/categories");
-  applyCategoryTree(data.categories || []);
+  return categoriesRequest;
 }
 
 function renderCategoryTree() {
@@ -5754,6 +5777,16 @@ function collectRecordValues() {
     }
   }
 
+  if (type === "expense" && !state.editingId && $("record-reimb-contact").value) {
+    const contactId = Number($("record-reimb-contact").value);
+    const total = $("record-reimb-total").value === "" ? values.amount : cents(Number($("record-reimb-total").value));
+    if (!(total > 0) || total > values.amount) {
+      issues.push({ field: $("record-reimb-total"), label: "报销金额", message: "报销金额必须大于零且不超过支出金额" });
+    } else {
+      values.reimbursement = { is_reimbursable: true, contact_id: contactId, total_reimbursement: total, reimbursed_amount: 0 };
+    }
+  }
+
   return { issues: issues, values: values };
 }
 
@@ -6273,6 +6306,10 @@ function resetRecordReceipt() {
 }
 
 function resetRecordForm() {
+  $("record-reimb-contact").innerHTML = '<option value="">不报销</option>' +
+    state.contacts.map(contact => '<option value="' + Number(contact.id) + '">' +
+      escapeHtml(contact.name) + "</option>").join("");
+  $("record-reimb-total").value = "";
   resetRecordReceipt();
   $("record-receipt-col").hidden = false;
   state.editingId = null;
@@ -6404,6 +6441,11 @@ function openRecordModal(options) {
     setType(prefill.type || "expense");
     fillRecordForm(prefill);
     applyTypeUi();
+  } else if (options?.debtDirection) {
+    setType("debt");
+    $("debt-" + options.debtDirection).checked = true;
+    $("record-modal-title").textContent = options.debtDirection === "borrow" ? "添加借入" : "添加借出";
+    applyTypeUi();
   } else {
     const presetAccount = options && options.account ? options.account : "";
     if (presetAccount) {
@@ -6420,6 +6462,9 @@ function openRecordModal(options) {
 
   if (recordModal) {
     recordModal.show();
+  }
+  if (!state.categories.length && navigator.onLine && !isTransferType() && !isDebtType()) {
+    loadCategories().catch(error => toast(error.message, "error"));
   }
 }
 
@@ -6709,6 +6754,9 @@ function resetContinuousMode() {
  * 在这里加一行 $("note").value = "" 即可。
  */
 function prepareNextContinuousRecord() {
+  $("record-reimb-contact").value = "";
+  $("record-reimb-total").value = "";
+  $("record-reimb-contact").dispatchEvent(new Event("change", { bubbles: true }));
   resetRecordReceipt();
   const amount = $("amount");
   if (!amount) {
@@ -6893,6 +6941,16 @@ async function saveRecord() {
         payload.image = (await compressImageFile(receipt)).dataUrl;
       }
       const created = await api("/api/records", jsonOptions("POST", payload));
+      if (values.reimbursement) {
+        try {
+          await api("/api/records/" + created.id + "/reimbursement", jsonOptions("PUT", values.reimbursement));
+        } catch (error) {
+          toast("账单已保存，报销设置未成功，请在账单详情中补充", "error");
+          closeRecordModal();
+          await refresh();
+          return;
+        }
+      }
       // v0.14.0-TST：手动记账与 AI 气泡彻底解绑。
       // 气泡里那个「哪里不对直接说，比如：改成微信」的输入框只属于「AI 快记」；
       // 手动填表成功后只给一条普通 Toast，避免用户以为还得再跟 AI 对话一轮。
@@ -7664,7 +7722,7 @@ async function removeAccount(name) {
  * 反而让 will-change 长期生效、白白占一层合成层。 */
 const pageEnterTimers = new WeakMap();
 
-function playPageEnterAnimation(pageName) {
+function playPageEnterAnimation(pageName, replay) {
   const pageEl = document.getElementById("page-" + pageName);
   if (!pageEl) {
     return;
@@ -7674,8 +7732,13 @@ function playPageEnterAnimation(pageName) {
     window.clearTimeout(pending);
   }
   pageEl.classList.remove("is-entering");
-  // 读一次布局属性，逼浏览器先把「移除类」结算掉，连续切同一页才能重放动画
-  void pageEl.offsetWidth;
+  // 读一次布局属性，逼浏览器先把「移除类」结算掉，连续切同一页才能重放动画。
+  // v0.16.62：只有「本来就在当前页、再点一次同一导航项」才需要强制重排；
+  // 从别的页面切过来时 display:none → block 本身就会重放动画，
+  // 再读 offsetWidth 只会把刚显示页面的布局同步结算一遍（账单页 50ms+ 长任务）。
+  if (replay) {
+    void pageEl.offsetWidth;
+  }
   pageEl.classList.add("is-entering");
   pageEnterTimers.set(
     pageEl,
@@ -7688,7 +7751,7 @@ function playPageEnterAnimation(pageName) {
   // 放在这里而不是 switchPage：不改切页主流程，且只在手机生效。
   window.setTimeout(function () {
     if (fabScrollFadeActive()) {
-      mascotUpdateYield();
+      mascotUpdateYieldSoon();
     }
   }, 320);
 }
@@ -7698,6 +7761,7 @@ function playPageEnterAnimation(pageName) {
 
 function switchPage(page) {
   const target = PAGE_TITLES[page] ? page : "home";
+  if (!$("page-" + target)?.classList.contains("active")) closeFab();
   $("page-title").textContent = PAGE_TITLES[target];
 
   document.querySelectorAll(".nav-item").forEach(function (item) {
@@ -7707,23 +7771,28 @@ function switchPage(page) {
   document.querySelectorAll(".mtab-item").forEach(function (item) {
     item.classList.toggle("active", item.getAttribute("data-page") === target);
   });
+
+  // v0.16.62：滚动复位提到页面显隐切换之前。
+  // 旧顺序是「先显示新页、再写 scrollTop=0」，写 scrollTop 会强制浏览器立刻结算
+  // 刚显示页面的整页布局（账单页 6000+ 节点约 50ms 同步阻塞）；此时旧页还在显示、
+  // 布局是干净的，先复位滚动几乎零成本，新页直接以顶部状态显示。
+  var mainScroll = document.querySelector(".main");
+  if (mainScroll && mainScroll.scrollTop) {
+    mainScroll.scrollTop = 0;
+  }
+  var contentScroll = document.querySelector(".content");
+  if (contentScroll && contentScroll.scrollTop) {
+    contentScroll.scrollTop = 0;
+  }
+
+  const targetWasActive = !!$("page-" + target)?.classList.contains("active");
   document.querySelectorAll(".page").forEach(function (section) {
     section.classList.toggle("active", section.id === "page-" + target);
   });
 
-  // v0.13.9-FIX：切换页面时把主滚动区（.main）滚动到顶部（页面级骨架屏已废弃）
-  var mainScroll = document.querySelector(".main");
-  if (mainScroll) {
-    mainScroll.scrollTop = 0;
-  }
-  var contentScroll = document.querySelector(".content");
-  if (contentScroll) {
-    contentScroll.scrollTop = 0;
-  }
-
   // v0.13.2：目标页做一次 fadeSlideUp 切入（250ms、ease-out）。
   // 连续点同一个导航项也要能重放：先移除类 → 强制重排 → 再加回。
-  playPageEnterAnimation(target);
+  playPageEnterAnimation(target, targetWasActive);
 
   // v0.13.3：核心数字在页面隐藏时就渲染完了，所以每次切入都补一次 0 → 当前值的滚动
   rollAmountsOnEnter(target);
@@ -7929,6 +7998,7 @@ function ensureSearchPopover() {
   pop.id = "search-popover";
   pop.className = "search-popover";
   pop.hidden = true;
+  pop.setAttribute("aria-label", "账单搜索结果");
   pop.innerHTML =
     '<div class="search-pop-list" id="search-pop-list"></div>' +
     '<div class="search-pop-foot" id="search-pop-foot" hidden></div>' +
@@ -7938,6 +8008,9 @@ function ensureSearchPopover() {
 }
 
 function closeSearchPopover() {
+  searchPop.seq += 1;
+  window.clearTimeout(searchPop.timer);
+  searchPop.timer = null;
   const pop = $("search-popover");
   if (pop) {
     pop.hidden = true;
@@ -7948,20 +8021,29 @@ function closeSearchPopover() {
   }
 }
 
-/** 宽度和搜索框完全一致、左对齐，贴在搜索框正下方（fixed 定位，滚动时重新贴） */
+/** Position the results inside the visible viewport, including when the keyboard is open. */
 function positionSearchPopover() {
   const input = $("global-search");
   const pop = $("search-popover");
-  if (!input || !pop || pop.hidden) {
-    return;
-  }
-  const rect = input.getBoundingClientRect();
-  const inline = input.closest(".topbar-search.is-open");
-  const topbar = inline && inline.closest(".topbar");
-  const anchor = topbar ? topbar.getBoundingClientRect() : rect;
-  pop.style.left = anchor.left + "px";
-  pop.style.top = anchor.bottom + 6 + "px";
-  pop.style.width = anchor.width + "px";
+  if (!input || !pop || pop.hidden) return;
+
+  const topbar = input.closest(".topbar-search.is-open")?.closest(".topbar");
+  const anchor = (topbar || input).getBoundingClientRect();
+  const viewport = window.visualViewport;
+  const viewportLeft = viewport?.offsetLeft || 0;
+  const viewportTop = viewport?.offsetTop || 0;
+  const viewportWidth = viewport?.width || window.innerWidth;
+  const viewportHeight = viewport?.height || window.innerHeight;
+  const gutter = 8;
+  const width = Math.min(Math.max(anchor.width, 300), Math.max(0, viewportWidth - gutter * 2));
+  const left = Math.min(Math.max(anchor.right - width, viewportLeft + gutter),
+    viewportLeft + viewportWidth - width - gutter);
+  const top = Math.max(anchor.bottom + 6, viewportTop + gutter);
+
+  pop.style.left = left + "px";
+  pop.style.top = top + "px";
+  pop.style.width = width + "px";
+  pop.style.maxHeight = Math.min(400, Math.max(0, viewportTop + viewportHeight - top - gutter)) + "px";
 }
 
 function searchResultRow(item) {
@@ -8072,6 +8154,7 @@ function runGlobalSearch(query) {
       }
       const pop = ensureSearchPopover();
       pop.hidden = false;
+      pop.scrollTop = 0;
       positionSearchPopover();
       renderSearchBatch();
       watchSearchSentinel();
@@ -8085,6 +8168,11 @@ function runGlobalSearch(query) {
 }
 
 function scheduleGlobalSearch(query) {
+  if (!String(query || "").trim()) {
+    closeSearchPopover();
+    return;
+  }
+  searchPop.seq += 1;
   if (searchPop.timer) {
     window.clearTimeout(searchPop.timer);
   }
@@ -8116,20 +8204,42 @@ function initGlobalSearchPopover() {
     }
   });
 
-  // 点页面空白处关闭：点在搜索框或浮窗内部不算
-  document.addEventListener("mousedown", function (event) {
-    if (pop.hidden) {
+  function navigateResults(event) {
+    if (pop.hidden || event.isComposing) return;
+    if (event.key === "Escape" && pop.contains(event.target)) {
+      event.stopPropagation();
+      input.focus({ preventScroll: true });
+      closeSearchPopover();
       return;
     }
-    if (pop.contains(event.target) || input.contains(event.target)) {
-      return;
+    const direction = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (!direction) return;
+    const items = Array.from(pop.querySelectorAll(".search-pop-item"));
+    if (!items.length) return;
+    const index = items.indexOf(document.activeElement);
+    const next = index < 0 ? (direction > 0 ? 0 : items.length - 1) : index + direction;
+    event.preventDefault();
+    if (next < 0) input.focus({ preventScroll: true });
+    else items[next]?.focus();
+  }
+
+  input.addEventListener("keydown", navigateResults);
+  pop.addEventListener("keydown", navigateResults);
+  document.addEventListener("pointerdown", function (event) {
+    if (!pop.contains(event.target) && !input.closest(".topbar-search")?.contains(event.target) &&
+        !event.target.closest?.('#topbar-search-btn, #zhz-topbar-pill [data-nav-key="search"]')) {
+      closeSearchPopover();
     }
-    closeSearchPopover();
   });
 
-  // 搜索框固定顶栏，窗口滚动 / 缩放时让浮窗继续贴着它
   window.addEventListener("resize", positionSearchPopover);
   window.addEventListener("scroll", positionSearchPopover, true);
+  window.visualViewport?.addEventListener("resize", positionSearchPopover);
+  window.visualViewport?.addEventListener("scroll", positionSearchPopover);
+  const searchBox = input.closest(".topbar-search");
+  if (searchBox && typeof ResizeObserver === "function") {
+    new ResizeObserver(positionSearchPopover).observe(searchBox);
+  }
 }
 
 /* ==================== 预算 ==================== */
@@ -8278,21 +8388,17 @@ function openFab() {
     return;
   }
   fab.classList.add("is-open");
+  $("fab-actions")?.removeAttribute("inert");
+  $("fab-actions")?.setAttribute("aria-hidden", "false");
   const ball = $("fab-ball");
   if (ball) {
     ball.setAttribute("aria-expanded", "true");
   }
   // v0.11：点开不再设时限，只有鼠标移出悬浮球区域才由 mouseleave 启动倒计时
   window.clearTimeout(fabAutoTimer);
+  // v0.16.6（C3 P0）：首次展开菜单时显示一次性手势提示条
+  mascotShowGestureHint();
   // v0.16.10：展开瞬间按当前可见球体尺寸排布四入口与聊天胶囊
-  if (fabIsTouchEnv()) {
-    const rect = mascotFabRect();
-    if (rect) {
-      const inset = mascotFanBottomInset();
-      const limit = window.innerHeight - inset - rect.height - 8;
-      if (rect.top > limit) mascotApplyFabPos(rect.left, Math.max(8, limit));
-    }
-  }
   mascotLayoutFabMenu();
   // U14：触屏展开后 5 秒自动收起（触屏没有 mouseleave，否则菜单永久占屏）
   scheduleFabTouchAutoClose();
@@ -8305,6 +8411,12 @@ function closeFab() {
     return;
   }
   fab.classList.remove("is-open");
+  const actions = $("fab-actions");
+  if (actions?.contains(document.activeElement)) {
+    $("fab-ball")?.focus({ preventScroll: true });
+  }
+  actions?.setAttribute("inert", "");
+  actions?.setAttribute("aria-hidden", "true");
   const ball = $("fab-ball");
   if (ball) {
     ball.setAttribute("aria-expanded", "false");
@@ -8359,7 +8471,7 @@ const FAB_SCROLL_FADE_RESTORE_MS = 500;
  *  - fab：吉祥物本体 + 四入口 + 聊天胶囊（都在 #fab 里）
  *  - mtab-add-record：右下角记账键（用户原话「吉祥物/记账键压住金额」里的记账键）
  */
-const FAB_SCROLL_FADE_TARGETS = ["fab", "mtab-add-record"];
+const FAB_SCROLL_FADE_TARGETS = ["mtab-add-record"];
 
 const fabScrollFadeState = {
   timer: 0,
@@ -8482,7 +8594,8 @@ function initFabScrollFade() {
   // 值不变时 class 属性不会变，不会自激。
   if (window.MutationObserver) {
     fabScrollFadeState.observer = new window.MutationObserver(function () {
-      mascotUpdateYield();
+      // v0.16.62：让位采样延后到渲染后，避免在切页/气泡说话改 class 的同一任务里强制同步布局
+      mascotUpdateYieldSoon();
     });
     fabScrollFadeState.observer.observe(fab, { attributes: true, attributeFilter: ["class"] });
   }
@@ -8549,7 +8662,13 @@ function openSettingsHelpTab() {
 
 /** 四个分支：普通记账 / AI 文本快记 / 帮助与反馈 / AI 截图识别 */
 function handleFabAction(action) {
-  // v0.11：点了功能菜单也保持展开，等鼠标移开悬浮球才开始 3 秒倒计时
+  const option = Array.from($("fab-actions")?.querySelectorAll("[data-fab-action]") || [])
+    .find(button => button.dataset.fabAction === action);
+  const blockedReason = option?.getAttribute("data-zhz-ai-off");
+  if (blockedReason) {
+    toast(blockedReason, "info", { exclusive: true });
+    return;
+  }
   if (action === "record") {
     openRecordModal();
     return;
@@ -8558,9 +8677,8 @@ function handleFabAction(action) {
     openAiModal();
     return;
   }
-  if (action === "help") {
-    // v0.14.1：不再开独立的帮助弹窗，改为跳「系统设置 → 帮助与反馈 → 快捷键」
-    openSettingsHelpTab();
+  if (action === "chat") {
+    mascotOpenChat();
     return;
   }
   if (action === "shot") {
@@ -10561,6 +10679,9 @@ function bindEvents() {
         // v0.16：单击 / 双击 / 长按 / 拖拽统一由账小幽手势仲裁（initMascotGesture）负责，
         // 这条老通道只在仲裁模块没起来时兜底，避免一次点击展开两次
         if (window.__zhzMascotGesture) {
+          if ($("fab")?.dataset.shortcut === "shot" && !mascotSuppressClick()) {
+            handleFabAction("shot");
+          }
           return;
         }
         toggleFab();
@@ -10573,12 +10694,9 @@ function bindEvents() {
           return;
         }
         event.stopPropagation();
-        handleFabAction(action.getAttribute("data-fab-action"));
-        // U14：触屏点完功能入口立即收菜单 —— 桌面靠「鼠标移开 3 秒」收起，
-        // 触屏没有 mouseleave，菜单会挂在刚打开的弹窗/页面上面挡住内容。
-        if (fabIsTouchEnv()) {
-          closeFab();
-        }
+        mascotSelectShortcut(action.dataset.fabAction, true);
+        closeFab();
+        $("fab-ball")?.focus({ preventScroll: true });
       });
     }
     if ($("fab-shot-file")) {
@@ -10607,7 +10725,7 @@ function bindEvents() {
       });
     }
     document.addEventListener("click", function (event) {
-      if ($("fab") && !$("fab").contains(event.target)) {
+      if ($("fab") && !$("fab").contains(event.target) && !mascotSuppressClick()) {
         closeFab();
       }
     });
@@ -10640,7 +10758,7 @@ function bindEvents() {
     window.addEventListener(
       "scroll",
       function () {
-        if (fabIsTouchEnv() && $("fab") && $("fab").classList.contains("is-open")) {
+        if (fabIsTouchEnv() && $("fab") && $("fab").classList.contains("is-open") && mascotGesture.pointerId === null && !mascotSuppressClick()) {
           closeFab();
         }
       },
@@ -13725,7 +13843,9 @@ async function onStatDetailAction(action, id) {
   }
 }
 
+let statDetailRequest = 0;
 async function openStatDetail(kind, keepView) {
+  const request = ++statDetailRequest;
   const modalEl = $("stat-detail-modal");
   const list = $("stat-detail-list");
   if (!modalEl || !list) {
@@ -13733,6 +13853,18 @@ async function openStatDetail(kind, keepView) {
   }
   statDetailKind = kind;
   const reimbMode = kind === "pending" || kind === "done" || kind === "archived";
+  const add = $("asset-debt-add"), tabs = $("asset-detail-switch");
+  add.hidden = tabs.hidden = reimbMode;
+  $("asset-detail-summary").hidden = true;
+  if (!reimbMode) {
+    tabs.querySelectorAll("button").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.statView === kind)));
+    tabs.onclick = event => { const button = event.target.closest("[data-stat-view]"); if (button) openStatDetail(button.dataset.statView); };
+    add.textContent = kind === "borrow" ? "＋ 添加借入" : "＋ 添加借出";
+    add.onclick = () => {
+      modalEl.addEventListener("hidden.bs.modal", () => openRecordModal({ debtDirection: kind }), { once: true });
+      hideModalSafe(statDetailModal, modalEl);
+    };
+  }
   if (reimbMode && !keepView) {
     statDetailReimbView = kind === "archived" ? "archived" : kind;
   }
@@ -13754,6 +13886,14 @@ async function openStatDetail(kind, keepView) {
   if (kind === "borrow" || kind === "lend") {
     try {
       const data = await api("/api/debts");
+      if (request !== statDetailRequest) return;
+      const debts = (data.debts || []).filter(debt => debt.type === kind);
+      const principal = debts.reduce((sum,debt) => sum + Number(debt.amount || 0), 0);
+      const remaining = debts.reduce((sum,debt) => sum + Number(debt.remaining ?? debt.amount ?? 0), 0);
+      const progress = principal > 0 ? Math.max(0, Math.min(100, (principal-remaining)/principal*100)) : 0;
+      const summary = $("asset-detail-summary");
+      summary.hidden = false;
+      summary.innerHTML = '<div><span>' + (kind === "borrow" ? "剩余待还" : "剩余待收") + '</span><strong>' + money(remaining) + '</strong><small>' + debts.length + ' 笔 · 本金 ' + money(principal) + '</small></div><div class="asset-detail-progress" style="--paid:' + progress + '%"><strong>' + progress.toFixed(1) + '%</strong><small>进度</small></div>';
       (data.debts || []).forEach(function (debt) {
         if (debt.type === kind) {
           html += debtStatCardHtml(debt);
@@ -13775,6 +13915,7 @@ async function openStatDetail(kind, keepView) {
     } catch (error) {
       rows = [];
     }
+    if (request !== statDetailRequest) return;
     statDetailReimbCache = rows;
     const view = statDetailReimbView || "pending";
     rows.forEach(function (record) {
@@ -13809,6 +13950,7 @@ async function openStatDetail(kind, keepView) {
     }
   }
 
+  if (request !== statDetailRequest) return;
   list.innerHTML = html;
   statDetailModal.show();
 }
@@ -15095,7 +15237,14 @@ function buildBillsTree() {
     html += "</div>";
   });
 
-  container.innerHTML = html;
+  // v0.16.62：生成的 HTML 没变就不重写 DOM。
+  // 旧实现每次切回账单页都 innerHTML 重建整棵年月树，紧接着吉祥物定位读一次
+  // getBoundingClientRect，把含 9000+ 节点账单表的整页布局同步结算一遍
+  // （桌面实测单次 90–130ms 长任务，就是「切页卡卡的」最大来源）。
+  if (container.__zhzTreeHtml !== html) {
+    container.innerHTML = html;
+    container.__zhzTreeHtml = html;
+  }
 
   // 年月树标题口径固定为当前已加载账单（首页账户筛选时 state.allRecords 只是该账户的），
   // 与右侧「当前筛选共 N 笔」区分开；修掉一直停在 HTML 初始值「共 0 笔」的同屏矛盾
@@ -15104,6 +15253,13 @@ function buildBillsTree() {
     treeSum.textContent = countText({ count: records.length, scope: "账单", keepZero: true });
   }
 }
+
+/* v0.16.62：账单页桌面只显示表格、手机只显示卡片流（style.css 用媒体查询互斥隐藏）。
+   旧实现两端 DOM 同时全量渲染（300 行 × 表格 + 300 张卡片，桌面约 9500 节点），
+   隐藏的那一半白占内存，切页时还会拖慢样式/布局。现在只渲染当前视口需要的那一端。 */
+const BILLS_MOBILE_MQ = (typeof window.matchMedia === "function")
+  ? window.matchMedia("(max-width: 768px)")
+  : { matches: false };
 
 function renderBillsTable() {
   $("bills-type-shortcuts")?.querySelectorAll("[data-bills-quick-type]").forEach(function (button) {
@@ -15115,14 +15271,29 @@ function renderBillsTable() {
     return;
   }
   const list = billsFilterRecords();
-  renderBillsSummary(list);
-  // 筛选 / 数据量变了就回到默认渲染条数；折叠、批量勾选等重渲染保持当前上限。
-  // 放在空列表分支之前：筛选出 0 条时也要把上限复位，否则清空筛选会接着用旧的展开量。
   const sig = billsFilterSignature();
   if (sig !== billsRenderSig) {
     billsRenderSig = sig;
     billsRenderLimit = BILLS_RENDER_DEFAULT;
   }
+  // v0.16.62：数据与视图参数都没变时直接跳过整表重算。
+  // 旧实现每次切回账单页都要重算 1295 条过滤结果 + 余额快照 + 200 行 HTML 字符串（约 16ms），
+  // 即使最终 DOM 一个节点都没换。allRecords 每次刷新接口都会换新数组，引用比对即可判「数据变了」。
+  const billsCollapseNow = readCollapseMap(LS_BILLS_MONTH);
+  const billsBatchKey = (state.batchMode || "") + ":" + (state.batchRecordIds || []).join(",");
+  const billsMobile = !!BILLS_MOBILE_MQ.matches;
+  const billsViewKey = [sig, billsRenderLimit, JSON.stringify(billsCollapseNow), billsBatchKey, billsMobile ? "m" : "d"].join("\u0002");
+  const cache = renderBillsTable.__cache || (renderBillsTable.__cache = {
+    rows: new Map(), cards: new Map(), mRows: new Map(), mCards: new Map(), ready: false
+  });
+  if (cache.ready && cache.lastKey === billsViewKey && cache.lastRecords === state.allRecords) {
+    return;
+  }
+  cache.lastKey = billsViewKey;
+  cache.lastRecords = state.allRecords;
+  renderBillsSummary(list);
+  // 筛选 / 数据量变了就回到默认渲染条数；折叠、批量勾选等重渲染保持当前上限。
+  // 放在空列表分支之前：筛选出 0 条时也要把上限复位，否则清空筛选会接着用旧的展开量。
   if (!list.length) {
     const showFirstRecord = !state.recordsUnloaded && !hasBillsFilter() && !(state.allRecords || []).length;
     const hint = state.recordsUnloaded ? "请联网后加载账单" : "没有符合条件的账单";
@@ -15136,12 +15307,8 @@ function renderBillsTable() {
   const shown = list.slice(0, billsRenderLimit);
   const moreCount = list.length - shown.length;
   // S2/P0-2：折叠表整页只读一次，循环内查内存；不再每行 getItem + JSON.parse
-  const collapseMap = readCollapseMap(LS_BILLS_MONTH);
+  const collapseMap = billsCollapseNow;
   const snapshots = balanceSnapshots(state.allRecords || []);
-  // S2/P0-1：按 HTML 复用已生成的行节点；内容没变就整个 DOM 不动（容器级事件委托保持不变）
-  const cache = renderBillsTable.__cache || (renderBillsTable.__cache = {
-    rows: new Map(), cards: new Map(), mRows: new Map(), mCards: new Map(), ready: false
-  });
   function nodeFor(store, key, html) {
     let e = store.get(key);
     if (!e || e.html !== html) {
@@ -15183,22 +15350,26 @@ function renderBillsTable() {
       });
       const summary = summarizeStats(monthRecords);
       const collapsed = Boolean(collapseMap[monthKey]);
-      rowDefs.push([cache.mRows, monthKey,
-        '<tr class="bills-row-month' + (collapsed ? " is-collapsed" : "") +
-        '" data-bills-month-toggle="' + monthKey + '"><td colspan="9">' +
-        '<span class="bills-month-caret">' + (collapsed ? "+" : "−") + "</span>" +
-        "<span>" + monthKey.slice(0, 4) + "年" + Number(monthKey.slice(5, 7)) + "月</span>" +
-        '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
-        money(summary.income) + " · 支 " + money(summary.expense) + "</span></td></tr>"]);
+      if (!billsMobile) {
+        rowDefs.push([cache.mRows, monthKey,
+          '<tr class="bills-row-month' + (collapsed ? " is-collapsed" : "") +
+          '" data-bills-month-toggle="' + monthKey + '"><td colspan="9">' +
+          '<span class="bills-month-caret">' + (collapsed ? "+" : "−") + "</span>" +
+          "<span>" + monthKey.slice(0, 4) + "年" + Number(monthKey.slice(5, 7)) + "月</span>" +
+          '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
+          money(summary.income) + " · 支 " + money(summary.expense) + "</span></td></tr>"]);
+      }
       // 卡片流：同一份月折叠状态（同一个 collapseMap），展开/收起两端口径一致
-      cardDefs.push([cache.mCards, monthKey,
-        '<div class="bills-card-month' + (collapsed ? " is-collapsed" : "") +
-        '" data-bills-month-toggle="' + monthKey + '" role="button" tabindex="0" aria-expanded="' +
-        (collapsed ? "false" : "true") + '">' +
-        '<span class="bills-card-month-label">' + monthKey.slice(0, 4) + "年" +
-        Number(monthKey.slice(5, 7)) + "月</span>" +
-        '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
-        money(summary.income) + " · 支 " + money(summary.expense) + "</span></div>"]);
+      if (billsMobile) {
+        cardDefs.push([cache.mCards, monthKey,
+          '<div class="bills-card-month' + (collapsed ? " is-collapsed" : "") +
+          '" data-bills-month-toggle="' + monthKey + '" role="button" tabindex="0" aria-expanded="' +
+          (collapsed ? "false" : "true") + '">' +
+          '<span class="bills-card-month-label">' + monthKey.slice(0, 4) + "年" +
+          Number(monthKey.slice(5, 7)) + "月</span>" +
+          '<span class="bills-month-sub">' + monthRecords.length + " 笔 · 收 " +
+          money(summary.income) + " · 支 " + money(summary.expense) + "</span></div>"]);
+      }
       if (collapsed) {
         return;
       }
@@ -15210,30 +15381,33 @@ function renderBillsTable() {
     const batchOn = state.batchMode === "records";
     const batchSelected = batchOn && state.batchRecordIds.indexOf(Number(record.id)) >= 0;
     // 卡片副标题：日 + 时间 · 账户 · 备注（空项自动省略，长文本 CSS 省略号收口）
-    const cardMetaParts = [key.slice(5) + " " + timeOf(record)];
-    if (record.account) {
-      cardMetaParts.push(escapeHtml(record.account));
+    if (billsMobile) {
+      const cardMetaParts = [key.slice(5) + " " + timeOf(record)];
+      if (record.account) {
+        cardMetaParts.push(escapeHtml(record.account));
+      }
+      if (record.note) {
+        cardMetaParts.push(escapeHtml(record.note));
+      }
+      cardDefs.push([cache.cards, record.id,
+        '<div class="feed-row bills-card' + (batchOn ? " is-batch" : "") +
+        (batchSelected ? " is-batch-selected" : "") +
+        '" role="listitem" tabindex="0" data-record-id="' + record.id + '">' +
+        (batchOn
+          ? '<span class="bills-card-check"><input type="checkbox" class="batch-check" data-batch-record="' +
+            record.id + '"' + (batchSelected ? " checked" : "") +
+            ' tabindex="-1" aria-label="选择账单"></span>'
+          : "") +
+        '<span class="feed-badge">' +
+        entityIconHtml("category", record.type === "transfer" ? "转账" : record.category, 34) +
+        "</span>" +
+        '<span class="feed-main">' + '<span class="feed-cat">' + categoryLabel(record) + "</span>" +
+        '<span class="feed-note">' + cardMetaParts.join(" · ") + "</span></span>" +
+        '<span class="feed-right">' + '<span class="feed-amount">' + billsAmountHtml(record) + "</span>" +
+        (balance === undefined ? "" : '<span class="feed-balance">余额 ' + money(balance) + "</span>") +
+        "</span></div>"]);
+      return;
     }
-    if (record.note) {
-      cardMetaParts.push(escapeHtml(record.note));
-    }
-    cardDefs.push([cache.cards, record.id,
-      '<div class="feed-row bills-card' + (batchOn ? " is-batch" : "") +
-      (batchSelected ? " is-batch-selected" : "") +
-      '" role="listitem" tabindex="0" data-record-id="' + record.id + '">' +
-      (batchOn
-        ? '<span class="bills-card-check"><input type="checkbox" class="batch-check" data-batch-record="' +
-          record.id + '"' + (batchSelected ? " checked" : "") +
-          ' tabindex="-1" aria-label="选择账单"></span>'
-        : "") +
-      '<span class="feed-badge">' +
-      entityIconHtml("category", record.type === "transfer" ? "转账" : record.category, 34) +
-      "</span>" +
-      '<span class="feed-main">' + '<span class="feed-cat">' + categoryLabel(record) + "</span>" +
-      '<span class="feed-note">' + cardMetaParts.join(" · ") + "</span></span>" +
-      '<span class="feed-right">' + '<span class="feed-amount">' + billsAmountHtml(record) + "</span>" +
-      (balance === undefined ? "" : '<span class="feed-balance">余额 ' + money(balance) + "</span>") +
-      "</span></div>"]);
     rowDefs.push([cache.rows, record.id,
       '<tr data-record-id="' + record.id + '"' +
       (batchOn ? ' class="is-batch' + (batchSelected ? " is-batch-selected" : "") + '"' : "") + ">" +
@@ -15257,37 +15431,42 @@ function renderBillsTable() {
   // 增量加载：只渲染前 billsRenderLimit 条，其余靠「加载更早账单」逐段展开（每次 +300）
   if (moreCount > 0) {
     const moreLabel = "加载更早账单（还有 " + moreCount + " 笔）";
-    rowDefs.push([cache.mRows, "__more__",
-      '<tr class="bills-more-row"><td colspan="9"><div class="feed-empty">' +
-      '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
-      moreLabel + "</button></div></td></tr>"]);
-    cardDefs.push([cache.mCards, "__more__",
-      '<div class="feed-empty">' +
-      '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
-      moreLabel + "</button></div>"]);
+    if (!billsMobile) {
+      rowDefs.push([cache.mRows, "__more__",
+        '<tr class="bills-more-row"><td colspan="9"><div class="feed-empty">' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
+        moreLabel + "</button></div></td></tr>"]);
+    } else {
+      cardDefs.push([cache.mCards, "__more__",
+        '<div class="feed-empty">' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bills-load-more="1">' +
+        moreLabel + "</button></div>"]);
+    }
   }
   if (!cache.ready) {
-    // 冷启动：一次 innerHTML 建全部节点再登记进缓存，避免逐节点 template 解析（首屏不退化）
-    tbody.innerHTML = rowDefs.map(function (d) { return d[2]; }).join("");
-    if (cardFeed) {
-      cardFeed.innerHTML = cardDefs.map(function (d) { return d[2]; }).join("");
-    }
-    for (let i = 0; i < rowDefs.length; i++) {
-      const d = rowDefs[i];
-      if (tbody.childNodes[i]) d[0].set(d[1], { html: d[2], node: tbody.childNodes[i] });
-    }
-    if (cardFeed) {
-      for (let i = 0; i < cardDefs.length; i++) {
-        const d = cardDefs[i];
-        if (cardFeed.childNodes[i]) d[0].set(d[1], { html: d[2], node: cardFeed.childNodes[i] });
+    // 冷启动：一次 innerHTML 建当前视口这一端的全部节点再登记进缓存，避免逐节点 template 解析
+    if (billsMobile) {
+      tbody.innerHTML = "";
+      if (cardFeed) {
+        cardFeed.innerHTML = cardDefs.map(function (d) { return d[2]; }).join("");
+        for (let i = 0; i < cardDefs.length; i++) {
+          const d = cardDefs[i];
+          if (cardFeed.childNodes[i]) d[0].set(d[1], { html: d[2], node: cardFeed.childNodes[i] });
+        }
+      }
+    } else {
+      tbody.innerHTML = rowDefs.map(function (d) { return d[2]; }).join("");
+      if (cardFeed) cardFeed.innerHTML = "";
+      for (let i = 0; i < rowDefs.length; i++) {
+        const d = rowDefs[i];
+        if (tbody.childNodes[i]) d[0].set(d[1], { html: d[2], node: tbody.childNodes[i] });
       }
     }
     cache.ready = true;
+  } else if (billsMobile) {
+    if (cardFeed) mount(cardFeed, cardDefs.map(function (d) { return nodeFor(d[0], d[1], d[2]); }));
   } else {
     mount(tbody, rowDefs.map(function (d) { return nodeFor(d[0], d[1], d[2]); }));
-    if (cardFeed) {
-      mount(cardFeed, cardDefs.map(function (d) { return nodeFor(d[0], d[1], d[2]); }));
-    }
   }
 
 
@@ -15300,6 +15479,21 @@ function renderBillsTable() {
 
 
 
+}
+
+// v0.16.62：跨过手机/桌面断点时，账单页要切换渲染端（表格 ↔ 卡片流），强制重建一次
+if (BILLS_MOBILE_MQ && typeof BILLS_MOBILE_MQ.addEventListener === "function") {
+  BILLS_MOBILE_MQ.addEventListener("change", function () {
+    const cache = renderBillsTable.__cache;
+    if (cache) {
+      cache.ready = false;
+      cache.lastKey = "";
+    }
+    const page = document.getElementById("page-bills");
+    if (page && page.classList.contains("active")) {
+      renderBillsTable();
+    }
+  });
 }
 
 function renderBillsPage() {
@@ -17038,7 +17232,7 @@ function bindV010Events() {
     });
     $("bills-reset-btn")?.addEventListener("click", function () {
       periodToggle.textContent = "全部月份";
-      if (mobile.matches) setBillsFilterOpen(false);
+      if (mobile.matches) closeFiltersAndRestoreFocus();
     });
     updateBillsFilterBadge();
   }
@@ -18113,7 +18307,6 @@ const MASCOT_FAB_PAD = 8; // 拖拽边界留白
 const MASCOT_FAB_OPEN_SCALE = 1.05; // 展开态 .fab-ball 的 scale，clamp 必须预留（F8）
 const MASCOT_DRAG_THRESHOLD = 5; // 累计移动超过 5px 才算拖拽
 const MASCOT_LONG_PRESS_MS = 500; // 长按 500ms 开聊天
-const MASCOT_DBLCLICK_MS = 300; // 两次单击间隔小于 300ms 判双击
 
 // 活跃指数四档：眨眼周期 / 耳摆幅度与周期 / 漂浮幅度 / 切页问候冷却 / 每小时主动上限
 // v0.16.7：新增 spinMs = 待机「横向立体旋转」（绕 Y 轴）一圈的毫秒数。
@@ -18128,9 +18321,7 @@ const MASCOT_ACTIVITY = {
 // v0.16.9（P7）：尺寸从「三档比例」改成「无级滑块 0~100」。
 // 老档位只留作迁移表：读到 sm/md/lg 时换成 8/23/38 并立刻写回数字，用户设置不丢。
 const MASCOT_SIZE_LEGACY = { sm: 8, md: 23, lg: 38 };
-const MASCOT_SIZE_DEFAULT = 23; // 原「中」= 1.00×
-const MASCOT_SIZE_FACTOR_MIN = 0.70; // v=0
-const MASCOT_SIZE_FACTOR_SPAN = 1.30; // v=100 → 0.70 + 1.30 = 2.00×
+const MASCOT_SIZE_DEFAULT = 50;
 const MASCOT_SIZE_VIEWPORT_CAP = 0.38; // 最终不超过 min(vw,vh) 的 38%
 const MASCOT_SIZE_TOUCH_FLOOR = 32; // 手指最小可拖面积（390 宽手机 v=0 时 ≈31px）
 const MASCOT_SIZE_MIN = 44; // 基准下限：390 宽手机 md≈44，保证点得到
@@ -18449,11 +18640,9 @@ function mascotSizeFactor(value) {
  * 1280×800 → 64 → 128px。
  */
 function mascotSizePx() {
-  const value = mascotSizeValue();
-  const target = Math.round(mascotBasePx() * mascotSizeFactor(value));
-  const cap = Math.min(window.innerWidth || 0, window.innerHeight || 0) * MASCOT_SIZE_VIEWPORT_CAP;
-  const capped = Math.min(target, Math.round(cap));
-  return Math.max(MASCOT_SIZE_TOUCH_FLOOR, capped);
+  const mobile = window.matchMedia("(max-width: 768px)").matches;
+  const fraction = mascotSizeValue() / 100;
+  return Math.round(mobile ? 56 + 16 * fraction : 64 + 24 * fraction);
 }
 
 /** 同步滑块位置与右侧百分比读数（读数 = round(倍率×100)，0% 也是「70%」以外唯一的真相） */
@@ -18470,7 +18659,7 @@ function mascotSyncSizeUi() {
     slider.style.setProperty("--range-pct", pct + "%");
   }
   if (text) {
-    text.textContent = Math.round(mascotSizeFactor(value) * 100) + "%";
+    text.textContent = mascotSizePx() + " px";
   }
 }
 
@@ -18504,23 +18693,7 @@ function mascotApplySize() {
 
 /** 尺寸变化后按「比例锚点 → 新尺寸夹边」重算位置；没有记录就按当前渲染位置夹一次并存成比例 */
 function mascotRepositionForSize() {
-  const fab = $("fab");
-  if (!fab) {
-    return;
-  }
-  const saved = mascotReadPos() || mascotState.lastRatio;
-  if (saved) {
-    const safe = mascotPosFromRatio(saved);
-    mascotApplyFabPos(safe.left, safe.top);
-    return;
-  }
-  const rect = mascotFabRect();
-  if (!rect) {
-    return;
-  }
-  const safe = mascotClamp(rect.left, rect.top);
-  mascotApplyFabPos(safe.left, safe.top);
-  mascotSavePos(safe.left, safe.top);
+  mascotClearFabPos();
 }
 
 /** 把三项设置一次性落到 DOM（data 属性驱动 CSS 变量，页面加载即生效） */
@@ -19140,6 +19313,33 @@ const MASCOT_YIELD_DATA_SELECTOR =
   '[data-amount],.account-balance-value,.bill-amount,.record-amount,.amount-shortcuts,' +
   ".chart-canvas,.chart-card,.account-row,.feed-row,.assets-hero";
 
+/**
+ * v0.16.62：把让位采样推迟到「本帧渲染之后」再跑。
+ * mascotUpdateYield 里要读 getBoundingClientRect + 5 次 elementsFromPoint；
+ * 切页时账单表刚显示/刚更新，若在同一任务里同步读会强制把 9000+ 节点的布局结算一遍
+ * （桌面实测单次 47ms，叠加切页本身后形成 115ms 长任务，就是切页「卡一下」的来源）。
+ * 先等一帧让浏览器自己完成布局，再用 setTimeout(0) 在渲染后执行，此时几何已是现成的。
+ */
+let mascotYieldSoonRaf = 0;
+let mascotYieldSoonTimer = 0;
+function mascotUpdateYieldSoon() {
+  if (mascotYieldSoonRaf || mascotYieldSoonTimer) {
+    return;
+  }
+  const run = function () {
+    mascotYieldSoonTimer = 0;
+    mascotUpdateYield();
+  };
+  if (typeof window.requestAnimationFrame === "function") {
+    mascotYieldSoonRaf = window.requestAnimationFrame(function () {
+      mascotYieldSoonRaf = 0;
+      mascotYieldSoonTimer = window.setTimeout(run, 0);
+    });
+  } else {
+    mascotYieldSoonTimer = window.setTimeout(run, 32);
+  }
+}
+
 /** 覆盖金额 / 数据区 / 输入框时给 FAB 降透明度让位（只降 opacity，不改命中、不碰 pointer-events） */
 function mascotUpdateYield() {
   const fab = $("fab");
@@ -19742,178 +19942,103 @@ const mascotGesture = {
   lastClickAt: 0,
 };
 
+const MASCOT_SHORTCUT_KEY = "zhz-fab-shortcut";
+
+function mascotSelectShortcut(requested, persist) {
+  const fab = $("fab");
+  const ball = $("fab-ball");
+  const icon = ball?.querySelector(".fab-shortcut-icon");
+  const options = fab?.querySelectorAll("[data-fab-action]");
+  if (!icon || !options?.length) return;
+  const available = Array.from(options).filter(option =>
+    option.dataset.fabAction !== "chat" || mascotShowEnabled());
+  const selected = available.find(option => option.dataset.fabAction === requested) ||
+    available.find(option => option.dataset.fabAction === "chat") || available[0];
+  const shortcut = selected.dataset.fabAction;
+  fab.dataset.shortcut = shortcut;
+  ball.setAttribute("aria-label", selected.getAttribute("aria-label"));
+  icon.replaceChildren(selected.querySelector("svg").cloneNode(true));
+  icon.hidden = shortcut === "chat";
+  options.forEach(option => option.setAttribute("aria-pressed", String(option === selected)));
+  if (persist) {
+    try {
+      localStorage.setItem(MASCOT_SHORTCUT_KEY, shortcut);
+    } catch (error) {
+      // A blocked store only affects persistence.
+    }
+  }
+}
+
+function mascotInitShortcut() {
+  let preferred;
+  try {
+    preferred = localStorage.getItem(MASCOT_SHORTCUT_KEY);
+  } catch (error) {
+    // Use the default if storage is unavailable.
+  }
+  mascotSelectShortcut(preferred, false);
+}
+
+function mascotRunShortcut(requireImmediate) {
+  const fab = $("fab");
+  if (!fab) return false;
+  if (fab.classList.contains("is-open")) {
+    closeFab();
+    mascotState.dragSuppressUntil = Date.now() + 350;
+    return true;
+  }
+  if (fab.dataset.shortcut === "chat" && !mascotShowEnabled()) {
+    mascotSelectShortcut("record", false);
+  }
+  const shortcut = fab.dataset.shortcut || "chat";
+  if (requireImmediate) return shortcut === "shot";
+  handleFabAction(shortcut);
+  return true;
+}
+
 function mascotSuppressClick() {
   return Date.now() < mascotState.dragSuppressUntil;
 }
 
 function mascotGestureDown(event) {
-  if (event.button !== undefined && event.button !== 0) {
-    return;
-  }
-  // 左键按下即恢复右键调低的透明度，并正常响应（半透明时点得到）
-  mascotRestoreFab();
-  // v0.16.6：按下时移除让位半透明，保证半透明状态下仍可点
-  const fabForYield = $("fab");
-  if (fabForYield) {
-    fabForYield.classList.remove("is-auto-yield");
-  }
+  if (event.button !== 0 || mascotGesture.pointerId !== null) return;
   const fab = $("fab");
-  if (!fab) {
-    return;
-  }
-  const rect = mascotFabRect();
-  if (!rect) {
-    return;
-  }
+  if (!fab) return;
+  mascotRestoreFab();
+  fab.classList.remove("is-auto-yield");
   mascotGesture.pointerId = event.pointerId;
   mascotGesture.startX = event.clientX;
   mascotGesture.startY = event.clientY;
-  mascotGesture.startLeft = rect.left;
-  mascotGesture.startTop = rect.top;
   mascotGesture.dragging = false;
   mascotGesture.longFired = false;
-  // 新的按下会取消上一次「待执行的单击」，双击才不会被误判成两次展开
   window.clearTimeout(mascotGesture.clickTimer);
-  mascotGesture.clickTimer = 0;
-  if (!mascotShowEnabled()) {
-    return; // 钢笔按钮模式：不要长按 / 拖拽，松手按单击处理
-  }
-  window.clearTimeout(mascotGesture.longTimer);
   mascotGesture.longTimer = window.setTimeout(function () {
     mascotGesture.longTimer = 0;
-    if (mascotGesture.dragging || mascotGesture.pointerId === null) {
-      return;
-    }
+    if (mascotGesture.dragging || mascotGesture.pointerId === null) return;
     mascotGesture.longFired = true;
     mascotState.dragSuppressUntil = Date.now() + 500;
     mascotGesture.lastClickAt = 0;
-    mascotDismissGestureHint(true); // 首次触发长按手势：提示条永久消失
-    mascotOpenChat();
+    mascotDismissGestureHint(true);
+    toggleFab();
   }, MASCOT_LONG_PRESS_MS);
 }
 
 function mascotGestureMove(event) {
-  if (mascotGesture.pointerId === null || event.pointerId !== mascotGesture.pointerId) {
-    return;
-  }
-  if (!mascotShowEnabled()) {
-    return; // 钢笔按钮模式不支持拖拽
-  }
-  const dx = event.clientX - mascotGesture.startX;
-  const dy = event.clientY - mascotGesture.startY;
-  if (!mascotGesture.dragging) {
-    if (Math.abs(dx) < MASCOT_DRAG_THRESHOLD && Math.abs(dy) < MASCOT_DRAG_THRESHOLD) {
-      return;
-    }
-    mascotGesture.dragging = true;
-    window.clearTimeout(mascotGesture.longTimer);
-    mascotGesture.longTimer = 0;
-    mascotAnnounce("小幽跟你走啦", "drag"); // C4 读屏播报（每次拖拽一次）
-    mascotDismissGestureHint(true); // 首次触发拖拽手势：提示条永久消失
-    const fab = $("fab");
-    if (fab) {
-      // 拖拽前先把 right/bottom 的定位换成 left/top，位置才不会跳
-      mascotApplyFabPos(mascotGesture.startLeft, mascotGesture.startTop);
-      fab.classList.add("is-dragging");
-    }
-    closeFab(); // 拖拽中菜单自动收起
-  }
-  if (event.cancelable) {
-    event.preventDefault();
-  }
-  const safe = mascotClamp(mascotGesture.startLeft + dx, mascotGesture.startTop + dy);
-  mascotApplyFabPos(safe.left, safe.top);
-  // 面板开着时拖着 FAB 走：实时重算，避免面板残留在旧位置
-  if (mascotIsChatOpen()) {
-    mascotPlaceChat();
-  }
+  if (event.pointerId !== mascotGesture.pointerId || mascotGesture.longFired) return;
+  if (Math.hypot(event.clientX - mascotGesture.startX, event.clientY - mascotGesture.startY) < MASCOT_DRAG_THRESHOLD) return;
+  mascotGesture.dragging = true;
+  window.clearTimeout(mascotGesture.longTimer);
 }
 
 function mascotGestureUp(event) {
-  if (mascotGesture.pointerId === null || event.pointerId !== mascotGesture.pointerId) {
-    return;
-  }
+  if (event.pointerId !== mascotGesture.pointerId) return;
   window.clearTimeout(mascotGesture.longTimer);
-  mascotGesture.longTimer = 0;
-  const wasDragging = mascotGesture.dragging;
-  const wasLong = mascotGesture.longFired;
   mascotGesture.pointerId = null;
-  mascotGesture.dragging = false;
-  mascotGesture.longFired = false;
-
-  if (wasDragging) {
-    const fab = $("fab");
-    if (fab) {
-      fab.classList.remove("is-dragging");
-      const rect = mascotFabRect();
-      if (!rect) {
-        return;
-      }
-      let safe = mascotClamp(rect.left, rect.top);
-      // v0.16.6（C4 Should-4）：贴边吸附只在 pointerup 一次性做，绝不进 resize 分支，
-      // 保证 F6 的 {cx,cy} 中心点比例锚定与 resize 幂等不被破坏。
-      const sz = mascotFabSize();
-      const ins = mascotState.safeInsets || { top: 0, right: 0, bottom: 0, left: 0 };
-      const EDGE = 24;
-      const GAP = 8;
-      let snapped = false;
-      if (safe.left - (GAP + ins.left) < EDGE) {
-        safe.left = GAP + ins.left;
-        snapped = true;
-      }
-      if (window.innerWidth - (safe.left + sz.w) - (GAP + ins.right) < EDGE) {
-        safe.left = window.innerWidth - sz.w - GAP - ins.right;
-        snapped = true;
-      }
-      if (safe.top - (GAP + ins.top) < EDGE) {
-        safe.top = GAP + ins.top;
-        snapped = true;
-      }
-      if (window.innerHeight - (safe.top + sz.h) - (GAP + ins.bottom) < EDGE) {
-        safe.top = window.innerHeight - sz.h - GAP - ins.bottom;
-        snapped = true;
-      }
-      safe = mascotClamp(safe.left, safe.top);
-      mascotApplyFabPos(safe.left, safe.top);
-      mascotCapturePos(); // 拖拽结束：把「松手位置」一次性归一化成中心点比例存起来
-      mascotUpdateYield(); // 让位判定：松手后重算
-      if (snapped) {
-        mascotAnnounce("小幽靠边站好", "snap");
-      }
-    }
-    // 拖完不能当成点击：连浏览器随后补发的 click 也一起吞掉
-    mascotState.dragSuppressUntil = Date.now() + 420;
+  if (event.type === "pointercancel" || mascotGesture.dragging || mascotGesture.longFired) {
+    mascotState.dragSuppressUntil = Date.now() + 350;
     return;
   }
-  if (wasLong) {
-    return; // 聊天面板已经开了，松手不再触发展开
-  }
-
-  // 钢笔按钮模式：立刻当普通单击，不引入双击延迟
-  if (!mascotShowEnabled()) {
-    mascotGesture.lastClickAt = 0;
-    toggleFab();
-    return;
-  }
-
-  const now = Date.now();
-  if (mascotGesture.lastClickAt && now - mascotGesture.lastClickAt < MASCOT_DBLCLICK_MS) {
-    window.clearTimeout(mascotGesture.clickTimer);
-    mascotGesture.clickTimer = 0;
-    mascotGesture.lastClickAt = 0;
-    mascotState.dragSuppressUntil = now + 400;
-    mascotPet();
-    return;
-  }
-  mascotGesture.lastClickAt = now;
-  // 单击延迟 300ms 执行，把窗口留给双击
-  mascotGesture.clickTimer = window.setTimeout(function () {
-    mascotGesture.clickTimer = 0;
-    if (mascotSuppressClick()) {
-      return;
-    }
-    toggleFab();
-  }, MASCOT_DBLCLICK_MS);
+  if (!mascotRunShortcut(true)) mascotRunShortcut(false);
 }
 
 /* v0.16.18（F8）：90° 扇（30° 间隔）下弦长硬约束把四入口推到离球边 45~53px；
@@ -19923,11 +20048,11 @@ function mascotGestureUp(event) {
    不出现「按钮掉到球下方」；贴右默认位 shot 也不会被右边界夹住。
    固定表只定义方向/相对比例；真正位移按可见球体尺寸（mascotFabSize）线性缩放。 */
 const MASCOT_FAN_OFFSETS = {
-  wide: { record: [-118, 0], help: [-97, -67], ai: [-42, -110], shot: [29, -114] },
-  mid: { record: [-104, 0], help: [-86, -59], ai: [-37, -97], shot: [25, -101] },
-  narrow: { record: [-92, 0], help: [-76, -52], ai: [-32, -86], shot: [22, -89] },
+  wide: { record: [-118, 0], chat: [-97, -67], ai: [-42, -110], shot: [29, -114] },
+  mid: { record: [-104, 0], chat: [-86, -59], ai: [-37, -97], shot: [25, -101] },
+  narrow: { record: [-92, 0], chat: [-76, -52], ai: [-32, -86], shot: [22, -89] },
 };
-const MASCOT_FAN_NAMES = ["record", "help", "ai", "shot"];
+const MASCOT_FAN_NAMES = ["record", "chat", "ai", "shot"];
 const MASCOT_FAN_MIN_GAP = 4;
 // 104° / 3 间隔的一半 = 17.333°，弦长约束用它取代旧的 15°。
 const MASCOT_FAN_HALF_STEP_SIN = Math.sin(13 * Math.PI / 135);
@@ -19945,8 +20070,7 @@ function mascotFanButtonSize(ballSide) {
   // v0.16.27（Q1）：手机（≤768px）实测热区只有 36×36（A6b/T4 真机验收 FAIL），
   // 低于 40×40 可点标准 —— 手机档下限提到 44（扇面半径会相应放大到 ≈84px，
   // 四角翻转仍有视口余量）；桌面档继续 36，保证 1920×1080 逐像素零影响。
-  const mobileFloor = (window.innerWidth || 0) <= 768 ? 44 : 36;
-  return Math.max(mobileFloor, Math.min(64, Math.round(ballSide * 0.45)));
+  return Math.max(44, Math.round(ballSide * 0.75));
 }
 
 function mascotFanClamp(value, min, max) {
@@ -19985,38 +20109,21 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const fan = MASCOT_FAN_OFFSETS[bp];
   const baseR = Math.max(Math.abs(fan.record[0]), Math.abs(fan.shot[1]));
   let button = mascotFanButtonSize(ballSide);
-  const bottomInset = mascotFanBottomInset(); // v0.16.34.5：手机档避开底部 tab 栏
-
-  if (vw <= 768) {
-    const step = button + 6;
-    const minX = pad + button / 2;
-    const maxX = vw - minX;
-    const top = pad + button / 2;
-    const bottom = vh - bottomInset - top;
-    const clearance = ball.height / 2 + button / 2 + 6;
-    const above = cy - clearance - step >= top || cy + clearance + step > bottom;
-    const col = mascotFanClamp(cx - step / 2, minX, maxX - step);
-    const near = above ? Math.min(bottom, cy - clearance) : Math.max(top, cy + clearance);
-    const placements = MASCOT_FAN_NAMES.map(function (name, index) {
-      const x = col + (index % 2) * step;
-      const y = mascotFanClamp(near + Math.floor(index / 2) * step * (above ? -1 : 1), top, bottom);
-      return {
-        name: name,
-        dx: Math.round(x - fabRect.left - 6 - button / 2),
-        dy: Math.round(y - fabRect.top - 6 - button / 2),
-      };
-    });
-    return { placements: placements, button: button, flipX: false, flipY: !above };
-  }
 
   const leftRoom = ball.left - pad;
   const rightRoom = vw - (ball.left + ball.width) - pad;
   const upRoom = ball.top - pad;
-  const downRoom = vh - (ball.top + ball.height) - pad - bottomInset;
-  // Keep four circular targets in a compact arc around the mascot.
-  const chordPad = 8;
+  const downRoom = vh - (ball.top + ball.height) - pad;
+  // v0.16.27（Q1）：手机档按钮下限提到 44 后，原「相邻弦长 = 按钮 + 6」只够圆与圆相切，
+  // 44px 的轴对齐方块（ai/shot 两颗几乎同一水平线）仍会横向压 2px —— A6b/H-5 要求
+  // 四枚两两不相交。手机档把弦长余量从 6 提到 20（扇半径 ≈92→≈107），只影响 ≤768px，
+  // 桌面档保持 6，1920×1080 的扇面几何逐像素不变。
+  const chordPad = (window.innerWidth || 0) <= 768 ? 20 : 6;
+  // v0.16.18（F8）：半径 = 「紧凑空隙」与「104° 扇相邻弦长」两条约束取大：
+  //   1) 相邻 34.67° 弦长必须容得下按钮（button + chordPad）；
+  //   2) 与球之间留 ≈0.22×球径 的紧凑空隙（大屏不会比旧版更远）。
   const initialReach = Math.max(
-    ballSide / 2 + button / 2 + Math.max(6, Math.round(ballSide * 0.09)),
+    ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
     (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
   );
   const wantedReach = initialReach;
@@ -20029,7 +20136,7 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   let scale = 0;
   for (let pass = 0; pass < 3; pass += 1) {
     const compact = Math.max(
-      ballSide / 2 + button / 2 + Math.max(6, Math.round(ballSide * 0.09)),
+      ballSide / 2 + button / 2 + Math.max(10, Math.round(ballSide * 0.22)),
       (button + chordPad) / (2 * MASCOT_FAN_HALF_STEP_SIN)
     );
     const wantScale = compact / baseR;
@@ -20047,7 +20154,7 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
   const minCx = pad + button / 2;
   const maxCx = vw - pad - button / 2;
   const minCy = pad + button / 2;
-  const maxCy = vh - pad - bottomInset - button / 2;
+  const maxCy = vh - pad - button / 2;
   /* v0.16.27（Q1）：手机档改「整簇平移」夹边。
      逐个按钮夹边在贴右/贴下时会同时把 ai 与 shot 推到同一条边线上（44px 方块横向只剩 40px，
      实测重叠 2~4px），违反 A6b/H-5「四枚两两不相交」。整簇一起平移不改变四枚相对位置。
@@ -20092,8 +20199,8 @@ function mascotFanCompute(fabRect, ball, vw, vh, pad) {
     if (minX + sx < pad) {
       sx = pad - minX;
     }
-    if (maxY > vh - pad - bottomInset) {
-      sy = (vh - pad - bottomInset) - maxY;
+    if (maxY > vh - pad) {
+      sy = (vh - pad) - maxY;
     }
     if (minY + sy < pad) {
       sy = pad - minY;
@@ -20164,8 +20271,8 @@ function mascotLayoutFabMenu() {
       return item.name === action.getAttribute("data-fab-action");
     });
     if (!place) return;
-    action.style.width = plan.button + "px";
-    action.style.height = plan.button + "px";
+    action.style.setProperty("width", plan.button + "px", "important");
+    action.style.setProperty("height", plan.button + "px", "important");
     action.style.transform = "translate(" + place.dx + "px, " + place.dy + "px) scale(1)";
     if (place.labelDir) action.dataset.fanLabel = place.labelDir;
   });
@@ -20179,45 +20286,13 @@ function mascotLayoutFabMenu() {
  * 键盘不经过 pointerup 仲裁，不会双击误判；移动只写 {cx,cy}，与拖拽共用同一套持久化。
  */
 function mascotBallKeydown(event) {
-  if (!mascotShowEnabled()) {
-    return;
-  }
-  const key = event.key;
-  if (key === "Enter" || key === " " || key === "Spacebar") {
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10") || event.key === "ArrowDown") {
     event.preventDefault();
-    mascotDismissGestureHint(true);
-    toggleFab();
-    return;
-  }
-  const step = event.shiftKey ? 64 : 24;
-  let dx = 0;
-  let dy = 0;
-  if (key === "ArrowLeft") {
-    dx = -step;
-  } else if (key === "ArrowRight") {
-    dx = step;
-  } else if (key === "ArrowUp") {
-    dy = -step;
-  } else if (key === "ArrowDown") {
-    dy = step;
-  } else {
-    return;
-  }
-  event.preventDefault();
-  const fab = $("fab");
-  if (!fab) {
-    return;
-  }
-  const keyRect = mascotFabRect();
-  if (!keyRect) {
-    return;
-  }
-  const safe = mascotClamp(keyRect.left + dx, keyRect.top + dy);
-  mascotApplyFabPos(safe.left, safe.top);
-  mascotCapturePos();
-  mascotUpdateYield();
-  if (mascotIsChatOpen()) {
-    mascotPlaceChat();
+    openFab();
+    $("fab-actions")?.querySelector('[aria-pressed="true"]')?.focus();
+  } else if (event.key === "Enter" || event.key === " ") {
+    event.preventDefault();
+    if (!event.repeat) mascotRunShortcut(false);
   }
 }
 
@@ -20228,7 +20303,7 @@ function mascotInitGesture() {
     return;
   }
   ball.dataset.mascotGesture = "1";
-  ball.style.touchAction = "none"; // 手机双击不再触发缩放，拖拽也不带着页面滚
+  ball.style.touchAction = "manipulation";
   ball.addEventListener("pointerdown", mascotGestureDown);
   // v0.16.6（C4 无障碍）：键盘替代——Enter/Space 开聊、方向键移动（Shift 加速）
   ball.addEventListener("keydown", mascotBallKeydown);
@@ -20249,19 +20324,8 @@ function mascotInitGesture() {
     },
     true
   );
-  // 右键降透明只在精细指针（桌面鼠标）上绑；手机长按已用于开聊天，避免冲突
-  const fineP = window.matchMedia && window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-  if (fineP) {
-    ball.addEventListener("contextmenu", mascotFabContextMenu);
-  }
-  // 阶段2：用户从后台/失焦回到页面 → 之前"没看到"累积的未读视为已看到，清掉红点。
-  // 只绑 visibilitychange（不绑全局 pointerdown），避免用户在前台操作时把"面板关闭期间到达的真未读"误清。
-  document.addEventListener("visibilitychange", function () {
-    if (document.visibilityState === "visible") {
-      mascotClearChatUnreadIfSeen();
-    }
-  });
-  window.addEventListener("focus", mascotClearChatUnreadIfSeen);
+  // 拦截入口上的原生菜单，触摸长按仍由指针事件处理。
+  ball.addEventListener("contextmenu", mascotFabContextMenu);
   // 记录最近一次触摸时间：供 mouseenter 抑制"触摸后合成的 hover 预开"（手机/触摸屏）
   document.addEventListener(
     "pointerdown",
@@ -20299,16 +20363,7 @@ function mascotInitGesture() {
         mascotState.safeInsets = mascotReadSafeInsets();
         mascotApplySize(); // 视口变了，按新基准重算幽灵尺寸（实时、不刷新）
         mascotLayoutFabMenu();
-        // v0.16.6：位置一律由「中心点比例 × 新视口 − 新尺寸/2」重算，
-        // 绝不读 getBoundingClientRect() 反推 —— 那会把上一次尺寸变化造成的偏移当成用户意图，
-        // 反复缩放就会累积漂移（用户报的「多次缩放位置乱跳」）。
-        // 当前端的键没有记录时（例如从桌面拖到 600px 跨过了 768 断点）用内存比例兜底。
-        const savedPos = mascotReadPos() || mascotState.lastRatio;
-        if (savedPos) {
-          const safe = mascotPosFromRatio(savedPos);
-          mascotApplyFabPos(safe.left, safe.top);
-        }
-        mascotUpdateYield(); // 视口变化后重算让位（不写 {cx,cy}，不影响幂等）
+        mascotUpdateYield();
         if (!mascotIsChatOpen()) {
           return;
         }
@@ -20360,9 +20415,11 @@ function mascotDimFab() {
 /** 屏蔽原生右键菜单并降透明（右键不参与左键手势，清掉可能残留的单击/长按定时器） */
 function mascotFabContextMenu(event) {
   event.preventDefault();
+  if (event.pointerType === "touch" || Date.now() - mascotState.lastTouchAt < 700) return;
   window.clearTimeout(mascotGesture.longTimer);
   window.clearTimeout(mascotGesture.clickTimer);
-  mascotDimFab();
+  mascotGesture.lastClickAt = 0;
+  toggleFab();
 }
 
 function mascotClearChatDim() {
@@ -20439,8 +20496,12 @@ function mascotPlaceChat() {
   fab.inert = mobile;
   if (mobile) {
     const viewport = window.visualViewport;
+    const height = (viewport ? viewport.height : vh) + "px";
+    const wasAtBottom = mascotChatNearBottom();
+    const heightChanged = panel.style.getPropertyValue("--chat-height") !== height;
     panel.style.setProperty("--chat-top", (viewport ? viewport.offsetTop : 0) + "px");
-    panel.style.setProperty("--chat-height", (viewport ? viewport.height : vh) + "px");
+    panel.style.setProperty("--chat-height", height);
+    if (heightChanged && wasAtBottom) mascotScrollChat();
     panel.classList.remove("is-auto-dim");
     panel.style.opacity = "";
     return;
@@ -20455,7 +20516,7 @@ function mascotPlaceChat() {
   const spaceBelow = vh - rect.bottom - gap - 8;
   const preferAbove = spaceAbove >= 320 || spaceAbove >= spaceBelow;
   const desiredHeight = Math.min(vh * 0.72, 640);
-  const maxHeight = Math.max(220, Math.min(desiredHeight, preferAbove ? spaceAbove : spaceBelow));
+  const maxHeight = Math.max(0, Math.min(desiredHeight, preferAbove ? spaceAbove : spaceBelow));
   let left = rect.left + rect.width / 2 - width / 2;
   left = Math.min(Math.max(8, left), Math.max(8, vw - width - 8));
 
@@ -22428,13 +22489,14 @@ function initMascot() {
   mascotSyncStaticFaceGeometry();
   mascotState.safeInsets = mascotReadSafeInsets();
   mascotApplySettings();
-  mascotRestorePos();
+
   // v0.16.6（C4 Should-3）：节点关怀——延迟到记录加载后再判断，不抢首屏
   window.setTimeout(function () {
     mascotCareCheck();
   }, 1600);
 
   mascotState.chatHistory = mascotLoadChatHistory(); // C4 Should-5：刷新续聊
+  mascotInitShortcut();
   mascotInitGesture();
   mascotInitChat();
   mascotMaybeShowChatHint(); // v0.17（A1）：3s 后一次性呼吸；用户先动手即取消

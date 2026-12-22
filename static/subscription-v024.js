@@ -702,9 +702,12 @@
     } catch (e) { /* 浏览器不支持通知：站内提醒已足够 */ }
   }
 
+  var lastCheckAt = 0;
+
   function runCheck() {
     if (!hasToken() || state.checking) { return Promise.resolve(null); }
     state.checking = true;
+    lastCheckAt = Date.now();
     return api("/api/subscriptions/check-due", "POST", {})
       .then(function (data) {
         var list = (data && Array.isArray(data.reminders)) ? data.reminders : [];
@@ -742,9 +745,12 @@
     });
     document.addEventListener("zh:data-refresh", function () { scheduleCheck(180); });
     // 切页：侧栏与移动端底栏都带 data-page，捕获阶段监听，不修改 script.js
+    // v0.16.62：切页改为 45s 节流（桌面每次切页都打一次 POST /api/subscriptions/check-due，
+    // 既拖慢切页又没必要——订阅是否到期不因切页变化）。pageshow / 可见性变化 /
+    // zh:data-refresh 仍立即检查，不受节流影响。
     document.addEventListener("click", function (e) {
       var pageTab = e.target && e.target.closest ? e.target.closest("[data-page], .mtab-item") : null;
-      if (pageTab) { scheduleCheck(160); }
+      if (pageTab && Date.now() - lastCheckAt > 45000) { scheduleCheck(160); }
     }, true);
     window.addEventListener("storage", function (e) {
       if (e && e.key === "ai_accounting_token") { scheduleCheck(200); }

@@ -6,7 +6,6 @@
   var V = "0.16.34.14";
   var PLACE = "年 / 月 / 日";
   var wrapped = [];
-  var scrubTimer = 0;
 
   function fmtView(v) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || ""));
@@ -63,43 +62,92 @@
     for (var i = 0; i < list.length; i++) wrap(list[i]);
   }
 
-  // undefined 兜底：文本节点恰好为 undefined 的清空；input/textarea 的 undefined 值清空
+  function scrubFields(root) {
+    if (!root || !root.querySelectorAll) return;
+    var fields = root.querySelectorAll("input,textarea");
+    for (var i = 0; i < fields.length; i++) {
+      var el = fields[i];
+      if (el.value === "undefined") el.value = "";
+      if (el.getAttribute && el.getAttribute("value") === "undefined") el.setAttribute("value", "");
+    }
+  }
+
+  // undefined 兜底：文本节点恰好为 undefined 的清空；input/textarea 的 undefined 值清空。
+  // v0.16.62：去掉中间数组，改为 TreeWalker 边走边改（原实现每次把全文档 2 万+ 文本节点
+  // 收集进数组再 forEach，桌面账单页渲染后每次切页/点击都白扫一遍，是切页卡顿来源之一）。
   function scrub(root) {
     root = root || document.body;
     if (!root) return;
-    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
-    var nodes = [];
-    while (walker.nextNode()) nodes.push(walker.currentNode);
-    nodes.forEach(function (n) {
-      if (n.nodeValue && n.nodeValue.trim() === "undefined") n.nodeValue = "";
-    });
-    var fields = root.querySelectorAll && root.querySelectorAll("input,textarea");
-    if (fields) Array.prototype.forEach.call(fields, function (el) {
-      if (el.value === "undefined") el.value = "";
-      if (el.getAttribute && el.getAttribute("value") === "undefined") el.setAttribute("value", "");
-    });
+    if (root.nodeType === 3) {
+      if (root.nodeValue && root.nodeValue.trim() === "undefined") root.nodeValue = "";
+      return;
+    }
+    if (root.nodeType === 1 || root.nodeType === 9 || root.nodeType === 11) {
+      var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, null, false);
+      while (walker.nextNode()) {
+        var n = walker.currentNode;
+        if (n.nodeValue && n.nodeValue.trim() === "undefined") n.nodeValue = "";
+      }
+    }
+    scrubFields(root);
   }
 
-  function scheduleScrub() {
-    if (scrubTimer) return;
-    scrubTimer = setTimeout(function () { scrubTimer = 0; scrub(document.body); }, 0);
+  function scrubNode(node) {
+    if (!node) return;
+    if (node.nodeType === 3) {
+      if (node.nodeValue && node.nodeValue.trim() === "undefined") node.nodeValue = "";
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    // 新插入的节点本身就是输入框时 querySelectorAll 选不到自己，单独判一次
+    if (node.tagName === "INPUT" || node.tagName === "TEXTAREA") {
+      if (node.value === "undefined") node.value = "";
+      if (node.getAttribute && node.getAttribute("value") === "undefined") node.setAttribute("value", "");
+    }
+    // 只扫新插入的子树（通常只有几个节点），不再触发全文档 TreeWalker
+    scrub(node);
+  }
+
+  function wrapDateInputsIn(root) {
+    if (!root || root.nodeType !== 1) return;
+    if (root.matches && root.matches('input[type="date"]:not(.date-native):not([data-fix-date-wrapped="1"])')) {
+      wrap(root);
+      return;
+    }
+    if (!root.querySelectorAll) return;
+    var list = root.querySelectorAll('input[type="date"]:not(.date-native):not([data-fix-date-wrapped="1"])');
+    for (var i = 0; i < list.length; i++) wrap(list[i]);
   }
 
   var obs = new MutationObserver(function (records) {
-    var needScan = false;
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
-      if (r.type === "childList" && (r.addedNodes.length || r.removedNodes.length)) needScan = true;
-      if (r.type === "characterData" && r.target.nodeValue && r.target.nodeValue.indexOf("undefined") >= 0) scheduleScrub();
+      if (r.type === "characterData") {
+        var v = r.target.nodeValue;
+        if (v && v.indexOf("undefined") >= 0) scrubNode(r.target);
+      } else if (r.type === "childList" && r.addedNodes && r.addedNodes.length) {
+        for (var j = 0; j < r.addedNodes.length; j++) {
+          var node = r.addedNodes[j];
+          if (node.nodeType === 1) {
+            scrubNode(node);
+            wrapDateInputsIn(node);
+          } else if (node.nodeType === 3) {
+            scrubNode(node);
+          }
+        }
+      }
     }
-    if (needScan) { scan(); scheduleScrub(); }
   });
 
   function init() {
     scan();
     scrub(document.body);
     if (document.body) obs.observe(document.body, { childList: true, subtree: true, characterData: true });
-    document.addEventListener("click", function () { setTimeout(function () { scan(); scrub(document.body); }, 0); }, true);
+    // 点击后只补扫日期输入框与输入框的 undefined 值；文本节点的兜底交给 MutationObserver，
+    // 不再每次点击都对全文档做一次 TreeWalker。
+    document.addEventListener("click", function () {
+      setTimeout(function () { scan(); scrubFields(document.body); }, 0);
+    }, true);
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
