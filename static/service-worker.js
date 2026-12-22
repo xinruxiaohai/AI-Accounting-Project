@@ -11,9 +11,9 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.17";
+const CACHE_NAME = "ai-accounting-v0.17.1";
 const CACHE_PREFIX = "ai-accounting-";
-const ASSET_VERSION = "0.17";
+const ASSET_VERSION = "0.17.1";
 const PRECACHE_URLS = [
   "/",
   "/manifest.json",
@@ -39,10 +39,10 @@ const PRECACHE_URLS = [
   "/static/login-devices-v0154.js?v=" + ASSET_VERSION,
   // v0.15.4：移动端资产页搜索浮层
   "/static/mobile-assets-v0154.js?v=" + ASSET_VERSION,
-  "/static/action-controls.css?v=0.17",
-  "/static/overview-water.css?v=0.17",
-  "/static/mobile-assets-v0154.js?v=0.17&ui=nav4",
-  "/static/record-keypad-v031.js?v=0.17&ui=entry-options-01661",
+  "/static/action-controls.css?v=0.17.1",
+  "/static/overview-water.css?v=0.17.1",
+  "/static/mobile-assets-v0154.js?v=0.17.1&ui=nav4",
+  "/static/record-keypad-v031.js?v=0.17.1&ui=entry-options-01661",
   "/static/script.js",
   "/static/script.js?v=" + ASSET_VERSION,
   "/static/auth-v012.js?v=" + ASSET_VERSION + "-mobile2",
@@ -61,7 +61,8 @@ const PRECACHE_URLS = [
   "/static/invest-v0133.js?v=" + ASSET_VERSION,
   "/static/vendor/bootstrap.min.css",
   "/static/vendor/bootstrap.bundle.min.js",
-  "/static/vendor/math.min.js",
+  // v0.17.1：math.min.js（677 KB）改为输入公式时按需加载，不进预缓存；
+  // 首次用到后由 fetch 处理器运行时缓存，之后离线也可用。
   "/static/vendor/echarts.min.js",
   "/static/vendor/sortable.min.js",
   "/static/images/logo-main.png",
@@ -79,10 +80,9 @@ const PRECACHE_URLS = [
   "/static/fonts/Barlow-400.woff2?v=" + ASSET_VERSION,
   "/static/fonts/Barlow-600.woff2?v=" + ASSET_VERSION,
   "/static/fonts/Barlow-700.woff2?v=" + ASSET_VERSION,
-  // v0.16.31：我的专属月度结单（F10 独立资源）+ 导出用 html2canvas（本地 vendor）
+  // v0.16.31：我的专属月度结单（F10 独立资源）；v0.17.1 起 html2canvas 改为导出时按需加载
   "/static/monthly-report-v020.css?v=" + ASSET_VERSION,
   "/static/monthly-report-v020.js?v=" + ASSET_VERSION,
-  "/static/vendor/html2canvas.min.js?v=" + ASSET_VERSION,
   // v0.16.31：卡片封面系统（C1，官方封面 + 自定义上传）
   "/static/cover-picker-v023.css?v=" + ASSET_VERSION,
   "/static/cover-picker-v023.js?v=" + ASSET_VERSION,

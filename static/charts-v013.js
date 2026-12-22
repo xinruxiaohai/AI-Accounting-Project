@@ -3933,6 +3933,12 @@
         button.getAttribute("data-chart-period") === pageState.period
       );
     });
+    /* v0.17.1：滑块位置改由容器 data-active-period 驱动，替代 CSS :has()，
+       切年/季/月/周时不再触发 :has() 样式失效重算。 */
+    var periods = document.querySelector("#page-charts .chart-periods");
+    if (periods) {
+      periods.setAttribute("data-active-period", pageState.period || "year");
+    }
   }
 
   function syncSeriesButtons() {

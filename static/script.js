@@ -1142,6 +1142,56 @@ function looksLikeFormula(text) {
   return /[+\-*/()%^]/.test(text);
 }
 
+/* v0.17.1：第三方重库按需加载 —— math.min.js（约 660 KB）只在金额框写算式时才需要，
+ * 首次用到再注入，首屏不再白下；加载失败保持原有提示，不影响普通数字记账。 */
+const zhzScriptPromises = {};
+window.__zhzLoadScript = function (src) {
+  if (zhzScriptPromises[src]) {
+    return zhzScriptPromises[src];
+  }
+  zhzScriptPromises[src] = new Promise(function (resolve, reject) {
+    const el = document.createElement("script");
+    el.src = src;
+    el.async = true;
+    el.onload = function () {
+      resolve();
+    };
+    el.onerror = function () {
+      delete zhzScriptPromises[src];
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+      reject(new Error("script load failed: " + src));
+    };
+    document.head.appendChild(el);
+  });
+  return zhzScriptPromises[src];
+};
+
+let mathLibPromise = null;
+let mathHintLoadFailed = false;
+function ensureMathLib() {
+  if (window.math) {
+    return Promise.resolve(window.math);
+  }
+  if (!mathLibPromise) {
+    mathLibPromise = window.__zhzLoadScript("/static/vendor/math.min.js").then(
+      function () {
+        if (window.math) {
+          return window.math;
+        }
+        mathLibPromise = null;
+        throw new Error("math lib missing");
+      },
+      function (error) {
+        mathLibPromise = null;
+        throw error;
+      }
+    );
+  }
+  return mathLibPromise;
+}
+
 /**
  * 把金额框里的文字变成数字。
  * - 纯数字：直接用 Number，不经过 math.js（省得把 0.1+0.2 的浮点尾巴带进来）
@@ -1194,6 +1244,22 @@ function updateAmountHint() {
   // 空、纯数字、不带运算符：都不用打扰用户
   if (!text || !looksLikeFormula(text)) {
     hint.textContent = "";
+    return;
+  }
+
+  // v0.17.1：公式库按需加载；还没到位就先拉库，加载完成自动补算一次提示
+  if (!window.math) {
+    hint.textContent = "";
+    if (!mathHintLoadFailed) {
+      ensureMathLib().then(
+        function () {
+          updateAmountHint();
+        },
+        function () {
+          mathHintLoadFailed = true;
+        }
+      );
+    }
     return;
   }
 
@@ -7036,6 +7102,11 @@ function bindRecordShortcuts() {
 }
 
 async function saveRecord() {
+  // v0.17.1：金额里写了算式但公式库还在按需加载 → 先等它到位再校验
+  const pendingAmount = String(($("amount") && $("amount").value) || "").trim();
+  if (looksLikeFormula(pendingAmount) && !window.math) {
+    await ensureMathLib().catch(function () {});
+  }
   // 1) 先校验：空项 / 写了一半的公式都在这里拦下来，用 Toast + 字段红框说清楚
   const check = collectRecordValues();
   if (reportIssues($("record-modal"), check.issues)) {

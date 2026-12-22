@@ -227,3 +227,10 @@
 | Commit | 类型 | 内容 | 验证 |
 | --- | --- | --- | --- |
 | 本次提交 | feat(web)+perf(backend) | v0.17：`charts-v013.js` 图表页滚动联动子菜单高亮（桌面 `.chart-main` / 手机 `.main`，吸顶导航底边判定线，点击 320ms 程序化滚动锁，滚到底高亮 summary）；`overview-water.css` 手机端 `.chart-periods` 缩为居中 190×42 胶囊、按钮 44×34；`database.py` 原生 sqlite3 进程内连接池（复用连接省去 1.4~4.4ms/次打开库开销）；`app.py` `/api/records?limit=N` 透传 SQL LIMIT；`tools/selfcheck.py` 版本正则支持两段式 | `probe-charts-017.py` 全 PASS；`verify-01668.py` 29 项 PASS；`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` FAILS: []；`pytest` 104 passed；`node --check` 通过；打包 exe 冒烟 `v0.17` 一致 |
+
+
+## 15 首屏重资源按需加载与时间段滑块去 :has()（v0.17.1，2026-12-22）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| 本次提交 | perf(web) | v0.17.1：移除已废弃的 `three.min.js`+`mascot3d.js` 同步加载（3D 自 F7 恒关闭）；`math.min.js` 改公式输入时按需加载（`__zhzLoadScript`/`ensureMathLib`，保存前 await 兜底）；`html2canvas.min.js` 改月度结单点击导出时按需加载；SW 预缓存移除两库；图表时间段滑块 `:has()` 改 `data-active-period` 属性驱动 | `probe-lazyload-0171.py` 全 PASS；时间段四档联动；`probe-charts-017.py`、`verify-01668.py`、`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` FAILS: []；`pytest` 104 passed；打包 exe 冒烟 `v0.17.1` 一致 |

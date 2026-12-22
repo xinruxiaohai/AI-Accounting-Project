@@ -1620,14 +1620,47 @@
     }, 6000);
   }
 
+  /* v0.17.1：html2canvas 改为「点导出才加载」，首屏不再白下 199 KB；
+     加载成功后自动续跑导出，失败给出可重试提示。 */
+  function ensureHtml2Canvas() {
+    if (typeof window.html2canvas === "function") {
+      return Promise.resolve(window.html2canvas);
+    }
+    if (typeof window.__zhzLoadScript === "function") {
+      return window.__zhzLoadScript("/static/vendor/html2canvas.min.js").then(function () {
+        if (typeof window.html2canvas === "function") {
+          return window.html2canvas;
+        }
+        throw new Error("html2canvas missing");
+      });
+    }
+    return Promise.reject(new Error("html2canvas missing"));
+  }
+
   function exportPng() {
     if (state.busy) {
       return Promise.resolve(lastExport);
     }
     if (typeof window.html2canvas !== "function") {
-      toast("画图组件还没就位，刷新页面再试一次", "err");
-      lastExport = { ok: false, error: "html2canvas missing", ts: Date.now() };
-      return Promise.resolve(lastExport);
+      state.busy = true;
+      exportBtn.disabled = true;
+      exportBtn.textContent = "正在准备画图组件…";
+      return ensureHtml2Canvas().then(
+        function () {
+          state.busy = false;
+          exportBtn.disabled = false;
+          exportBtn.textContent = "📷 保存图片";
+          return exportPng();
+        },
+        function () {
+          state.busy = false;
+          exportBtn.disabled = false;
+          exportBtn.textContent = "📷 保存图片";
+          toast("画图组件加载失败，请检查网络后再试一次", "err");
+          lastExport = { ok: false, error: "html2canvas load failed", ts: Date.now() };
+          return lastExport;
+        }
+      );
     }
     state.busy = true;
     exportBtn.disabled = true;

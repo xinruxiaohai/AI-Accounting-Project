@@ -1113,3 +1113,15 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **前端优化排查（仅告知用户，本版未改动）**：`three.min.js`（654KB）+ `mascot3d.js` 全站同步加载；`script.js` 821KB 单文件同步加载；首页引用 75 个 `<link>` + 56 个 `<script>`；18 个 CSS 仍含 `:has()`（action-controls 11 / style.css 10 / record-keypad 9 / overview-water 7 等）；`html2canvas.min.js` 全站加载但仅月度结单用。
 - **验证**：`pytest` 104 passed（原 98 + 新增 6）；`node --check` 通过；`tools/selfcheck.py --only version` PASS（版本正则放宽为支持两段式 `v0.17`）；`probe-charts-017.py` 桌面+手机全 PASS（手机时间段 190×42 / 按钮 44×34）；`verify-01668.py` 29 项全 PASS；`qa-desktop-01663.py` / `qa-mobile-01663.py` / `qa-account-default-01665.py` FAILS: []；`probe-desktop-dialogs.py` 弹窗定尺恒 1.544。
 - **版本与安装包**：四处 bump `v0.17`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 119 处 `?v=`、`static/downloads.html`）；重封装单文件 `ZhiHuiZhang.exe`（66,130,986 字节，sha256 `db6c037c4542…44d642`）与 `ZhiHuiZhang-v0.17-Windows-portable.zip`（66,179,061 字节，sha256 `9ca0e7e98c5b…c1b84d`），删除旧 v0.16.68 便携包；打包版冒烟 `/api/version=v0.17`、`/health=good`、`downloads.html` 指向 v0.17 便携包、4 个静态资源 sha256 与仓库一致。
+
+
+## v0.17.1（2026-12-22 · 前端重资源按需加载：首屏少下约 1.5 MB）
+
+- **起因**：用户同意 v0.17 发布后给出的前端优化清单（重资源按需加载、`:has()` 清理等）。
+- **移除已废弃的 3D 渲染依赖**（`templates/index.html`）：`three.min.js`（669,884 B）+ `mascot3d.js`（19,924 B）此前每页同步加载；自 v0.16.10 F7 起 `mascot3dShouldShow()` 恒为 `false`，账小幽统一由图片/SVG 呈现，`script.js` 在 `window.Mascot3D` 缺失时静默回退。两个 `<script>` 标签已删除（文件保留备查），首屏省 689,808 B。
+- **`math.min.js`（677,224 B）按需加载**（`static/script.js`）：新增通用 `window.__zhzLoadScript(src)`（Promise 缓存，失败可重试）与 `ensureMathLib()`；金额框输入算式时 `updateAmountHint()` 触发加载并自动补算提示，`saveRecord()` 在金额含算式且库未就绪时先 `await ensureMathLib()` 再校验，普通数字记账全程不加载。
+- **`html2canvas.min.js`（198,689 B）按需加载**（`static/monthly-report-v020.js`）：`exportPng()` 在点击导出时若库未加载，先显示「正在准备画图组件…」并注入脚本，成功后自动续跑导出，失败给出可重试提示；`window.__zhzMonthlyReport.exportPng()` 接口不变。
+- **Service Worker**（`static/service-worker.js`）：`math.min.js`、`html2canvas.min.js` 从预缓存清单移除，首次按需加载后由 fetch 处理器运行时缓存；`CACHE_NAME`/`ASSET_VERSION` 同步 `v0.17.1`。
+- **图表时间段滑块去 `:has()`**（`static/overview-water.css` + `static/charts-v013.js`）：`syncPeriodButtons()` 给 `.chart-periods` 写 `data-active-period`，CSS 改用属性选择器驱动 `--chart-period-index`，切年/季/月/周不再触发 `:has()` 样式失效重算。
+- **验证**：`probe-lazyload-0171.py` 全 PASS（首屏 0 次请求 three/mascot3d/math/html2canvas、账小幽图像正常且无 3D 画布、普通数字记账不加载 math、公式 25+N 动态加载并正确入账、导出前无 html2canvas 请求且点击后成功生成 PNG 268 KB、桌面无 JS 报错）；时间段滑块 `data-active-period` 四档联动 year→quarter→month→week 对应 `--chart-period-index` 0/1/2/3；`probe-charts-017.py`、`verify-01668.py` 29 项、`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` 全 PASS（FAILS: []）；`probe-desktop-dialogs.py` 定尺恒 1.544；`pytest` 104 passed；`node --check` 全通过；`selfcheck --only version` PASS。
+- **版本与安装包**：四处 bump `v0.17.1`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 116 处 `?v=`、`static/downloads.html`）；重封装 `ZhiHuiZhang.exe`（66,131,259 字节，sha256 `1b4c2a1122c8…fa21da`）与 `ZhiHuiZhang-v0.17.1-Windows-portable.zip`（66,179,849 字节，sha256 `b3482dae591e…e6cebd6d`），删除旧 v0.17 便携包；打包版冒烟 `/api/version=v0.17.1`、`/health=good`、首页 116 处 `?v=0.17.1` 且无重库 `<script>`、`downloads.html` 指向 v0.17.1 便携包、内嵌资源哈希与仓库一致。

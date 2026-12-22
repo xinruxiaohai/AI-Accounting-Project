@@ -251,9 +251,10 @@ html:is([data-mode="dark"], [data-theme="dark"]) .overview-wave {
   background: var(--surface-2);
 }
 
-#page-charts .chart-periods:has([data-chart-period="quarter"].active) { --chart-period-index: 1; }
-#page-charts .chart-periods:has([data-chart-period="month"].active) { --chart-period-index: 2; }
-#page-charts .chart-periods:has([data-chart-period="week"].active) { --chart-period-index: 3; }
+/* v0.17.1：滑块位置由 charts-v013.js 同步的 data-active-period 驱动，替代 :has() */
+#page-charts .chart-periods[data-active-period="quarter"] { --chart-period-index: 1; }
+#page-charts .chart-periods[data-active-period="month"] { --chart-period-index: 2; }
+#page-charts .chart-periods[data-active-period="week"] { --chart-period-index: 3; }
 
 #page-charts .chart-periods::before {
   content: "";
