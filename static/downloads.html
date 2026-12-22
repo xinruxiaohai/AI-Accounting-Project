@@ -184,6 +184,41 @@
       font-size: 12px;
       font-weight: 700;
     }
+    .download-btn {
+      grid-column: 2;
+      justify-self: start;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 38px;
+      padding: 6px 15px;
+      border-radius: 11px;
+      background: var(--blue);
+      color: var(--card);
+      font-size: 13px;
+      font-weight: 750;
+      text-decoration: none;
+      white-space: nowrap;
+      transition: filter 140ms ease, transform 140ms ease;
+    }
+    .download-btn:hover { filter: brightness(1.07); }
+    .download-btn:active { transform: translateY(1px); }
+    .download-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+    .download-note {
+      margin: -28px 0 48px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .download-note code {
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      color: var(--ink);
+      font: 12px/1.5 ui-monospace, Consolas, monospace;
+    }
     @media (max-width: 680px) {
       .site-header { min-height: 64px; }
       .hero { min-height: 178px; padding: 21px 16px; border-radius: 22px; }
@@ -195,7 +230,8 @@
       .platforms { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 14px; }
       .platform { grid-template-columns: 48px minmax(0, 1fr) auto; min-height: 78px; gap: 12px; }
       .platform h2 { font-size: 17px; }
-      .status { grid-column: auto; white-space: nowrap; }
+      .status, .download-btn { grid-column: auto; white-space: nowrap; }
+      .download-note { margin: -2px 0 32px; }
     }
   </style>
 </head>
@@ -208,17 +244,17 @@
     <section class="hero" aria-labelledby="download-title">
       <div class="hero-copy">
         <h1 id="download-title">客户端下载</h1>
-        <p>客户端下载开放前，可以先使用网页版记账。</p>
+        <p>Windows 桌面客户端已开放下载，也可以直接使用网页版记账。</p>
       </div>
       <div class="hero-art" aria-hidden="true">
         <img src="/static/images/zhz-mascot-transparent.png" width="324" height="324" alt="">
       </div>
     </section>
     <section class="platforms" aria-label="可用平台">
-      <article class="platform">
+      <article class="platform windows">
         <div class="platform-icon" aria-hidden="true"><span class="win-mark"><span></span><span></span><span></span><span></span></span></div>
-        <div><h2>Windows</h2><p>电脑端</p></div>
-        <span class="status">待发布</span>
+        <div><h2>Windows</h2><p>电脑端 · v0.16.63 · 约 63 MB</p></div>
+        <a class="download-btn" href="/static/downloads/ZhiHuiZhang-v0.16.63-Windows-portable.zip" download>下载 Windows 版</a>
       </article>
       <article class="platform android">
         <div class="platform-icon" aria-hidden="true"><span class="android-mark"></span></div>
@@ -231,6 +267,7 @@
         <span class="status">待发布</span>
       </article>
     </section>
+    <p class="download-note">Windows 版为免安装便携包：下载后解压，双击 <code>ZhiHuiZhang.exe</code> 即可运行（基于系统 WebView2，界面与网页版一致）；账本与配置保存在 <code>%APPDATA%\ZhiHuiZhang</code>。手机端客户端仍在准备中，可先用手机浏览器打开网页版。</p>
   </main>
 </body>
 </html>

@@ -31,7 +31,7 @@ ACCESS_REAUTH_MINUTES = 5
 
 ADMIN_DENY_MESSAGE = "抱歉呢，前面是管理员后端，用户止步哟！"
 
-APP_VERSION_FALLBACK = "v0.16.62"
+APP_VERSION_FALLBACK = "v0.16.63"
 
 
 def _request_access_token():

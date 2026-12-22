@@ -313,13 +313,10 @@ html[data-glass="liquid"] body #app .topbar {
 }
 
 @media (min-width: 769px) {
-  #settings-modal:has(#settings-pane-personal:not([hidden]) #settings-subtab-layout[aria-selected="true"]) {
-    --zhz-dialog-height: min(438px, calc(100dvh - 32px));
-  }
-
-  #record-modal {
-    --zhz-dialog-height: min(600px, 84dvh);
-  }
+  /* v0.16.63：桌面弹窗一律沿用 desktop-dialog-frame.css 的统一等比定尺
+     （--zhz-dialog-width / --zhz-dialog-height，945:612）。这里不再为
+     #record-modal / #settings-modal 单独改写高度——此前记账弹窗被压到 600px、
+     设置弹窗「界面」子 tab 被压到 438/500px，外框比例失真、切换时还会跳动。 */
 }
 
 @media (max-width: 768px) {
@@ -1070,15 +1067,34 @@ html body #fab.fab-menu.is-open .fab-action {
   #record-modal #record-form > .row.g-3 > #amount-col { align-self: center; }
   #record-modal #note { width: 100%; text-overflow: ellipsis; }
 
-  /* v0.16.62：转账态垂直分布重做。
-     v0.16.60 及以前用 (100dvh - 680px)/3 与 /2 给两张账户卡硬塞上下外边距，
-     390×844 上分别产生 55px / 82px 的突兀空隙；v0.16.61 直接删掉规则后，
-     内容全部挤到顶部、键盘上方反而空出 188px 的大洞（用户反馈「空隙更加大」）。
-     现在改为：去掉所有硬编码外边距，让表单行在剩余高度里用 space-between
-     均匀分布——分段栏 / 转出卡+交换钮 / 转入卡 / 备注+金额 / 快捷栏 五块
-     等距铺满到键盘上沿，既没有局部大空隙，也没有底部空洞。 */
+  /* v0.16.63：转账态垂直分布最终版。
+     v0.16.62 用 align-content: space-between 把剩余高度均摊成每两行之间约 45px 的
+     空隙（用户反馈备注行与选项行之间仍有明显空隙）。改为让两张账户卡吃掉剩余
+     高度：表单行模板 auto 1fr 1fr auto auto，卡片纵向撑满；交换钮绝对定位骑在
+     两张卡的接缝上，两张卡等高；备注+金额与选项行紧贴键盘上沿，行间只保留
+     基础 8px 间距，不再出现任何被均摊出来的空白带。 */
   #record-modal[data-type="transfer"] #record-form {
-    align-content: space-between;
+    grid-template-rows: auto 1fr 1fr auto auto;
+    align-content: stretch;
+  }
+  #record-modal[data-type="transfer"] #account-col {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  #record-modal[data-type="transfer"] #account-col .rk-acct-card.is-out { flex: 1 1 auto; }
+  #record-modal[data-type="transfer"] #to-account-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+  #record-modal[data-type="transfer"] #to-account-wrap .rk-acct-card.is-in { flex: 1 1 auto; }
+  #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
+    position: absolute;
+    left: 50%;
+    bottom: -22px;
+    margin: 0;
+    transform: translateX(-50%);
+    z-index: 2;
   }
   #record-modal[data-type="transfer"] #note-col {
     margin-top: 0 !important;

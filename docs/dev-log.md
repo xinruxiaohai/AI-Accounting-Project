@@ -1024,3 +1024,12 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **Windows 原生封装**：`Release/Windows/build_windows.py` 改为自动收集根目录 28 个 `*.py` 并显式 hidden-import 全部根模块；PyInstaller 6.22.3 + pywebview 6.2.1 重出 `dist/ZhiHuiZhang/ZhiHuiZhang.exe`（约 114MB，portable zip 63.1MB）；注入式桥接去掉额外蓝色悬浮按钮，改为复用网页版侧边栏/顶栏云同步图标打开同步面板，exe 界面与桌面网页一致；打包版 `/api/version=v0.16.62`、`/health=good`、核心 API 200/201、WebView2 日志确认 `GET / 200`。
 - **比赛材料**：新增 `docs/prompts/57-v01662-perf-ui-desktop.md` 与 `docs/录屏素材清单.md`；README / 提交材料对照 / 技术报告同步 `v0.16.62`、352 提交、53 Tag、57 份 Prompt 快照，重导出 7 页技术报告 PDF。
 - **部署**：发布包 `zhz-v0.16.62-frontend.tgz`（10 个文件，sha256 校验 + 基线 `base-01661.sha256` + 失败回滚），线上 `/api/version=v0.16.62`、`/health=good`、`integrity=ok`、records 1969 / users 6，备份 `/opt/backups/pre-v0.16.62.7q6vuRqW`。
+
+## v0.16.63（2026-12-22 · 桌面弹窗统一等比定尺 + 手机转账页去空隙 + 客户端下载页上线）
+
+- **桌面弹窗全部等比定尺**：移除 `action-controls.css` 中记账弹窗 `--zhz-dialog-height: min(600px, 84dvh)`、设置弹窗「界面」子 tab 的 438px 覆盖，以及 `settings-layout-preview.css` 的 500px 覆盖；所有桌面弹窗统一走 `desktop-dialog-frame.css` 的 945:612 比例（1440×900 → 1167×756，1366×768 → 996×645，1920×1080 → 1401×907，比例恒 1.544）。实测记账弹窗 4 种类型、设置弹窗 5 个主 tab + 6 个子 tab 外框尺寸完全一致。
+- **手机转账页去空隙**：`action-controls.css` 手机端转账态改为 `grid-template-rows: auto 1fr 1fr auto auto`，两张账户卡吃掉剩余高度、交换钮绝对定位骑在两卡接缝；备注+金额、选项行紧贴键盘上沿。390×844 / 360×640 / 390×667 / 430×932 实测各段间距 4–8px，无空隙；支出/收入/借贷不受影响。
+- **版本与下载页**：四处版本号 bump 到 `v0.16.63`，`settings-layout-preview.css?v=2→3`；`static/downloads.html` Windows 卡片上线「下载 Windows 版」按钮（`/static/downloads/ZhiHuiZhang-v0.16.63-Windows-portable.zip`，63.1MB，免安装便携包）。
+- **exe 重封装**：`Release/Windows/build_windows.py` 忽略 `static/downloads`，重建 `dist/ZhiHuiZhang/ZhiHuiZhang.exe` 与 `ZhiHuiZhang-v0.16.63-Windows-portable.zip`；打包版 `/api/version=v0.16.63`，弹窗尺寸与网页版一致。
+- **回归**：`qa-mobile-01663.py`（4 视口×4 类型 + 搜索浅深）全 PASS；`qa-desktop-01663.py` 全 PASS；`pytest` 98 项通过。
+

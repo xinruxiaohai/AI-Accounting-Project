@@ -72,7 +72,6 @@
   #settings-pane-personal #card-visibility {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-  #settings-modal:has(#settings-pane-personal:not([hidden]) .settings-subtab[data-settings-subtab="layout"][aria-selected="true"]) {
-    --zhz-dialog-height: min(500px, calc(100dvh - 32px));
-  }
+  /* v0.16.63：删除「界面」子 tab 的 --zhz-dialog-height: 500px 覆盖，
+     设置弹窗所有 tab / 子 tab 统一固定外框高度，内容超出时只在 pane 内滚动。 */
 }

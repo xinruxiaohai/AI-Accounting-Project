@@ -36,3 +36,6 @@ temp/
 *.bak
 backup/
 .jwt_secret
+
+# 客户端安装包（下载页托管，大文件不进 Git）
+static/downloads/
