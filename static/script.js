@@ -6414,6 +6414,34 @@ function fillRecordForm(record) {
   renderCategoryGrid();
 }
 
+/* v0.16.65：当前是否正停在某个账户的「账户页」上，是则返回账户名，否则返回空串。
+ * 手机端（≤1023.98px）：点开账户进入全屏详情层（#page-assets.is-account-open）；
+ * 桌面端：资产页（#page-assets.active）右侧正在看某个账户的流水。
+ * 只有在这两种场景下，记账默认账户才跟随当前账户；其他页面仍回到原默认（现金/第一个）。 */
+function currentAccountPageName() {
+  const name = String(state.detailAccount || "");
+  if (!name) {
+    return "";
+  }
+  const exists = (state.accounts || []).some(function (account) {
+    return account.name === name;
+  });
+  if (!exists) {
+    return "";
+  }
+  const assets = $("page-assets");
+  if (!assets) {
+    return "";
+  }
+  const mobile = window.matchMedia
+    ? window.matchMedia("(max-width: 1023.98px)").matches
+    : window.innerWidth <= 1023.98;
+  if (mobile) {
+    return assets.classList.contains("is-account-open") ? name : "";
+  }
+  return assets.classList.contains("active") ? name : "";
+}
+
 function openRecordModal(options) {
   resetRecordForm();
 
@@ -6447,9 +6475,16 @@ function openRecordModal(options) {
     $("record-modal-title").textContent = options.debtDirection === "borrow" ? "添加借入" : "添加借出";
     applyTypeUi();
   } else {
-    const presetAccount = options && options.account ? options.account : "";
-    if (presetAccount) {
-      // 快捷记账：只预选账户，不锁死，用户想改随时能改
+    let presetAccount = options && options.account ? options.account : "";
+    if (!presetAccount) {
+      // v0.16.65：停在账户页时默认记到该账户，不再始终回到现金
+      presetAccount = currentAccountPageName();
+    }
+    const presetValid = presetAccount && state.accounts.some(function (account) {
+      return account.name === presetAccount;
+    });
+    if (presetValid) {
+      // 快捷记账 / 账户页：只预选账户，不锁死，用户想改随时能改
       $("account").value = presetAccount;
       const other = state.accounts.find(function (account) {
         return account.name !== presetAccount;

@@ -1042,3 +1042,12 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **桌面端适配**：新增图标后原 `display:grid` 卡片会让金额换行，覆盖为 `display:flex` + `.rk-acct-amount { margin-inline-start:auto; flex:0 0 auto; white-space:nowrap }`；1440×900 两卡 499×60，图标/下拉/金额单行排列。
 - **版本与安装包**：四处版本号 bump 到 `v0.16.64`；重封装 `ZhiHuiZhang-v0.16.64-Windows-portable.zip`（66,169,155 字节，sha256 `54ad514f…64658`），`static/downloads.html` 指向新包；打包版 `/api/version=v0.16.64`、`/health=good`。
 - **回归**：`pytest` 98 passed；`qa-desktop-01663.py` 全 PASS；`qa-mobile-01663.py`（5109 fixture）全 PASS；`probe-desktop-dialogs.py` 记账 4 类型 + 设置 5 主 tab + 6 子 tab 全部 945:612（比例 1.544）。
+
+## v0.16.65（2026-12-22 · 账户页内记账默认带入当前账户）
+
+- **起因**：用户反馈点开某个账户页面后再记账，账户仍默认是「现金」而不是当前账户。根因：账户页全屏层（手机 `#page-assets.is-account-open`）只提供全局 FAB 记账入口，`openRecordModal()` 无参调用 → `resetRecordForm()` 把 `#account` 重置为 `state.accounts[0]`（现金）；桌面端资产页顶部「记一笔」同理（只有右栏「在此账户下记一笔」按钮传了 `account`）。
+- **改动**（`static/script.js`）：新增 `currentAccountPageName()`——手机端（≤1023.98px）仅在账户全屏层打开时返回 `state.detailAccount`，桌面端在资产页激活（`#page-assets.active`）时返回当前选中账户；`openRecordModal()` 无显式 `account` 时用它作为预设账户，并校验账户仍存在；其他页面保持原默认（现金/第一个）。预设只改下拉值、不锁死，可随时改。
+- **联动**：转账态下转出=当前账户、转入=第一个不同账户；保存后 `refresh()` → `refreshDetail()` 自动刷新当前账户流水。
+- **验证**：`qa-account-default-01665.py` 手机 390×844 + 桌面 1440×900 共 12 项全 PASS（首页默认现金、账户页默认当前账户、转账转出/转入、真实保存 1.23 落入储蓄卡、返回首页恢复现金、快捷按钮仍生效、0 JS 错误）。
+- **回归**：`pytest` 98 passed；`qa-desktop-01663.py`（5108）/`qa-mobile-01663.py`（5109）全 PASS；弹窗定尺仍恒 1.544。
+- **版本与安装包**：四处 bump `v0.16.65`；重封装 `ZhiHuiZhang-v0.16.65-Windows-portable.zip`（66,170,689 字节，sha256 `cb403c5d…35fd`）；打包版冒烟 `/api/version=v0.16.65`、`/health=good`。
