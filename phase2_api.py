@@ -358,6 +358,27 @@ def phase2_tag_records(tag_id):
     return jsonify(tag_id=tag_id, count=len(record_ids), record_ids=record_ids)
 
 
+@phase2_bp.route("/api/records/meta", methods=["GET"])
+@login_required
+def phase2_get_records_meta():
+    """v0.16.61：批量取账目标签 / 分期 / 退款（?ids=1,2,3，上限 500）。
+
+    只做只读聚合，返回 {"items": {"<id>": {"tags", "installment", "refund"}}}，
+    与逐条接口字段完全一致；多用户隔离由 _p2_uid() 保证。
+    """
+    raw = request.args.get("ids") or ""
+    ids = []
+    for part in raw.replace(" ", "").split(","):
+        if not part:
+            continue
+        try:
+            ids.append(int(part))
+        except (TypeError, ValueError):
+            continue
+    items = _p2_db.get_records_meta(_p2_uid(), ids[:500])
+    return jsonify(items={str(k): v for k, v in items.items()})
+
+
 @phase2_bp.route("/api/records/<int:record_id>/tags", methods=["GET"])
 @login_required
 def phase2_get_record_tags(record_id):

@@ -225,6 +225,18 @@ def get_conn():
     conn = sqlite3.connect(DB_PATH)
     # 打开 row_factory 后，查询结果可以用 row["amount"] 按列名取，不用记下标
     conn.row_factory = sqlite3.Row
+    # v0.16.61：SQLite 并发/卡顿优化（仅原生 sqlite3 分支；MySQL 走 sqlalchemy_db）。
+    # WAL 让 4 个 gthread 线程「读不阻塞写、写不阻塞读」；synchronous=NORMAL
+    # 在 WAL 下仍能保证进程崩溃不损坏库；busy_timeout 吸收瞬时写锁竞争；
+    # temp_store=MEMORY / cache_size 让排序与聚合少落临时盘。全部幂等且失败不影响业务。
+    try:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA cache_size=-8000")
+    except sqlite3.Error:
+        pass
     return conn
 
 
@@ -2905,7 +2917,6 @@ def init_db():
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_records_created ON records (created_at)"
             )
-
             # 账户表：name 主键，balance 当前余额，group_name 大类（资金/储蓄/投资）
             # sort_order 供「账户管理」里拖拽排序，新账户一律排到同组最后
             conn.execute(
@@ -3241,6 +3252,13 @@ def init_db():
         # v0.12：多用户基建（users / import_history / 核心表 user_id / 账户复合主键 / 1 号管理员）
         with conn:
             _ensure_user_schema(conn)
+
+        # v0.16.61：复合索引必须建在 _ensure_user_schema 之后（新库此时 records 才有 user_id），
+        # 否则全新数据库初始化会报 "no such column: user_id"。
+        with conn:
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_records_user_date ON records (user_id, date)"
+            )
 
         # v0.13.1：分类隔离迁移。**顺序不可调换**——必须在 _ensure_user_schema 之后
         # （categories 表此时才存在）、第二段 DML 之前（种子要用新的唯一索引语义）。
@@ -12302,6 +12320,74 @@ def get_record_refund(user_id, record_id):
             "refund_date": row["refund_date"] or "",
             "updated_at": row["updated_at"] or "",
         }
+    finally:
+        conn.close()
+
+
+def get_records_meta(user_id, record_ids):
+    """v0.16.61：3 条 SQL 批量取多条账目的「标签 / 分期 / 退款」。
+
+    前端账单列表原先按每条账目发 3 个独立请求（1000+ 条/首屏），
+    这里改成一次 IN 查询按 uid 严格隔离；返回结构与单条接口逐字段一致，
+    前端展示零变化。最多 500 条，防止 URL 过长或单次扫描过大。
+    """
+    uid = _resolve_user_id(user_id)
+    ids = []
+    seen = set()
+    for rid in (record_ids or []):
+        try:
+            value = int(rid)
+        except (TypeError, ValueError):
+            continue
+        if value > 0 and value not in seen:
+            seen.add(value)
+            ids.append(value)
+    if not ids:
+        return {}
+    ids = ids[:500]
+    marks = ",".join("?" * len(ids))
+    params = [uid] + ids
+    items = {rid: {"tags": [], "installment": None, "refund": None} for rid in ids}
+    conn = get_conn()
+    try:
+        _phase2_ready(conn)
+        for row in conn.execute(
+            "SELECT r.record_id, t.id AS id, t.name AS name, t.color AS color "
+            "  FROM bill_tag_rel r "
+            "  JOIN tags t ON t.id = r.tag_id AND t.user_id = r.user_id "
+            " WHERE r.user_id = ? AND r.record_id IN (%s) AND t.deleted_at IS NULL "
+            " ORDER BY t.id" % marks,
+            params,
+        ).fetchall():
+            items[int(row["record_id"])]["tags"].append({
+                "id": int(row["id"]),
+                "name": row["name"] or "",
+                "color": row["color"] or PHASE2_TAG_DEFAULT_COLOR,
+            })
+        for row in conn.execute(
+            "SELECT record_id, total_periods, paid_periods, monthly_amount, updated_at "
+            "  FROM record_installments WHERE user_id = ? AND record_id IN (%s) "
+            " ORDER BY id DESC" % marks,
+            params,
+        ).fetchall():
+            rid = int(row["record_id"])
+            if items[rid]["installment"] is None:
+                items[rid]["installment"] = _row_to_installment(row)
+        for row in conn.execute(
+            "SELECT record_id, refund_amount, refund_date, updated_at "
+            "  FROM record_refunds WHERE user_id = ? AND record_id IN (%s) "
+            " ORDER BY id DESC" % marks,
+            params,
+        ).fetchall():
+            rid = int(row["record_id"])
+            if items[rid]["refund"] is None:
+                items[rid]["refund"] = {
+                    "record_id": rid,
+                    "refund_amount": round(float(row["refund_amount"] or 0), 2),
+                    "refund_date": row["refund_date"] or "",
+                    "updated_at": row["updated_at"] or "",
+                }
+        return items
     finally:
         conn.close()
 

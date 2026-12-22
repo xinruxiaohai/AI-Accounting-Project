@@ -4981,6 +4981,17 @@ def remove_record(record_id):
 
 # v0.16.51 回收站 / 分类 / 账户共 17 条路由已迁至 ledger_api.py（Blueprint: ledger_bp），
 # 此处仅保留蓝图注册，鉴权/行为不变
+# v0.16.61：这些 POST 只做鉴权 / 转写 / 聊天 / 解析预览，不写 records / accounts /
+# categories，没必要清统计缓存、递增全局代际号（原来每次聊天都会让首页重算统计）。
+_CACHE_INVALIDATION_SKIP_PATHS = frozenset({
+    "/api/auth/login", "/api/auth/register", "/api/auth/sms-login",
+    "/api/auth/send-code", "/api/auth/verify-code", "/api/auth/reset-password",
+    "/api/auth/change-password", "/api/access/verify",
+    "/api/mascot/chat", "/api/mascot/stream", "/api/records/ai/asr",
+    "/api/asr/xunfei", "/api/import/parse", "/api/records/duplicate-check",
+    "/api/feedback", "/api/ai-memory", "/api/ai-correction-log",
+})
+
 # v0.16.50 投资/行情与批量账单/统计共 20 条路由已迁至 invest_api.py（Blueprint: invest_bp），
 # 此处仅保留蓝图注册与全局 after_request（缓存失效总闸门），鉴权/行为不变
 @app.after_request
@@ -4996,6 +5007,7 @@ def _invalidate_caches_after_write(response):
     if (
         request.method in ("POST", "PUT", "PATCH", "DELETE")
         and response.status_code < 400
+        and request.path not in _CACHE_INVALIDATION_SKIP_PATHS
     ):
         cache_ext.invalidate_record_caches()
     return response
