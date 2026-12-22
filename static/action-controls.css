@@ -1067,27 +1067,33 @@ html body #fab.fab-menu.is-open .fab-action {
   #record-modal #record-form > .row.g-3 > #amount-col { align-self: center; }
   #record-modal #note { width: 100%; text-overflow: ellipsis; }
 
-  /* v0.16.63：转账态垂直分布最终版。
-     v0.16.62 用 align-content: space-between 把剩余高度均摊成每两行之间约 45px 的
-     空隙（用户反馈备注行与选项行之间仍有明显空隙）。改为让两张账户卡吃掉剩余
-     高度：表单行模板 auto 1fr 1fr auto auto，卡片纵向撑满；交换钮绝对定位骑在
-     两张卡的接缝上，两张卡等高；备注+金额与选项行紧贴键盘上沿，行间只保留
-     基础 8px 间距，不再出现任何被均摊出来的空白带。 */
+  /* v0.16.64：转账态卡片定高 + 图标。
+     v0.16.63 让两张账户卡撑满剩余高度，390×844 上单卡高达 188px（用户反馈
+     「卡片搞得太大了」）。现改为：卡片定高 clamp(88px, 16.5dvh, 160px)，
+     键盘行高随屏高小幅放大（7.5dvh，上限 68px；≤700px 短屏保持原行高），
+     剩余高度由 space-between 均摊到各段之间（390×844 约 20px，360×640 约 5–8px），
+     备注+金额与选项行不再出现 40px 以上的空白带；交换钮仍绝对定位骑在两张卡接缝上。 */
   #record-modal[data-type="transfer"] #record-form {
-    grid-template-rows: auto 1fr 1fr auto auto;
-    align-content: stretch;
+    grid-template-rows: auto auto auto auto auto;
+    align-content: space-between;
   }
   #record-modal[data-type="transfer"] #account-col {
     display: flex;
     flex-direction: column;
     position: relative;
   }
-  #record-modal[data-type="transfer"] #account-col .rk-acct-card.is-out { flex: 1 1 auto; }
+  #record-modal[data-type="transfer"] #account-col .rk-acct-card.is-out,
+  #record-modal[data-type="transfer"] #to-account-wrap .rk-acct-card.is-in {
+    flex: 0 0 auto;
+    height: clamp(88px, 16.5dvh, 160px);
+  }
   #record-modal[data-type="transfer"] #to-account-wrap {
     display: flex;
     flex-direction: column;
   }
-  #record-modal[data-type="transfer"] #to-account-wrap .rk-acct-card.is-in { flex: 1 1 auto; }
+  #record-modal[data-type="transfer"] .rk-pad-num {
+    grid-auto-rows: clamp(44px, 7.5dvh, 68px);
+  }
   #record-modal[data-type="transfer"] .rk-swap:not([hidden]) {
     position: absolute;
     left: 50%;
@@ -1098,6 +1104,50 @@ html body #fab.fab-menu.is-open .fab-action {
   }
   #record-modal[data-type="transfer"] #note-col {
     margin-top: 0 !important;
+  }
+}
+
+/* v0.16.64：≤700px 短屏保持原键盘行高，避免转账态卡片+键盘把弹窗内容顶出滚动 */
+@media (max-width: 768px) and (max-height: 700px) {
+  #record-modal[data-type="transfer"] .rk-pad-num {
+    grid-auto-rows: clamp(44px, 6.4dvh, 58px);
+  }
+}
+
+/* v0.16.64：转账卡片左侧账户图标（转出蓝卡半透明白底，转入卡沿用账户品牌色圆底） */
+#record-modal .rk-acct-ico {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+#record-modal .rk-acct-ico .entity-badge {
+  --badge-size: 32px;
+}
+#record-modal[data-type="transfer"] .rk-acct-card.is-out .rk-acct-ico .entity-badge {
+  background: rgba(255, 255, 255, .24) !important;
+  color: #fff !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35);
+}
+#record-modal[data-type="transfer"] .rk-acct-card.is-in .rk-acct-ico .entity-badge {
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .06);
+}
+
+@media (min-width: 769px) {
+  /* 桌面端账户卡：图标 / 标签 / 账户下拉 / 金额同一行，避免新增图标后按网格纵向堆叠 */
+  #record-modal[data-type="transfer"] .rk-acct-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card .rk-acct-select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  #record-modal[data-type="transfer"] .rk-acct-card .rk-acct-amount {
+    margin-inline-start: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 }
 

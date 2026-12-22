@@ -1033,3 +1033,12 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **exe 重封装**：`Release/Windows/build_windows.py` 忽略 `static/downloads`，重建 `dist/ZhiHuiZhang/ZhiHuiZhang.exe` 与 `ZhiHuiZhang-v0.16.63-Windows-portable.zip`；打包版 `/api/version=v0.16.63`，弹窗尺寸与网页版一致。
 - **回归**：`qa-mobile-01663.py`（4 视口×4 类型 + 搜索浅深）全 PASS；`qa-desktop-01663.py` 全 PASS；`pytest` 98 项通过。
 
+## v0.16.64（2026-12-22 · 转账卡片显示账户图标 + 卡片高度收敛）
+
+- **起因**：用户反馈手机端转账页两张账户卡「搞得太大了」（v0.16.63 让卡片撑满剩余高度，390×844 单卡 188px），且转出/转入两张卡只有文字，缺少账户图标不易区分。
+- **账户图标**：`templates/index.html` 在 `#rk-card-out` / `#rk-card-in` 内新增 `#rk-out-ico` / `#rk-in-ico` 占位；`static/record-keypad-v031.js` 新增 `syncCardIcons()`，复用 `window.entityIconHtml("account", name, 32, "solid")` 按账户名匹配图标（现金→cash、亲属卡/微信→wechat 等，用户自定义图标优先），接入 `syncCardAmounts()` 与 `syncTypeState()`，换账户/交换/编辑回显自动刷新（带 key 去重）。
+- **图标样式**：`static/action-controls.css` 新增 `#record-modal .rk-acct-ico`（`.entity-badge` 32px）；转出蓝卡用半透明白底 + 白描边，转入白卡沿用账户品牌色圆底。
+- **卡片高度**：手机端转账态取消 `1fr` 撑满，卡片定高 `clamp(88px, 16.5dvh, 160px)`，键盘行高 `clamp(44px, 7.5dvh, 68px)`（≤700px 短屏回退 `6.4dvh`），剩余高度由 `align-content: space-between` 均摊。实测：390×844 卡片 188→139px、430×932 224→154px、360×640 106px、390×667 110px，选项行贴键盘 4–8px，无横向溢出，仅 320×568 极小屏内容可滚动。
+- **桌面端适配**：新增图标后原 `display:grid` 卡片会让金额换行，覆盖为 `display:flex` + `.rk-acct-amount { margin-inline-start:auto; flex:0 0 auto; white-space:nowrap }`；1440×900 两卡 499×60，图标/下拉/金额单行排列。
+- **版本与安装包**：四处版本号 bump 到 `v0.16.64`；重封装 `ZhiHuiZhang-v0.16.64-Windows-portable.zip`（66,169,155 字节，sha256 `54ad514f…64658`），`static/downloads.html` 指向新包；打包版 `/api/version=v0.16.64`、`/health=good`。
+- **回归**：`pytest` 98 passed；`qa-desktop-01663.py` 全 PASS；`qa-mobile-01663.py`（5109 fixture）全 PASS；`probe-desktop-dialogs.py` 记账 4 类型 + 设置 5 主 tab + 6 子 tab 全部 945:612（比例 1.544）。

@@ -221,7 +221,33 @@
     return (symbol ? symbol.textContent.trim() : "¥") + Number(num).toFixed(2);
   }
 
+  /* v0.16.64：转出 / 转入卡片左侧显示对应账户图标（与账户列表同一套 entityIconHtml），
+     换账户、交换、编辑回显、连续记账后自动刷新；名字没变时不重写 DOM。 */
+  var lastCardIconKey = "";
+  function syncCardIcons() {
+    var outSel = $("account");
+    var inSel = $("to-account");
+    var outName = outSel ? outSel.value : "";
+    var inName = inSel ? inSel.value : "";
+    var key = outName + "\u0001" + inName;
+    if (key === lastCardIconKey) {
+      return;
+    }
+    lastCardIconKey = key;
+    var render = typeof window.entityIconHtml === "function" ? window.entityIconHtml : null;
+    var paint = function (hostId, name) {
+      var host = $(hostId);
+      if (!host) {
+        return;
+      }
+      host.innerHTML = render ? render("account", name || "账户", 32, "solid") : "";
+    };
+    paint("rk-out-ico", outName);
+    paint("rk-in-ico", inName);
+  }
+
   function syncCardAmounts() {
+    syncCardIcons();
     var text = currentValue();
     var shown = displayAmount(text);
     var out = $("rk-out-amount");
@@ -512,6 +538,7 @@
       var enough = !!(from && to && from.options && from.options.length >= 2);
       swap.hidden = !(type === "transfer" && enough);
     }
+    syncCardIcons();
     syncCardAmounts();
   }
 
