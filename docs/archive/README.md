@@ -14,6 +14,7 @@
 | `sequence-diagram.mermaid` | 早期时序图（记账落库链路） | 已被 `../tech-report.md` 四层架构图替代 |
 | `design-v0133-class.mermaid` | v0.13.3 投资模块类图 | 保留作实现溯源 |
 | `design-v0133-sequence.mermaid` | v0.13.3 投资记账/看板时序图 | 保留作实现溯源 |
+| `项目大脑.md` | 2026-12-20 维护指南（产品概览、工程约定、版本号同步、部署/回滚、敏感信息规范、汇报模板） | 维护类过程文档，原 `docs/项目大脑.md`；其中蓝图数量、版本等细节已过时，当前实现以根 `README.md`、`../architecture.md`、`../tech-report.md` 为准 |
 
 ## 为什么归档而不是删除
 

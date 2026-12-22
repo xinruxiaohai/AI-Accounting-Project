@@ -4,7 +4,7 @@
 
 智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-**在线体验**：<https://8.148.195.195>　·　**Windows 客户端下载**：<https://8.148.195.195/static/downloads.html>　·　**仓库版本**：`v0.17`（线上演示环境已同步 `v0.17`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)，素材清单见 [docs/录屏素材清单.md](docs/录屏素材清单.md)）
+**在线体验**：<https://8.148.195.195>　·　**Windows 客户端下载**：<https://8.148.195.195/static/downloads.html>　·　**仓库版本**：`v0.17`（线上演示环境已同步 `v0.17`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)；录屏素材清单已随录制素材归档，不随仓库分发）
 
 **提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
 
@@ -275,7 +275,7 @@ curl -s http://127.0.0.1:5000/api/version
 | [docs/commit-prompt-map.md](docs/commit-prompt-map.md) | Prompt 编号 ↔ 功能模块 ↔ Commit 映射（过程溯源） |
 | [docs/conversation-cases.md](docs/conversation-cases.md) | 三段核心迭代：提问、AI 建议、引导修 Bug 与结果 |
 | [docs/video-script.md](docs/video-script.md) | 演示视频录制脚本（视频链接提交前替换） |
-| [docs/录屏素材清单.md](docs/录屏素材清单.md) | 演示视频素材收集建议：录制准备、分镜素材清单、AI 协同段规范、数字口径与上传前自检 |
+| 录屏素材清单（归档） | 演示视频素材收集建议：录制准备、分镜素材清单、AI 协同段规范、数字口径与上传前自检；已随录制素材归档，不随仓库分发 |
 | [docs/cost-analysis.md](docs/cost-analysis.md) | AI Token 与成本估算（工程口径，非财务账单） |
 | [docs/UI规范-v0.16.34.md](docs/UI规范-v0.16.34.md) | UI 设计规范（v0.16.34 基线） |
 | [docs/bugs-and-solutions/](docs/bugs-and-solutions/) | 9 篇工程踩坑复盘 + 00 总览 |
