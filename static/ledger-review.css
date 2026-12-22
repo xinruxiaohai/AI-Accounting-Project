@@ -100,7 +100,7 @@
 
 @media (min-width: 769px) {
   #page-bills .bills-table-panel {
-    flex: 0 1 auto;
+    flex: 1 1 auto;
   }
   #page-bills .bills-table :is(th,td).is-batch-hidden {
     display: none !important;
@@ -121,8 +121,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* v0.17：去掉 720px 硬限高，账单表格随 .bills-main 撑满可用高度，
+     避免大屏下表格提前结束、下方大片留白（与左侧年月树高度不齐）。 */
   #page-bills .bills-table-wrap {
-    max-height: min(720px, calc(100dvh - 250px));
+    max-height: none;
     min-height: 0;
     overflow: auto;
     scrollbar-gutter: stable;
