@@ -254,7 +254,7 @@ sequenceDiagram
 | `phase2_api.py` | `_p2_*` 校验小工具 + 25 个视图 + 2 个蓝图级 errorhandler | Phase 2 蓝图：标签/预算/分账/分期/退款/合并/首页卡片/攒钱目标；数据层未就绪 503、`RecordError` 400/404 |
 | `life_api.py` | `_v024_*` / `_validate_*` + 24 个视图 | 生活账务蓝图：黄金/订阅/日程/多币种；inf/nan、日期、HH:MM、枚举校验 |
 | `data_ops_api.py` | 16 个视图（导出/排序/BIZ-V0151/三端同步） | 数据进出蓝图：CSV BOM 导出、拖拽排序、月度结账/周期模板/报销进阶、同步协议 v1；导出已中和公式注入 |
-| `admin_guard.py` | `detect_version` / `_require_rbac_admin` / `_verify_operator_password` 等 | 后台共享守卫与版本号真相（v0.16.66） |
+| `admin_guard.py` | `detect_version` / `_require_rbac_admin` / `_verify_operator_password` 等 | 后台共享守卫与版本号真相（v0.16.67） |
 | `invest_api.py` | 20 个视图（投资平台/持仓/定投/行情/K线/统计） | 投资蓝图：外部行情异常降级 Mock，非法 limit 400 |
 | `ledger_api.py` | 17 个视图（回收站/分类/账户） | 台账蓝图：账户余额有限性校验，亲情账户额度口径由 database 层统一 |
 | `admin_api.py` | 35 个视图（Tips/帮助反馈/RBAC/工单/快捷语录/兼容别名） | 后台蓝图：别名接口与规范接口同样要求操作者密码二次验证 |

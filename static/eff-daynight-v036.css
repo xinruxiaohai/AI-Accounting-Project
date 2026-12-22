@@ -31,7 +31,10 @@
 .c-day-night .dn-star.s3{left:14px;top:38px;width:6px;height:6px;transition-delay:0s}
 .c-day-night .dn-star.s4{left:47px;top:12px;width:9px;height:9px;transition-delay:0s}
 .c-day-night .dn-star.s5{left:31px;top:43px;width:10px;height:10px;transition-delay:0s}
-.c-day-night input:checked+.dn-track .dn-star{opacity:1;transform:scale(1) rotate(0deg);animation:dn-twinkle 2.6s ease-in-out infinite}
+/* v0.16.67：逐个 SVG 星点做 opacity/transform 动画在 Chromium 走主线程样式重算（实测 60 次/秒、约 2.5% CPU），
+   改为对整个星点容器（HTML span）做 opacity 呼吸，走合成层，视觉上仍是星点闪烁，空闲重算归零 */
+.c-day-night input:checked+.dn-track .dn-star{opacity:1;transform:scale(1) rotate(0deg)}
+.c-day-night input:checked+.dn-track .dn-stars{animation:dn-twinkle-stars 2.6s ease-in-out infinite}
 .c-day-night input:checked+.dn-track .dn-star.s1{transition-delay:.12s;animation-delay:.4s}
 .c-day-night input:checked+.dn-track .dn-star.s2{transition-delay:.2s;animation-delay:1.1s}
 .c-day-night input:checked+.dn-track .dn-star.s3{transition-delay:.28s;animation-delay:1.7s}
@@ -50,6 +53,7 @@
 .c-day-night input:checked+.dn-track .dn-moon-face{transform:translate(0,0) scale(1) rotate(0deg);opacity:1}
 .c-day-night .dn-moon-face svg{width:100%;height:100%;display:block}
 @keyframes dn-twinkle{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.55;transform:scale(.82)}}
+@keyframes dn-twinkle-stars{0%,100%{opacity:1}50%{opacity:.58}}
 @media (prefers-reduced-motion:reduce){.c-day-night *{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}}
 
 /* ---------- 落点 1：设置界面「外观模式」 ----------
@@ -72,7 +76,8 @@
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-track{box-shadow:inset 0 2px 7px rgba(0,0,0,.5),inset 0 -1px 1px rgba(255,255,255,.16),0 0 0 .5px var(--line,rgba(255,255,255,.16)),0 2px 6px rgba(0,0,0,.16),0 16px 34px -12px rgba(12,18,44,.6)}
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-night{opacity:1}
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-clouds{transform:translateY(24px) scale(.9);opacity:0}
-html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-star{opacity:1;transform:scale(1) rotate(0deg);animation:dn-twinkle 2.6s ease-in-out infinite}
+html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-star{opacity:1;transform:scale(1) rotate(0deg)}
+html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-stars{animation:dn-twinkle-stars 2.6s ease-in-out infinite}
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-star.s1{transition-delay:.12s;animation-delay:.4s}
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-star.s2{transition-delay:.2s;animation-delay:1.1s}
 html[data-mode="dark"] #theme-toggle .eff-dn-top .dn-star.s3{transition-delay:.28s;animation-delay:1.7s}

@@ -213,14 +213,43 @@
       }
     }
 
-    function loop() {
-      rafId = window.requestAnimationFrame(loop);
-      // 标签页隐藏或登录遮罩已收起时不绘制，避免空耗 CPU
-      if (document.hidden || gate.hidden || canvas.offsetParent === null) {
+    var lastDraw = 0;
+    function shouldRun() {
+      return !document.hidden && !gate.hidden && canvas.offsetParent !== null;
+    }
+    function loop(ts) {
+      rafId = null;
+      if (!shouldRun()) {
         return;
       }
-      draw();
+      // v0.16.67：30fps 节流（粒子背景观感几乎不变，主线程开销减半）；
+      // 登录遮罩收起 / 标签页隐藏时直接停掉 rAF，不再每帧空转。
+      if (!ts || ts - lastDraw >= 33) {
+        lastDraw = ts || 0;
+        draw();
+      }
+      rafId = window.requestAnimationFrame(loop);
     }
+    function startLoop() {
+      if (rafId === null && shouldRun()) {
+        lastDraw = 0;
+        rafId = window.requestAnimationFrame(loop);
+      }
+    }
+    function stopLoop() {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    }
+    authBgSync = function () {
+      if (shouldRun()) {
+        resize();
+        startLoop();
+      } else {
+        stopLoop();
+      }
+    };
 
     gate.addEventListener("mousemove", function (e) {
       var rect = canvas.getBoundingClientRect();
@@ -233,19 +262,20 @@
     });
     window.addEventListener("resize", resize);
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) {
-        resize();
+      if (authBgSync) {
+        authBgSync();
       }
     });
 
     resize();
-    loop();
+    startLoop();
   }
 
   /* ---------------- 登录 / 注册遮罩 ---------------- */
 
   var gateElement = null;
   var gateMode = "login";
+  var authBgSync = null;
 
   function buildGate() {
     if (gateElement) {
@@ -858,6 +888,9 @@
     buildGate();
     gateElement.hidden = false;
     document.body.classList.add("auth-locked");
+    if (authBgSync) {
+      authBgSync();
+    }
     var emailInput = gateElement.querySelector("#auth-email");
     if (emailInput) {
       window.setTimeout(function () {
@@ -872,6 +905,9 @@
     }
     gateElement.hidden = true;
     document.body.classList.remove("auth-locked");
+    if (authBgSync) {
+      authBgSync();
+    }
   }
 
   function verifySession() {

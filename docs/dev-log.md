@@ -1072,3 +1072,13 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **回归**：`pytest` 98 passed；`node --check static/*.js` 全通过；`selfcheck --only version` PASS；`qa-desktop-01663.py` / `qa-mobile-01663.py` / `qa-account-default-01665.py` / `probe-desktop-dialogs.py` 全 PASS。
 - **版本与安装包**：四处 bump `v0.16.66`；重封装单文件 `ZhiHuiZhang.exe`（66,124,305 字节，sha256 `2d0d6887…c526`）与 `ZhiHuiZhang-v0.16.66-Windows-portable.zip`（66,173,173 字节，sha256 `8ec0c52f…2674`）；单文件版冒烟 `/api/version=v0.16.66`、`/health=good`、内嵌 `downloads.html` 已指向 `.exe`。
 
+## v0.16.67（2026-12-22 · 登录页粒子动画停表、星点闪烁改合成层动画）
+
+- **起因**：v0.16.66 上线后线上实测未登录落地页空闲 8s `TaskDuration 1.78s`（约 22%），继续排查发现两处遗留：① `static/auth-v012.js` 登录页粒子背景 `loop()` 无条件 `requestAnimationFrame(loop)` 递归——登录成功后遮罩收起仍每帧空转（60fps 唤醒主线程），且登录页以 60fps 全量绘制约 105 个粒子与邻近连线；② `static/eff-daynight-v036.css` 日夜切换开关的 5 颗 SVG 星点逐个做 `opacity/transform` 动画，Chromium 对 SVG 子元素动画走主线程样式重算（实测 300 次/5s、Task 0.125s/5s ≈ 2.5% CPU）。
+- **改动**：
+  - `static/auth-v012.js`：新增 `shouldRun()`（`!document.hidden && !gate.hidden && canvas.offsetParent !== null`）、`startLoop()/stopLoop()/authBgSync()`；`loop()` 在不可见时直接 return 不再预约下一帧；`showGate()` / `hideGate()` / `visibilitychange` 联动启停；绘制节流到 30fps（观感基本不变）。
+  - `static/eff-daynight-v036.css`：星点动画改为对整个星点容器 `.dn-stars`（HTML span）做 `opacity` 呼吸（新 `@keyframes dn-twinkle-stars`），走合成层；逐颗 SVG 星点保留静态 `opacity:1` 状态。
+- **实测**（5109 fixture 真实登录后，1280×820，空闲 5s）：修复前 `Task=0.125s / RecalcStyle=300 / rAF 60fps`；修复后登录后 `Task=0.0008s / Script=0.0002s / RecalcStyle=0 / Layout=0 / rAF=0`；登录页 idle 6s rAF 由 361 次降为 30fps 节流；星点容器 opacity 采样 0.997→0.583 仍在呼吸。
+- **回归**：`pytest` 98 passed；`node --check` 通过；`selfcheck --only version` PASS；登录/遮罩/主题切换视觉复核无异常。
+- **版本与安装包**：四处 bump `v0.16.67`；重建单文件 `ZhiHuiZhang.exe`（66,122,963 字节，sha256 `9996a639…8a83`）与 `ZhiHuiZhang-v0.16.67-Windows-portable.zip`（66,170,999 字节，sha256 `16212e79…c227`）；线上部署并核验。
+
