@@ -1,6 +1,6 @@
 # 智汇账 · 技术报告（过程与方法）
 
-> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.16.57 基线
+> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.16.62 基线
 > **技术形态**：Flask 3.x + SQLite + 原生 JS/CSS（零构建、零 npm）的单体 Web 应用，PWA 可安装
 > **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
 > **篇幅**：PDF 版共 7 页（A4，含表格与流程图源码）；见 `docs/tech-report.pdf`。
@@ -11,7 +11,7 @@
 
 智汇账要解决的核心问题不是「记一笔账」，而是**记一笔账的成本太高**：传统记账 App 要选类型、挑分类、定账户、填日期，一天记三笔就足以让人放弃。产品把输入成本压缩到「一句话 / 一张图 / 一段语音 ≈ 3 秒」，同时用会计级约束守住数据一致性——**用 AI 降低输入成本，用会计级约束守住严谨性**。
 
-项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **349 次提交、52 个 Tag**，沉淀 **56 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
+项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **352 次提交、53 个 Tag**，沉淀 **57 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
 
 | 指标 | 真实数值 | 来源 |
 | --- | --- | --- |
@@ -135,6 +135,19 @@ flowchart TD
 - 真浏览器 CDP：v0.13.1 阶段 81/81（F1 头像 27/27、F2 配色 29/29、F3 弹窗 25/25）、截图记账 31/31、v0.16.34.3 核心 E2E 22/22、v0.16.34.6 全链路 17/17；
 - 纪律：**先红后绿**（先跑出失败基线再修）、**断言关系而非字面量**（差值断言 `|netAfter-netBefore-88|<0.05`）、**隔离与自清**（唯一备注定位测试数据、`ZHZ_SQLITE_PATH` 隔离库、主库 md5 前后一致）。
 
+### 4.4 工程性能与桌面封装回归（v0.16.58–62，`docs/prompts/57`）
+
+| 项 | 优化前 → 优化后（实测） | 说明 |
+| --- | --- | --- |
+| 桌面端切页同步脚本耗时（1295 条账目、1440×900） | 30–82 ms → 9–18 ms | `scrollTop` 复位前移、去掉无条件 `offsetWidth` 读取、账单表格/卡片按断点互斥渲染并缓存签名 |
+| 账单页 DOM 节点 | 23186 → 19875 | 只挂载当前端（桌面表格 / 手机卡片） |
+| 账单页切页 API 请求 | 1 次（check-due）→ 0 次 | 切页检查节流 45 秒 |
+| 图表页二次进入长任务 | 131 ms → 无 | `renderSignature()` 命中后只 `resizeChartsAll()`，不重建 ECharts |
+| 设置页切页 LayoutCount | 212 → 26 | 消除隐藏态强制布局 |
+| 手机端视觉回归 | 4 视口 × 4 记账类型 + 2 视口 × 浅/深搜索浮层全 PASS | 转账四段间距均匀（gap≈4px）；搜索浮层 `border-radius:0`、`blur(22px) saturate(160%)` 整屏生效 |
+| 后端 | SQLite WAL + `synchronous=NORMAL` + `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；写后缓存失效白名单 | 98 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
+| Windows 原生封装 | PyInstaller 单目录 exe + pywebview(WebView2) 加载同一套 `templates/static`；自动收集全部根模块（28 个 `.py`） | 界面与桌面网页一致；用户数据写 `%APPDATA%\ZhiHuiZhang`，包内不含 `.env`/`.jwt_secret` |
+
 ---
 
 ## 5 架构约束（不可越过的红线）
@@ -179,7 +192,7 @@ flowchart TD
 
 ### 5.3 版本单一真相
 
-`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.16.57，`admin_guard.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
+`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.16.62，`admin_guard.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
 
 ---
 
@@ -215,8 +228,8 @@ flowchart TD
 | 评分/意图控制方法（本文） | `docs/tech-report.md` |
 | Prompt ↔ 模块 ↔ commit 映射 | `docs/commit-prompt-map.md` |
 | 三条核心迭代对话链 | `docs/conversation-cases.md` |
-| 演示视频脚本（5–8 分钟） | `docs/video-script.md` |
-| Prompt 快照（56 份 + 索引） | `docs/prompts/` |
+| 演示视频脚本（5–8 分钟） | `docs/video-script.md`、`docs/录屏素材清单.md` |
+| Prompt 快照（57 份 + 索引） | `docs/prompts/` |
 | 开发日志 / 踩坑集 | `docs/dev-log.md`、`docs/bugs-and-solutions/` |
 | 技术报告 PDF（≤30 页） | `docs/tech-report.pdf` |
 | 历史技术报告快照 | 早期归档快照（过程资料，未随公开仓库分发） |

@@ -4,20 +4,21 @@
 
 智汇账是面向个人与家庭日常账务的多用户 AI 记账应用。它把记账的输入成本压到一句话、一张截图或一段语音，用可解释、可删除的纠错记忆让识别越用越准，再把一个月的真实账目整理成看得懂的消费洞察。
 
-**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.57`（线上演示环境已同步 `v0.16.57`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)）
+**在线体验**：<https://8.148.195.195>　·　**仓库版本**：`v0.16.62`（线上演示环境已同步 `v0.16.62`）　·　**演示视频**：提交前替换为观看链接（录制脚本见 [docs/video-script.md](docs/video-script.md)，素材清单见 [docs/录屏素材清单.md](docs/录屏素材清单.md)）
 
 **提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
 
-## 线上实测（2026-12-21）
+## 线上实测（2026-12-22）
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.16.57`，与本仓库一致（含 13 个蓝图、98 项回归、借贷/报销归档、安全修复与首屏性能优化） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.16.62`，与本仓库一致（含 13 个蓝图、98 项回归、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
 | 真实账本 | 1969 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
+| 桌面端 | Windows 单目录原生应用 `ZhiHuiZhang.exe`（pywebview + 系统 WebView2 加载同一套 `templates/static`，界面与桌面网页一致），构建说明见 `Release/Windows/docs/依赖说明.md` |
 | 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
 
-> 以上为线上环境在 2026-12-20 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
+> 以上为线上环境在 2026-12-22 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
 
 ## 主线：从「记一笔」到「看懂这个月」
 
@@ -65,7 +66,8 @@
 | 分类与图标 | 两级分类、支出/收入隔离、停用与合并（只改分类，不动金额与余额）、可定制图标风格 |
 | 导入导出 | CSV / Excel 导入导出，保留截图凭证与报销字段 |
 | 多用户与后台 | JWT HS256（7 天）与 `user_id` 级隔离；通知发布、AI 记忆库、纠错审计、反馈工单 |
-| 使用体验 | 桌面/手机响应式、深浅主题、多套主题色、PWA 外壳缓存、`prefers-reduced-motion` 降级 |
+| 使用体验 | 桌面/手机响应式、深浅主题、多套主题色、液态玻璃、统一品牌分类图标、PWA 外壳缓存、`prefers-reduced-motion` 降级；手机端整屏搜索毛玻璃、转账页无空洞布局与手续费内联键盘；桌面端切页缓存与渲染优化（账单/图表/日历不再重复重建） |
+| 桌面端 | Windows 原生单目录应用（pywebview + WebView2 加载同一套前端），本地 SQLite + 云端多设备同步，详见 `Release/Windows/docs/依赖说明.md` |
 
 ## 工程约束：让 AI 不碰坏账本
 
@@ -125,7 +127,7 @@ docs/                   公开文档见 docs/README.md
 
 ### 路线 A：直接看线上（0 分钟）
 
-打开 <https://8.148.195.195> 注册即可体验（线上环境与本仓库均为 `v0.16.57`）。
+打开 <https://8.148.195.195> 注册即可体验（线上环境与本仓库均为 `v0.16.62`）。
 
 ### 路线 B：本地一条命令（约 30–60 秒；全新环境首次装依赖另加约 30–60 秒）
 
@@ -273,6 +275,7 @@ curl -s http://127.0.0.1:5000/api/version
 | [docs/commit-prompt-map.md](docs/commit-prompt-map.md) | Prompt 编号 ↔ 功能模块 ↔ Commit 映射（过程溯源） |
 | [docs/conversation-cases.md](docs/conversation-cases.md) | 三段核心迭代：提问、AI 建议、引导修 Bug 与结果 |
 | [docs/video-script.md](docs/video-script.md) | 演示视频录制脚本（视频链接提交前替换） |
+| [docs/录屏素材清单.md](docs/录屏素材清单.md) | 演示视频素材收集建议：录制准备、分镜素材清单、AI 协同段规范、数字口径与上传前自检 |
 | [docs/cost-analysis.md](docs/cost-analysis.md) | AI Token 与成本估算（工程口径，非财务账单） |
 | [docs/UI规范-v0.16.34.md](docs/UI规范-v0.16.34.md) | UI 设计规范（v0.16.34 基线） |
 | [docs/bugs-and-solutions/](docs/bugs-and-solutions/) | 9 篇工程踩坑复盘 + 00 总览 |
@@ -283,4 +286,4 @@ curl -s http://127.0.0.1:5000/api/version
 
 ## 版本
 
-仓库当前版本为 `v0.16.57`（线上演示环境已同步 `v0.16.57`）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。
+仓库当前版本为 `v0.16.62`（线上演示环境已同步 `v0.16.62`）。版本显示优先级为 `APP_VERSION` 环境变量 > `APP_VERSION_FALLBACK`；发布时 `APP_VERSION_FALLBACK`、`CACHE_NAME`、`ASSET_VERSION` 与静态资源 `?v=` 同步更新。

@@ -5,7 +5,7 @@
 > **口径说明**：
 > - 「首次入库 commit」= 该 Prompt 快照文件第一次被 `git add` 的提交（`--diff-filter=A`），多数情况下与该功能的实现提交同批；少数是「先实现、后补快照」，已在备注标出。
 > - 本表只建立映射，不新增功能提交。**2026-12-20 公开仓库做过一次全历史脱敏**（`git-filter-repo` 去除主机、密钥路径与本地账号），表内短哈希已按 `commit-map` 一一重映射：与脱敏前的旧记录哈希不同，但提交内容与先后关系一一对应（详见第 6 节）。
-> - 仓库累计 **349 次提交、52 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
+> - 仓库累计 **352 次提交、53 个 Tag**；Prompt 编号允许跳号（`04` 为早期实验分支未留快照，`21` 有两份同号不同版本）。
 
 ---
 
@@ -173,3 +173,15 @@
 | `4fbb56d` | perf | 图片资源压缩（logo/吉祥物 9.2MB→0.6MB），版本 bump `v0.16.55`；线上 Nginx 开启 JS/CSS/JSON gzip（script.js 800KB→240KB、style.css 547KB→136KB、首页 264KB→61KB） | 线上 `/api/version`、`content-encoding: gzip`、首页 200 |
 | `e1c458d` | fix(mobile) | 借贷台账事件委托从 `#debt-manager-modal` 改挂 `document`：手机端子页会搬走 `.modal-dialog`，原委托收不到点击，导致归档/结清/编辑/删除无响应 | 手机端归档 UI 6/6 PASS；桌面 17/17 + 40/40 |
 | `e7ab374` | chore | 版本号四处同步 bump 到 `v0.16.56` 并重新部署 | 线上 `/api/version=v0.16.56`、`/health=good`、语音 `ok:true`、DB integrity ok（1969 账单/6 用户） |
+
+---
+
+## 9 前端观感修复、切页性能与比赛封版（v0.16.58–62，2026-12-22）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| `a1adbd1` | feat(web) | 同步 v0.16.58–62 前端交付：统一品牌分类图标、动作控件/动效层/概览水纹、手机设置胶囊 tab、转账页布局与手续费内联键盘、手机整屏搜索毛玻璃、桌面切页/日历/账单/图表渲染优化；版本号四处 bump 到 `v0.16.62` | `qa-mobile-01662.py` 4 视口×4 类型 + 搜索浅深全 PASS；`qa-desktop-01662.py` 全 PASS；切页同步脚本 30–82ms→9–18ms |
+| `4c12988` | perf(backend) | SQLite WAL/`synchronous=NORMAL`/`busy_timeout`/`idx_records_user_date`；`GET /api/records/meta` 批量聚合（替代逐条 3 请求）；写后缓存失效白名单 | `pytest` 98 passed；`reproduce.py` 4 步 0 FAIL |
+| 本次 docs 提交 | docs | 同步 `v0.16.62` / 352 提交 / 53 Tag / 57 份 Prompt 快照，新增 `prompts/57-v01662-perf-ui-desktop.md` 与 `录屏素材清单.md`，重导出技术报告 PDF | `selfcheck` 0 FAIL；数字核对命令见 `提交材料对照.md` §4 |
+
+> Prompt 快照：`docs/prompts/57-v01662-perf-ui-desktop.md`（转账空隙 / 整屏搜索模糊 / 切页卡顿 / WAL 与批量 meta / 比赛材料与原生 exe 封装）。
