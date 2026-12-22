@@ -1,6 +1,6 @@
 # 智汇账 · 技术报告（过程与方法）
 
-> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.17.1 基线
+> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.17 基线
 > **技术形态**：Flask 3.x + SQLite + 原生 JS/CSS（零构建、零 npm）的单体 Web 应用，PWA 可安装
 > **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
 > **篇幅**：PDF 版共 7 页（A4，含表格与流程图源码）；见 `docs/tech-report.pdf`。
@@ -145,7 +145,7 @@ flowchart TD
 | 图表页二次进入长任务 | 131 ms → 无 | `renderSignature()` 命中后只 `resizeChartsAll()`，不重建 ECharts |
 | 设置页切页 LayoutCount | 212 → 26 | 消除隐藏态强制布局 |
 | 手机端视觉回归 | 4 视口 × 4 记账类型 + 2 视口 × 浅/深搜索浮层全 PASS | 转账四段间距均匀（gap≈4px）；搜索浮层 `border-radius:0`、`blur(22px) saturate(160%)` 整屏生效 |
-| 后端 | SQLite WAL + `synchronous=NORMAL` + 进程内连接池（v0.17.1，复用连接省去每次打开库 1.4~4.4ms）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 104 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
+| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 104 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
 | Windows 原生封装 | PyInstaller 单目录 exe + pywebview(WebView2) 加载同一套 `templates/static`；自动收集全部根模块（28 个 `.py`） | 界面与桌面网页一致；用户数据写 `%APPDATA%\ZhiHuiZhang`，包内不含 `.env`/`.jwt_secret` |
 
 ---
@@ -192,7 +192,7 @@ flowchart TD
 
 ### 5.3 版本单一真相
 
-`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.17.1，`admin_guard.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
+`APP_VERSION_FALLBACK` 钉死版本号（当前 v0.17，`admin_guard.py` 顶部常量区），仅允许 `APP_VERSION` 环境变量覆盖；发版时 `APP_VERSION_FALLBACK` / SW `CACHE_NAME` / `ASSET_VERSION` / 全站 `?v=` 四处同步 bump，避免「写完看到旧数据」。
 
 ---
 

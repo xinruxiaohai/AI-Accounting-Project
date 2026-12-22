@@ -222,15 +222,22 @@
 | 本次提交 | perf(web) | v0.16.68：`script.js` 账户流水改增量渲染（首屏 24 条按天对齐，滚动追加，`feedGroupsHtml` 增 `aggregateRecords/carry/carryOut`）；切页/弹窗/搜索/批量/账户栈/设置子页/期间面板等状态改由 JS 维护 body 状态类，替换高频 `body:has(...)` 与后代型 `:has()`（`overview-water.css` 首页规则、`style.css` 原图/详情/子页、`ui-v032.css` 期间面板等）；搜索浮层监听改 passive；重封装 Windows 单文件 exe 与便携包 | `page:assets` Task 465→121.5ms（Recalc 234→7.2ms）、`page:home` 224→143.5ms（Recalc 134→7.7ms）、`page:charts` 232→149.1ms、`modal:open-record` 212→170.7ms；`verify-01668.py` 29 项全 PASS（增量 DOM 与旧版全量逐字节一致）；`pytest` 98 passed；桌面/手机 QA 全 PASS；exe 冒烟 `/api/version=v0.16.68` |
 
 
-## 14 图表页滚动联动、手机时间段紧凑化与后端连接池（v0.17，2026-12-22）
+## 14 图表页滚动联动、手机时间段紧凑化与后端连接池（v0.17 测试迭代 1，2026-12-22）
 
 | Commit | 类型 | 内容 | 验证 |
 | --- | --- | --- | --- |
 | 本次提交 | feat(web)+perf(backend) | v0.17：`charts-v013.js` 图表页滚动联动子菜单高亮（桌面 `.chart-main` / 手机 `.main`，吸顶导航底边判定线，点击 320ms 程序化滚动锁，滚到底高亮 summary）；`overview-water.css` 手机端 `.chart-periods` 缩为居中 190×42 胶囊、按钮 44×34；`database.py` 原生 sqlite3 进程内连接池（复用连接省去 1.4~4.4ms/次打开库开销）；`app.py` `/api/records?limit=N` 透传 SQL LIMIT；`tools/selfcheck.py` 版本正则支持两段式 | `probe-charts-017.py` 全 PASS；`verify-01668.py` 29 项 PASS；`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` FAILS: []；`pytest` 104 passed；`node --check` 通过；打包 exe 冒烟 `v0.17` 一致 |
 
 
-## 15 首屏重资源按需加载与时间段滑块去 :has()（v0.17.1，2026-12-22）
+## 15 首屏重资源按需加载与时间段滑块去 :has()（v0.17 测试迭代 2 / v0.17.1，2026-12-22）
 
 | Commit | 类型 | 内容 | 验证 |
 | --- | --- | --- | --- |
 | 本次提交 | perf(web) | v0.17.1：移除已废弃的 `three.min.js`+`mascot3d.js` 同步加载（3D 自 F7 恒关闭）；`math.min.js` 改公式输入时按需加载（`__zhzLoadScript`/`ensureMathLib`，保存前 await 兜底）；`html2canvas.min.js` 改月度结单点击导出时按需加载；SW 预缓存移除两库；图表时间段滑块 `:has()` 改 `data-active-period` 属性驱动 | `probe-lazyload-0171.py` 全 PASS；时间段四档联动；`probe-charts-017.py`、`verify-01668.py`、`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` FAILS: []；`pytest` 104 passed；打包 exe 冒烟 `v0.17.1` 一致 |
+
+
+## 16 正式版 v0.17：版本号统一 + 移除连接池（测试版本收敛，2026-12-22）
+
+| Commit | 类型 | 内容 | 验证 |
+| --- | --- | --- | --- |
+| 本次提交 | fix(backend)+release | 正式版统一为 v0.17（v0.17.1 / v0.17.2 等中间版本作为 v0.16 补丁测试版本）：`database.py` 移除 SQLite 进程内连接池，恢复每请求独立连接（测试版上线后出现 `database disk image is malformed`，无法复现定位，数据安全优先回退）；`tests/test_conn_pool_v017.py` → `tests/test_conn_v017.py`（连接语义 + `limit` 6 项）；版本串统一回 `v0.17`；桌面端 exe / 便携包重建 | `pytest` 104 passed；`probe-lazyload-0171.py` 全 PASS；`node --check` 通过；`selfcheck --only version` PASS；打包 exe 冒烟 `v0.17`；线上 `/api/version=v0.17`、`/health=good`、`integrity=ok` |

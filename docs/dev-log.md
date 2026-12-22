@@ -1100,7 +1100,7 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **版本与安装包**：四处 bump `v0.16.68`；重封装单文件 `ZhiHuiZhang.exe`（66,126,740 字节，sha256 `9e16562d…f668dc`）与 `ZhiHuiZhang-v0.16.68-Windows-portable.zip`（66,174,789 字节，sha256 `86a4f159…037f33c`）；打包版冒烟 `/api/version=v0.16.68`、`/health=good`，内嵌 `downloads.html` 指向 `v0.16.68` 便携包，6 个改动静态资源 sha256 与仓库一致。
 
 
-## v0.17（2026-12-22 · 图表页滚动联动 + 手机时间段紧凑化 + 后端连接池）
+## v0.17 测试迭代 1（2026-12-22 · 图表页滚动联动 + 手机时间段紧凑化 + 后端连接池；测试版）
 
 - **起因**：用户要求「图表页面滑动时旁边的图表类型选择栏随之高亮；手机端同样调整，并把手机端时间段选择按钮做小；严格检查前后端优化空间，后端自己改、前端先告知；作为 v0.17 发布并同步桌面端」。
 - **图表页滚动联动**（`static/charts-v013.js`）：新增 scroll spy —— 桌面监听 `#page-charts .chart-main`、手机监听 `.main`（`passive: true`），卡片顶部越过判定线即更新 `.chart-subnav [data-chart-section]` 高亮并写入 `storeSection`；手机判定线取吸顶 `.chart-subnav` 底边 + 16px，桌面取容器顶部 + min(120px, 22% 高)；滚到底高亮 `summary`；点击子菜单后 320ms 程序化滚动锁内不回写、结束后强制校准；恢复页面 60ms 后按当前滚动位置同步。
@@ -1115,7 +1115,7 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **版本与安装包**：四处 bump `v0.17`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 119 处 `?v=`、`static/downloads.html`）；重封装单文件 `ZhiHuiZhang.exe`（66,130,986 字节，sha256 `db6c037c4542…44d642`）与 `ZhiHuiZhang-v0.17-Windows-portable.zip`（66,179,061 字节，sha256 `9ca0e7e98c5b…c1b84d`），删除旧 v0.16.68 便携包；打包版冒烟 `/api/version=v0.17`、`/health=good`、`downloads.html` 指向 v0.17 便携包、4 个静态资源 sha256 与仓库一致。
 
 
-## v0.17.1（2026-12-22 · 前端重资源按需加载：首屏少下约 1.5 MB）
+## v0.17 测试迭代 2（v0.17.1，2026-12-22 · 前端重资源按需加载；测试版，未上线）
 
 - **起因**：用户同意 v0.17 发布后给出的前端优化清单（重资源按需加载、`:has()` 清理等）。
 - **移除已废弃的 3D 渲染依赖**（`templates/index.html`）：`three.min.js`（669,884 B）+ `mascot3d.js`（19,924 B）此前每页同步加载；自 v0.16.10 F7 起 `mascot3dShouldShow()` 恒为 `false`，账小幽统一由图片/SVG 呈现，`script.js` 在 `window.Mascot3D` 缺失时静默回退。两个 `<script>` 标签已删除（文件保留备查），首屏省 689,808 B。
@@ -1125,3 +1125,14 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **图表时间段滑块去 `:has()`**（`static/overview-water.css` + `static/charts-v013.js`）：`syncPeriodButtons()` 给 `.chart-periods` 写 `data-active-period`，CSS 改用属性选择器驱动 `--chart-period-index`，切年/季/月/周不再触发 `:has()` 样式失效重算。
 - **验证**：`probe-lazyload-0171.py` 全 PASS（首屏 0 次请求 three/mascot3d/math/html2canvas、账小幽图像正常且无 3D 画布、普通数字记账不加载 math、公式 25+N 动态加载并正确入账、导出前无 html2canvas 请求且点击后成功生成 PNG 268 KB、桌面无 JS 报错）；时间段滑块 `data-active-period` 四档联动 year→quarter→month→week 对应 `--chart-period-index` 0/1/2/3；`probe-charts-017.py`、`verify-01668.py` 29 项、`qa-desktop/mobile-01663.py`、`qa-account-default-01665.py` 全 PASS（FAILS: []）；`probe-desktop-dialogs.py` 定尺恒 1.544；`pytest` 104 passed；`node --check` 全通过；`selfcheck --only version` PASS。
 - **版本与安装包**：四处 bump `v0.17.1`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 116 处 `?v=`、`static/downloads.html`）；重封装 `ZhiHuiZhang.exe`（66,131,259 字节，sha256 `1b4c2a1122c8…fa21da`）与 `ZhiHuiZhang-v0.17.1-Windows-portable.zip`（66,179,849 字节，sha256 `b3482dae591e…e6cebd6d`），删除旧 v0.17 便携包；打包版冒烟 `/api/version=v0.17.1`、`/health=good`、首页 116 处 `?v=0.17.1` 且无重库 `<script>`、`downloads.html` 指向 v0.17.1 便携包、内嵌资源哈希与仓库一致。
+
+
+## v0.17 正式版（2026-12-22 · 版本号统一为 v0.17：按需加载并入正式版，连接池回退）
+
+- **版本号决定**：用户确认「最终版本号定为 0.17，v0.17.1 / v0.17.2 等中间版本算作测试版本，作为 v0.16 的补丁」。正式版统一为 `v0.17`：图表页滚动联动、手机端时间段选择器紧凑化、首屏重资源按需加载（移除 three/mascot3d，math/html2canvas 按需）、时间段滑块去 `:has()`、`/api/records?limit` 透传、Windows 桌面端同步；后端保持「每请求独立连接」，**不包含**测试期尝试的 SQLite 连接池。git 上 `v0.17` 标签移至正式版提交，`v0.17.1` 保留为测试版标签。
+- **测试期事故与处置**：测试版（含连接池）20:12 上线，20:16:13 起线上出现 `sqlite3.DatabaseError: database disk image is malformed`（`/api/schedules/today`、`/api/budgets` 等 500；`/api/budgets/status` 读到错位值）。立即停服、保留现场（`/opt/backups/corrupt-records-v017-20261222-2016.db`）、用启动前自动备份 `records.db.bak-20261222-201213`（integrity ok、2048 条 / active 2045 / UID3 705 / 通知 85）恢复数据库，并把 `database.py` 回退为无连接池版本，服务恢复 active、`/health=good`。
+- **取证**：逐页比对损坏库与 20:12:13 备份：651 页中 6 页有差异，其中 `schema_migrations` 表页与索引页（72/73 页）整页被写零，其余为合法数据变更（预算 2000→30000、维护公告时间窗、`sqlite_sequence` 随迁移递增）；损坏在 20:26 停机 checkpoint 时落入主库，导致重启后 init_db 读迁移表失败。
+- **复现与结论**：本地 8 线程混合压测（13799 成功 / 1934 `RemoteDisconnected`，integrity ok）、线上隔离目录同款 gunicorn gthread + 连接池版（60s 10481 请求全成功、integrity ok）、启动后并发首请求竞态 12 轮、精确复刻 20:16 突发 6 轮（每轮 67 请求）均未复现；连接池跨线程误用 / ABA 插桩在 pytest 与 30s 压测中 0 异常；AST 扫描未发现关闭时序问题。根因无法定位，按「生产数据安全优先」永久移除连接池（SQLite 官方也建议不跨线程共享连接；新建连接首条查询仅约 1.5ms，不值得冒险）。
+- **代码**：`database.py` 恢复 `sqlite3.connect(DB_PATH)` + 5 条 PRAGMA + `row_factory=Row` 的每请求独立连接（MySQL/SQLAlchemy 分支不变）；`tests/test_conn_pool_v017.py` 改为 `tests/test_conn_v017.py`（独立连接、未提交回滚、`with conn` 提交、关闭后 ProgrammingError、PRAGMA/Row 口径、`/api/records?limit` 共 6 项）；版本串统一回 `v0.17`（`admin_guard.py`、SW `CACHE_NAME`/`ASSET_VERSION`/PRECACHE、`templates/index.html` 116 处 `?v=`、`static/downloads.html`）。
+- **验证**：`pytest` 104 passed；`node --check` 全通过；`selfcheck --only version` PASS（v0.17）；`probe-lazyload-0171.py` 全 PASS（FAILS: []，首屏不加载重库、公式 `25+N` 动态加载、导出 PNG 273,024 B）。
+- **版本与安装包**：重封装单文件 `ZhiHuiZhang.exe`（66,127,809 字节，sha256 `704b0ec57303…20c49e`）与 `ZhiHuiZhang-v0.17-Windows-portable.zip`（66,176,021 字节，sha256 `56658d9a42b8…be3899`），删除旧 v0.17.1 便携包；打包版冒烟 `/api/version=v0.17`、`/health=good`、首页 116 处 `?v=0.17` 且重库 `<script>` 标签 0、`script.js` 含 `__zhzLoadScript`、`downloads.html` 指向 v0.17 便携包，打包内 `database.py` 无 `_CONN_POOL`。
