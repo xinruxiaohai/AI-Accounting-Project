@@ -5756,8 +5756,8 @@ def admin_users():
 _PUBLIC_VERSION_API_PATHS = frozenset({"/api/version", "/api/app-update"})
 
 # 关于页「检查更新」展示的更新说明（改版本时同步维护）
-APP_UPDATE_NOTES = "修复账单明细表格底部留白；新增手机端预览版与版本检查。"
-APP_UPDATE_PUBLISHED_AT = "2026-12-22"
+APP_UPDATE_NOTES = "账小幽加日程/查账秒回、回复更快更准；修复手机输入框文字偏上与预览版头像；新增安卓预览版与版本检查。"
+APP_UPDATE_PUBLISHED_AT = "2026-12-23"
 
 
 def _app_update_payload():
