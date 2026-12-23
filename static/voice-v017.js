@@ -1,11 +1,12 @@
-/* 智汇账 · v0.16.19 语音输入（A2 重构：可复用引擎 + 可见状态条）
+/* 智汇账 · v0.16.19 语音输入（A2 重构：可复用引擎 + 可见状态条；v0.18.4 降采样抗混叠）
  *
  * 原 v0.16.18 只绑定 #ai-voice-btn；本版抽成 createController，挂 window.ZHZVoice：
  *   ZHZVoice.attach({ button, input, label, status, markVoiceFilled })
  *   → 返回控制器（含 reset / state），供 AI 弹窗与聊天面板共用同一套录音/识别能力。
  *
  * 行为与 v0.16.18 完全一致的部分：
- * 1) 按住说话 → AudioContext + ScriptProcessor 录音，线性重采样到 16kHz 16bit 单声道 WAV，
+ * 1) 按住说话 → AudioContext + ScriptProcessor 录音，重采样到 16kHz 16bit 单声道 WAV
+ *    （v0.18.4：44.1k/48k 降采样改为窗口取平均的抗混叠低通，减少转写错字），
  *    松开 POST /api/asr/xunfei；接口失败/404/异常/12s 超时 → 无缝切 Web Speech；
  * 2) 识别文字只写入目标 input 并置 dataset.voiceFilled='1'（仅 AI 输入框），
  *    绝不自动发送；aiQuickCommand 包装保证语音文本走 SSE 确认链路；
@@ -84,20 +85,38 @@
 
   /* ---------- WAV 编码（与 v0.16.18 同算法） ---------- */
 
-  /** 线性插值重采样：任意设备采样率 → 16kHz 单声道。 */
+  /** 重采样到 16kHz 单声道。
+   *  v0.18.4：降采样（44.1k/48k → 16k）改为「窗口内取平均」的盒式低通 + 线性插值兜底。
+   *  原先直接线性插值不做抗混叠，高频噪声会折叠进语音频段，安静环境也可能把「三十」听成「三百」；
+   *  取平均等效低通滤波，去掉混叠噪声后送讯飞，转写准确率更稳；升采样/同采样率仍走线性插值。
+   */
   function resampleLinear(input, sourceRate) {
     var src = Number(sourceRate) > 0 ? Number(sourceRate) : WAV_RATE;
     var outLen = Math.max(1, Math.round(input.length * WAV_RATE / src));
     var out = new Float32Array(outLen);
+    var ratio = src / WAV_RATE;
     for (var i = 0; i < outLen; i += 1) {
-      var pos = i * src / WAV_RATE;
-      var idx = Math.floor(pos);
+      var start = i * ratio;
       var value;
-      if (idx >= input.length - 1) {
-        value = input[input.length - 1] || 0;
+      if (ratio > 1.2) {
+        // 降采样：每个输出点覆盖的输入窗口取平均（盒式低通，抑制混叠）
+        var from = Math.floor(start);
+        var to = Math.min(input.length, Math.ceil(start + ratio));
+        var sum = 0;
+        var count = 0;
+        for (var j = from; j < to; j += 1) {
+          sum += input[j];
+          count += 1;
+        }
+        value = count > 0 ? sum / count : 0;
       } else {
-        var frac = pos - idx;
-        value = input[idx] * (1 - frac) + input[idx + 1] * frac;
+        var idx = Math.floor(start);
+        if (idx >= input.length - 1) {
+          value = input[input.length - 1] || 0;
+        } else {
+          var frac = start - idx;
+          value = input[idx] * (1 - frac) + input[idx + 1] * frac;
+        }
       }
       var clamped = Math.max(-1, Math.min(1, value));
       out[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;

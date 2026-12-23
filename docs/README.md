@@ -10,7 +10,7 @@
 | [项目总览与快速开始](../README.md) | 产品主线、线上实测、10 分钟轻松复现（一键启动 + 演示数据 + 排障）、容错降级、自测 |
 | [提交材料对照](提交材料对照.md) | 官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与诚实边界；文档数字核对命令 |
 | [架构速览](architecture.md) | 5 分钟版：系统边界、模块地图、请求数据流、关键设计 |
-| [技术报告](tech-report.md) | 过程与方法：意图控制、上下文裁剪、模型路由、账小幽 Agent 与提速、证据口径与诚实边界（PDF 版 8 页：[tech-report.pdf](tech-report.pdf)） |
+| [技术报告](tech-report.md) | 过程与方法：意图控制、上下文裁剪、模型路由、账小幽 Agent 与提速、证据口径与诚实边界（PDF 版 9 页：[tech-report.pdf](tech-report.pdf)） |
 | [Prompt ↔ 模块 ↔ Commit 映射](commit-prompt-map.md) | 需求快照与真实 Git 提交的对应关系（过程溯源） |
 | [三段核心迭代](conversation-cases.md) | 三组真实的需求提问、AI 建议、修 Bug 引导与结果数据 |
 | [演示视频脚本](video-script.md) | 7 分 30 秒版分镜、旁白、拍摄前清单、成片自检与诚实口径（视频链接提交前替换） |

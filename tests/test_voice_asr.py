@@ -75,3 +75,81 @@ def test_asr_xunfei_success_and_upstream_error(client, monkeypatch):
     body = failed.get_json()
     assert body["ok"] is False and body["fallback"] == "web_speech"
     assert "失败" in body["reason"]
+
+
+def test_xunfei_request_uses_punctuation_numeric_and_fast_pacing(monkeypatch):
+    """v0.18.4：讯飞首帧显式带 eos/ptt/nunum，音频帧 20ms 间隔（原 40ms）。"""
+    import json
+    import sys
+    import types
+
+    import ai_service
+
+    monkeypatch.setenv("XUNFEI_APP_ID", "app-test")
+    monkeypatch.setenv("XUNFEI_API_KEY", "key-test")
+    monkeypatch.setenv("XUNFEI_API_SECRET", "secret-test")
+
+    sent = []
+    sleeps = []
+
+    class FakeWS:
+        def __init__(self):
+            self.frames = [
+                json.dumps(
+                    {
+                        "code": 0,
+                        "data": {
+                            "status": 1,
+                            "result": {"ws": [{"cw": [{"w": "午饭"}]}]},
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+                json.dumps(
+                    {
+                        "code": 0,
+                        "data": {
+                            "status": 2,
+                            "result": {"ws": [{"cw": [{"w": "三十块五。"}]}]},
+                        },
+                    },
+                    ensure_ascii=False,
+                ),
+            ]
+
+        def send(self, payload):
+            sent.append(json.loads(payload))
+
+        def recv(self):
+            return self.frames.pop(0)
+
+        def close(self):
+            pass
+
+    fake_module = types.SimpleNamespace(
+        create_connection=lambda url, timeout=None: FakeWS()
+    )
+    monkeypatch.setitem(sys.modules, "websocket", fake_module)
+    monkeypatch.setattr(
+        ai_service.time, "sleep", lambda seconds: sleeps.append(seconds)
+    )
+
+    wav = (
+        b"RIFF"
+        + b"\x00" * 4
+        + b"WAVE"
+        + b"\x00" * 24
+        + b"data"
+        + b"\x00" * 4
+        + b"\x01\x00" * 6400
+    )
+    text = ai_service.transcribe_audio_xunfei(wav)
+
+    assert text == "午饭三十块五。"
+    business = sent[0]["business"]
+    assert business["ptt"] == 1
+    assert business["nunum"] == 1
+    assert business["eos"] == 3000
+    assert sent[-1] == {"data": {"status": 2}}
+    assert sleeps and all(s == ai_service.XUNFEI_FRAME_INTERVAL for s in sleeps)
+    assert ai_service.XUNFEI_FRAME_INTERVAL <= 0.02

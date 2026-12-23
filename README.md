@@ -12,7 +12,7 @@
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、159 项回归、账小幽 Agent 39 工具与确定性快路径（加日程/简单收支查询/切主题/跳页/寒暄不调模型）、写操作直接收尾、口语金额归一、截图识别前自动缩图、首页迷你图表与 ECharts 懒加载、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、交互性能优化、图表页滚动联动导航、首屏重资源按需加载、Windows 单文件 exe / 便携包 / 安卓预览版） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、165 项回归、账小幽 Agent 39 工具与确定性快路径（加日程/简单收支查询/切主题/跳页/寒暄不调模型）、AI 快记简单句确定性快路径（不调模型）、文本模型升级 GLM-4.7-Flash、讯飞语音真实可用（20ms 帧间隔 + 抗混叠降采样）、写操作直接收尾、口语金额归一、截图识别前自动缩图、首页迷你图表与 ECharts 懒加载、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、交互性能优化、图表页滚动联动导航、首屏重资源按需加载、Windows 单文件 exe / 便携包 / 安卓预览版） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
 | 真实账本 | 2045 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 桌面端 | Windows 原生应用 `ZhiHuiZhang.exe`（pywebview + 系统 WebView2 加载同一套 `templates/static`，界面与桌面网页一致；下载页主按钮提供单文件 `.exe`，另附绿色便携压缩包），构建说明见 `Release/Windows/docs/依赖说明.md` |
@@ -58,7 +58,7 @@
 账小幽不只是聊天，还能直接帮你操作应用（`mascot_actions.py`，39 个工具）：
 
 - **能做什么**：记账、查账/汇总、设预算、加/改/删日程、新建账户/分类/联系人/借贷/周期账单、切主题、打开页面；改/删/批量/转账/结清等破坏性操作一律先弹确认卡，点确认才执行。
-- **为什么快**：切主题/开页面/加日程/「上个月外卖花了多少」这类简单收支查询与寒暄走**确定性快路径**（正则解析 → 直接落库或查库），不调用模型，实测 11~40ms；其余指令按意图裁剪工具集（核心 4 个 + 命中业务组，而不是每次发 39 个），写操作成功后直接用工具结果收尾，不再等第二轮模型；等待时显示「正在思考 x.xs」计时，关掉聊天面板后台继续回答。
+- **为什么快**：切主题/开页面/加日程/「上个月外卖花了多少」这类简单收支查询与寒暄走**确定性快路径**（正则解析 → 直接落库或查库），不调用模型，实测 11~40ms；**AI 快记的简单句**（如「午饭三十块五」「昨天打车花了30」「超市买东西花了128.5，用微信零钱」）也走服务端确定性快路径，实测整条接口含写库 40~50ms（此前调模型 5~27s），借贷/转账/投资/报销/多金额/问句等复杂句仍交模型；文本模型默认换成智谱新一代永久免费 **GLM-4.7-Flash**（实测 1.8~2.7s，旧 glm-4.5-flash 慢时 8~19s），限流/超时按 `glm-4-flash` → `glm-4.5-flash` 顺序降级，首选模型 10s 封顶、单模型不重试；其余指令按意图裁剪工具集（核心 4 个 + 命中业务组，而不是每次发 39 个），写操作成功后直接用工具结果收尾，不再等第二轮模型；等待时显示「正在思考 x.xs」计时，关掉聊天面板后台继续回答。
 - **为什么准**：每轮注入【当前日期】与今年/明年；只说「X月X日」没说年份时，今年已过自动算明年（工具层 `_infer_future_schedule_date` 兜底）；口语金额（三十块五 / 一百二十块 / 1万2千块）在解析前确定性归一；模型没调工具却声称「已完成」会被系统纠正拦截。
 - **边界**：只有快路径是 0 延迟；复杂多步指令仍依赖模型，免费模型高峰期可能等 10~30 秒。
 
@@ -90,7 +90,8 @@
 | 层 | 选型 |
 | --- | --- |
 | 后端 | Flask + SQLite（默认，单文件 `records.db`）+ PyJWT；提供 MySQL 兼容配置与 Docker Compose 样例 |
-| AI | 智谱 GLM：`glm-4-flash`（文本/意图）+ `glm-4v-flash`（视觉）；OpenAI 兼容 SDK；SSE 流式 |
+| AI | 智谱 GLM（免费模型）：`glm-4.7-flash`（文本/意图，降级 `glm-4-flash` → `glm-4.5-flash`）+ `glm-4.6v-flash`（视觉，降级 `glm-4v-flash`）；OpenAI 兼容 SDK；SSE 流式 |
+| 语音 | 讯飞 IAT 实时转写（WebSocket v2，20ms 帧间隔，显式 `ptt/nunum/eos`；实测 5.55s 音频 ≈ 1.0s）；未配置/失败自动降级浏览器 Web Speech |
 | 语音 | 讯飞实时语音转写 IAT（优先）/ 百度短语音 REST（可选）/ 浏览器 Web Speech（兜底） |
 | 前端 | 原生 JS/CSS + Bootstrap 5 + ECharts；无 npm、无构建步骤 |
 | 数据 | pandas / openpyxl（导入导出、统计） |
@@ -122,7 +123,7 @@ static/charts-v013.js   图表看板
 static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
-tests/                  pytest 回归（159 项，临时空库隔离运行，不碰 records.db）
+tests/                  pytest 回归（165 项，临时空库隔离运行，不碰 records.db）
 tools/quickstart.py     一键本地启动 + 自测（装依赖 / 生成 .env / 演示数据 / 自测 / 启动服务）
 tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
 tools/selfcheck.py      项目自查（9 项检查：git/版本/隔离/产物/文档等）
@@ -190,7 +191,7 @@ XUNFEI_API_KEY=your_api_key
 XUNFEI_API_SECRET=your_api_secret
 ```
 
-- **AI 文本/截图记账与聊天**：填入 `ZHIPU_API_KEY`（智谱开放平台 API Key）；不配置时 AI 记账与账小幽聊天不可用，但手动记账、本地简单句式快记和其他功能不受影响。
+- **AI 文本/截图记账与聊天**：填入 `ZHIPU_API_KEY`（智谱开放平台 API Key）；不配置时复杂 AI 解析、截图识别与账小幽聊天不可用，但手动记账、AI 快记的简单句（「午饭三十块五」「昨天打车花了30」走服务端确定性快路径）和其他功能不受影响。
 - **邮箱验证码**：填写 `MAIL_USER` / `MAIL_PASSWORD`（QQ 邮箱授权码）后启用；不配置时验证码走控制台打印，便于本地自测。
 - **管理员初始账号**：`ADMIN_EMAIL` / `ADMIN_INITIAL_PASSWORD` 在首次建库时写入；不填时默认 `admin@example.com` / `Admin@2026!`，仅建议本地体验，公网部署请务必修改。
 - **JWT 密钥**：`JWT_SECRET` 不填时首次启动自动生成随机值并写入 `.jwt_secret`（已 gitignore）。
@@ -209,7 +210,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，159 项回归通过（约 30–60 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，165 项回归通过（约 30–60 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -221,7 +222,7 @@ XUNFEI_API_SECRET=your_api_secret
 | `pip install` 很慢或超时 | 换国内镜像：`python -m pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple` |
 | `quickstart` 提示本地自测未通过并中止 | 看上方 `[FAIL]` 行定位（常见为缺少 pytest 或代码语法错误）；修复后重跑 `python tools/quickstart.py --demo`，只想先体验界面可加 `--no-check` |
 | 未安装 pytest | `python -m pip install -r requirements.txt`（已含 `pytest>=8`）或 `python -m pip install pytest`；未安装 Node.js 时前端语法检查自动 SKIP，不影响通过 |
-| 没有配置 `ZHIPU_API_KEY` | 正常：手动记账、本地简单句式快记、图表/预算/借贷/导入导出等全部可用；只有复杂 AI 解析、截图识别与账小幽聊天需要 Key |
+| 没有配置 `ZHIPU_API_KEY` | 正常：手动记账、AI 快记简单句确定性快路径、图表/预算/借贷/导入导出等全部可用；只有复杂 AI 解析、截图识别与账小幽聊天需要 Key |
 | 没装 Node.js / Docker | 不影响：Node 只用于可选的前端语法检查，Docker 只用于容器化部署样例 |
 | 想重置本地账本 | 停止服务后删除项目根目录 `records.db`（可选同时删 `.jwt_secret`），再次启动会自动重建空库 |
 | 想确认不会写线上数据 | 本仓库脚本只读写本机 SQLite；`tests/` 用临时空库，`seed_demo.py` 只写 `ZHZ_SQLITE_PATH` 或本机 `records.db` |
@@ -232,7 +233,7 @@ XUNFEI_API_SECRET=your_api_secret
 
 | 故障场景 | 系统行为（代码依据） | 用户感知 | 局限 |
 | --- | --- | --- | --- |
-| 未配置 `ZHIPU_API_KEY` / 密钥失效 | `ai_service.is_configured()` 不发网络请求；`_client()` 无 key 抛 `AIServiceError`；`/api/mascot/chat` 未配置回 503，`/api/mascot/stream` 发 `err(not_configured)`；`/api/records/ai` 捕获后回 502 | 流式聊天提示「模型还没配好，我先帮不上；想记账可以用「AI 快记」」；旧聊天接口 503 回固定兜底话术；AI 记账失败走错误气泡 | 改 `.env` 后需重启进程；AI 不可用时仍可手动记账，简单句仍可走本地正则快记 |
+| 未配置 `ZHIPU_API_KEY` / 密钥失效 | `ai_service.is_configured()` 不发网络请求；`_client()` 无 key 抛 `AIServiceError`；`/api/mascot/chat` 未配置回 503，`/api/mascot/stream` 发 `err(not_configured)`；`/api/records/ai` 简单句走确定性快路径（不需要 Key），复杂句捕获后回 502 | 流式聊天提示「模型还没配好，我先帮不上；想记账可以用「AI 快记」」；旧聊天接口 503 回固定兜底话术；AI 记账失败走错误气泡 | 改 `.env` 后需重启进程；AI 不可用时仍可手动记账，AI 快记的简单句（「午饭三十块五」「昨天打车花了30」）仍可走服务端确定性快路径 |
 | 大模型超时 / 网络断开 / 网关异常 | 依赖 OpenAI SDK 重试：记账/视觉解析 `timeout=20s/45s, max_retries=0`（失败立刻换候选模型）；聊天非流式 15s、流式首包 20s/整条 60s，`max_retries=0`；无应用层手写退避循环。聊天上游异常统一转成 `AIServiceUpstreamError` 固定话术 | 聊天显示「我现在有点走神，稍后再试试？」；AI 记账失败显示错误气泡，可重新提交 | 记账解析最坏约 2 个候选模型各 20s（视觉 45s）；失败换模型会重复消耗 token；流式聊天最长可等 60s |
 | AI 记账 SSE 流不可用（网络断、反代不 flush、5xx） | `runAiStream()` 校验响应状态、body 与 `text/event-stream`；抛错或流结束没有终态事件时调用 `fallbackAiRequest()`，改 POST `/api/records/ai`；重复确认与投资待确认不触发回退，仍走同一确认卡 | 气泡先显示「流式接口不可用，改用普通解析…」，再显示解析结果；彻底失败时气泡报错并恢复输入 | 回退会多一次模型调用；仍依赖后端可达 |
 | 简单一句话记账、模型服务不可用 | `aiQuickCommand()` 本地正则直接生成结构化账单（≤40 字，排除借/还/报销/转账/联系人/查询/修改等复杂句式）；`runFastRecord()` 走 `/api/records` 落库，不调用大模型 | 「极速识别中…」→「记账成功」气泡；模型服务不可用时也能记简单账 | 纯断网无法落库（仍需后端 API）；复杂句式走 AI 链路 |
@@ -258,7 +259,7 @@ node --check static/script.js
 # 3) 项目自查：9 项检查，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
-# 4) 仓库内核心 API 回归（159 项；自动使用临时空库，不碰本机 records.db）
+# 4) 仓库内核心 API 回归（165 项；自动使用临时空库，不碰本机 records.db）
 pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
 python -m pytest tests -q
 
@@ -272,7 +273,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「159 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「165 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 

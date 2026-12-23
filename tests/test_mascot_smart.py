@@ -645,6 +645,8 @@ def test_normalize_spoken_amounts_cases():
     assert ai_service.normalize_spoken_amounts("工资1万块") == "工资10000块"
     assert ai_service.normalize_spoken_amounts("1万2千块") == "12000块"
     assert ai_service.normalize_spoken_amounts("30块5") == "30.5块"
+    assert ai_service.normalize_spoken_amounts("午饭30块5") == "午饭30.5块"
+    assert ai_service.normalize_spoken_amounts("午饭30块五") == "午饭30.5块"
     assert ai_service.normalize_spoken_amounts("12块5毛") == "12.5块"
     assert ai_service.normalize_spoken_amounts("买了两块蛋糕15元") == "买了2块蛋糕15元"
     assert ai_service.normalize_spoken_amounts("花了 30 元") == "花了 30元"
@@ -735,3 +737,119 @@ def test_stream_schedule_past_date_without_year_lands_next_year(client):
     assert expect in done["full"]
     found = mascot_actions.execute(user["id"], "list_schedules", {"date": expect})
     assert "放假" in [x["title"] for x in found["data"]["schedules"]]
+
+
+def test_free_model_chain_prefers_newest_flash():
+    """v0.18.4：默认文本模型优先 GLM-4.7-Flash（新一代免费），老免费模型只做降级兜底。"""
+    import ai_service
+
+    assert ai_service.TEXT_MODELS[0] == "glm-4.7-flash"
+    assert "glm-4-flash" in ai_service.TEXT_MODELS
+    assert ai_service.VISION_MODELS[0] == "glm-4.6v-flash"
+    assert "glm-4v-flash" in ai_service.VISION_MODELS
+
+
+def test_quick_record_intent_hits_simple_bookkeeping():
+    """v0.18.4：简单记账短句确定性解析（0 模型延迟），字段与模型口径一致。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    accounts = ["现金", "微信零钱", "支付宝余额"]
+    r = ai_service.quick_record_intent("午饭三十块五", now, accounts)
+    assert r["action"] == "record" and r["type"] == "expense"
+    assert r["amount"] == 30.5 and r["category"] == "餐饮"
+    assert r["note"] == "午饭" and r["date"] == "2026-12-23 20:15"
+
+    r = ai_service.quick_record_intent("昨天打车花了30", now, accounts)
+    assert r["amount"] == 30.0 and r["category"] == "交通"
+    assert r["date"] == "2026-12-22 00:00" and r["note"] == "打车"
+
+    r = ai_service.quick_record_intent("超市买东西花了128.5，用微信零钱", now, accounts)
+    assert r["amount"] == 128.5 and r["category"] == "购物"
+    assert r["account"] == "微信零钱" and r["note"] == "超市买东西"
+
+    r = ai_service.quick_record_intent("这个月工资收入8000元", now, accounts)
+    assert r["type"] == "income" and r["amount"] == 8000.0
+    assert r["category"] == "工资薪酬"
+
+    r = ai_service.quick_record_intent("今天中午吃面花了18", now, accounts)
+    assert r["category"] == "餐饮" and r["date"] == "2026-12-23 12:00"
+    assert r["note"] == "吃面"
+
+
+def test_quick_record_intent_rejects_complex_sentences():
+    """借贷/转账/投资/报销/问句/多金额一律不接，交回模型。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    for text in (
+        "借给小王20元",
+        "从微信转入5000到天天基金",
+        "帮同事小明代买咖啡30",
+        "买入1000元易方达蓝筹",
+        "添加小王，他是亲戚，电话13800000000",
+        "这个月支出多少",
+        "吃饭花了68块，还买了瓶水3块",
+        "午饭",
+        "30元",
+        "工资到账8000元吗？",
+    ):
+        assert ai_service.quick_record_intent(text, now, ["现金"]) is None, text
+
+
+def test_parse_intent_uses_quick_path_without_model():
+    """命中快路径时完全不调 _chat；复杂句仍走 _chat。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    with patch("ai_service._chat") as mocked:
+        r = ai_service.parse_intent("午饭三十块五", now=now, accounts=["现金"])
+        assert r["amount"] == 30.5 and r["category"] == "餐饮"
+        assert mocked.call_count == 0
+
+        with patch.object(
+            ai_service, "quick_record_intent", return_value=None
+        ):
+            with patch(
+                "ai_service._chat",
+                return_value={"action": "unknown", "confidence": 20},
+            ) as mocked2:
+                ai_service.parse_intent("随便聊聊", now=now)
+                assert mocked2.call_count == 1
+
+
+def test_create_completion_caps_primary_timeout_and_falls_back(monkeypatch):
+    """v0.18.4：首选模型超时上限 10s，超时/失败立刻换备用模型（备用仍用原 timeout）。"""
+    import types
+
+    import ai_service
+
+    seen = []
+
+    class FakeCompletions:
+        def __init__(self, timeout):
+            self.timeout = timeout
+
+        def create(self, **kwargs):
+            seen.append((kwargs["model"], self.timeout))
+            if kwargs["model"] == "glm-4.7-flash":
+                raise RuntimeError("Request timed out.")
+            return "completion-ok"
+
+    class FakeClient:
+        def __init__(self, timeout):
+            self.timeout = timeout
+            self.chat = types.SimpleNamespace(
+                completions=FakeCompletions(timeout)
+            )
+
+    monkeypatch.setattr(ai_service, "_client", lambda timeout=20.0, max_retries=2: FakeClient(timeout))
+    completion, model = ai_service._create_completion(
+        [{"role": "user", "content": "hi"}],
+        models=["glm-4.7-flash", "glm-4-flash"],
+        timeout=20.0,
+        max_retries=0,
+    )
+    assert completion == "completion-ok" and model == "glm-4-flash"
+    assert seen[0] == ("glm-4.7-flash", 10.0)
+    assert seen[1] == ("glm-4-flash", 20.0)

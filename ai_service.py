@@ -52,8 +52,10 @@ def _model_candidates(env_name: str, default: str) -> list:
     items = [item.strip() for item in raw.split(",") if item.strip()]
     return items or [default]
 
-# v0.18 模型升级：默认用智谱新一代免费 Flash 模型，限流/超时自动降级到老免费模型。
-TEXT_MODELS = _model_candidates("ZHZ_TEXT_MODELS", "glm-4.5-flash,glm-4-flash")
+# v0.18.4 模型升级：智谱新一代永久免费模型 GLM-4.7-Flash 为默认（实测同一套记账提示词
+# 1.8~2.7s，旧 glm-4.5-flash 慢时 8~19s 且已被官方列入下线计划）；限流/超时按顺序降级到
+# glm-4-flash（老免费模型，稳定 4~7s）和 glm-4.5-flash（末位兜底）。可用 ZHZ_TEXT_MODELS 覆盖。
+TEXT_MODELS = _model_candidates("ZHZ_TEXT_MODELS", "glm-4.7-flash,glm-4-flash,glm-4.5-flash")
 VISION_MODELS = _model_candidates("ZHZ_VISION_MODELS", "glm-4.6v-flash,glm-4v-flash")
 MODEL = TEXT_MODELS[0]
 VISION_MODEL = VISION_MODELS[0]
@@ -90,10 +92,12 @@ XUNFEI_IAT_WS_URL = "wss://" + XUNFEI_IAT_HOST + XUNFEI_IAT_PATH
 XUNFEI_AUDIO_FORMAT = "audio/L16;rate=16000"
 XUNFEI_AUDIO_ENCODING = "raw"
 XUNFEI_WAV_HEADER_BYTES = 44    # 前端手工拼的标准 RIFF/WAVE 头长度
-XUNFEI_FRAME_BYTES = 6400       # 每帧约 6.4KB，与 40ms 间隔配套
-XUNFEI_FRAME_INTERVAL = 0.04    # 40ms 间隔，模拟真实语音流
+XUNFEI_FRAME_BYTES = 6400       # 每帧约 6.4KB（200ms 音频）
+XUNFEI_FRAME_INTERVAL = 0.02    # v0.18.4：40ms→20ms；实测 5.5s 音频转写 1.54s→1.01s，仍远低于上游限速
 XUNFEI_WS_TIMEOUT = 15.0        # 握手 / 单次 recv 超时（秒）
 REQUEST_TIMEOUT = 20.0
+# v0.18.4：首选快模型单次最多等 10s（正常 1.8~2.7s），超时立刻降级，别让用户干等 20s
+PRIMARY_MODEL_TIMEOUT_CAP = 10.0
 # 视觉模型要先把图片编码进上下文，明显比纯文本慢，单独给更长的超时
 VISION_TIMEOUT = 45.0
 # v0.18.3 视觉输入预处理：手机截图原图常见 2~5MB、最长边 2400+，直接 Base64 上传既慢又吃 token。
@@ -588,11 +592,10 @@ def is_configured() -> bool:
 # 原来每次请求都新建 OpenAI()，等于每次都重建连接池 + TLS 握手，聊天这种低 QPS 高延迟
 # 场景白扔 100~300ms；gunicorn 是 -w 1 --threads 4，进程内缓存即可，不需要外部连接池。
 #
-# 两个桶的重试策略故意不同（team-lead 裁决：记账不能为聊天的成本优化让路）：
-#   _chat 桶  ：timeout=20s、max_retries=2 —— 记账是核心功能，失败=用户丢一笔账，
-#               宁可多试两次也不能一次抖动就报错；3×20s 的最坏耗时只发生在失败路径。
-#   mascot 桶：timeout=15s、max_retries=0 —— 聊天失败有前端兜底话术，快速失败更重要，
-#               否则最坏 3×15s 白占线程、还会把同一句话重复计费。
+# 两个桶的重试策略（v0.18.3 起统一为单模型不重试、失败立刻换下一个候选模型）：
+#   _chat 桶  ：timeout=20s、max_retries=0 —— 失败立刻降级到下一个免费模型，不在慢模型上反复等；
+#   mascot 桶：timeout=15~22s、max_retries=0 —— 聊天失败有前端兜底话术，快速失败更重要。
+# 常量保留 REQUEST_MAX_RETRIES 仅作为 _client 默认参数，实际调用点均显式传 0。
 REQUEST_MAX_RETRIES = 2
 MASCOT_MAX_RETRIES = 0
 _CLIENT_LOCK = threading.Lock()
@@ -655,12 +658,18 @@ def _create_completion(
     某个模型 429/超时/不可用就自动试下一个；全部失败抛 AIServiceError（消息不含密钥/原始内网信息）。
     对混合思考模型自动带 thinking=disabled；若上游报参数不支持则去掉该参数重试同一模型；
     response_format 不被支持时也去掉重试同一模型。
+
+    v0.18.4：首选模型是快模型（GLM-4.7-Flash 实测 1.8~2.7s），有备用候选时给它 10s 封顶；
+    超时立刻降级到备用模型，避免「首选干等 20s + 再降级」拖到 26s+。
     """
     candidates = [m for m in (models or TEXT_MODELS) if str(m or "").strip()]
     if not candidates:
         candidates = list(TEXT_MODELS)
-    for model in candidates:
-        client = _client(timeout, max_retries)
+    for index, model in enumerate(candidates):
+        attempt_timeout = timeout
+        if index == 0 and len(candidates) > 1 and timeout > PRIMARY_MODEL_TIMEOUT_CAP:
+            attempt_timeout = PRIMARY_MODEL_TIMEOUT_CAP
+        client = _client(attempt_timeout, max_retries)
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -945,7 +954,12 @@ def transcribe_audio_xunfei(wav_bytes: bytes) -> str:
                         "language": "zh_cn",
                         "domain": "iat",
                         "accent": "mandarin",
-                        "vad_eos": 3000,
+                        # v0.18.4：按官方 v2 文档显式带上标点、阿拉伯数字与后端点静默时间
+                        # （ptt/nunum 默认即开，写明避免网关默认值变化；"三十块五"→"30块5"
+                        # 交给 normalize_spoken_amounts 归一，识别结果更贴近书面记账口径）
+                        "eos": 3000,
+                        "ptt": 1,
+                        "nunum": 1,
                     },
                     "data": {
                         "status": 0,
@@ -1842,6 +1856,194 @@ def normalize_spoken_amounts(text):
     return out
 
 
+# ---------------- v0.18.4：简单记账的确定性快路径（不调模型，0 延迟） ----------------
+# 设计原则与账小幽快路径一致：只接「金额带货币单位或明显花费动词 + 单一金额 + 无借贷/转账/投资/
+# 报销/联系人/问句等复杂语义」的短句；拿不准一律返回 None 交回模型，绝不猜金额、不猜类型。
+_QUICK_UNIT_AMOUNT_RE = re.compile(
+    r"(?:¥|￥)\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*(?:块钱|元钱|块|元)"
+)
+_QUICK_VERB_AMOUNT_RE = re.compile(
+    r"(?:花了|花|付了|付|用了|用|消费了|消费|买了|买|收了|收|到账|收入|进账|交了|交|充了|充值|支出|花费)"
+    r"\s*(\d+(?:\.\d+)?)"
+    r"(?!\s*(?:月|日|号|年|点|分|个|次|杯|份|斤|克|件|张|天|周|小时|分钟|公里|km|%|折))"
+)
+_QUICK_RECORD_REJECT_RE = re.compile(
+    r"借|还|欠|垫付|代买|报销|帮|转|给|基金|股票|ETF|etf|定投|买入|加仓|申购|理财|添加|联系人|电话|"
+    r"红包|退款|吗|？|\?|多少|怎么|为什么|哪|几|统计|汇总|预算|账单|删除|修改|改成|换成|查一下|看看|记一笔"
+)
+_QUICK_DATE_REL_RE = re.compile(r"大前天|前天|昨天|昨日|今天|今日|明天")
+_QUICK_DATE_MD_RE = re.compile(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]")
+_QUICK_DATE_YMD_RE = re.compile(
+    r"(\d{4})\s*[-/.年]\s*(\d{1,2})\s*[-/.月]\s*(\d{1,2})\s*[日号]?"
+)
+_QUICK_PERIOD_RES = (
+    (re.compile(r"早上|早晨|一早"), "08:00"),
+    (re.compile(r"中午"), "12:00"),
+    (re.compile(r"晚上|夜里|今晚"), "19:00"),
+)
+_QUICK_CHANNEL_RE = re.compile(
+    r"微信零钱|支付宝余额|微信|支付宝|现金|信用卡|储蓄卡|银行卡|花呗|云闪付|白条"
+)
+# 顺序即优先级：先认更具体的场景（奶茶→餐饮、买药→医疗），「购物」放最后避免「买 X」抢先命中
+_QUICK_EXPENSE_CATEGORIES = (
+    ("餐饮", r"早餐|早饭|午餐|午饭|中饭|晚餐|晚饭|夜宵|宵夜|外卖|吃饭|吃面|火锅|烧烤|聚餐|奶茶|咖啡|饮料|零食|餐|饭|吃|喝"),
+    ("交通", r"打车|滴滴|出租车|网约车|地铁|公交|高铁|火车|机票|飞机|加油|油费|停车|过路费|单车|骑车|交通|车费|路费"),
+    ("居住", r"房租|水电|电费|水费|物业|燃气|宽带|话费|租金|居住"),
+    ("医疗", r"医院|挂号|买药|药|体检|看病|医疗|牙科"),
+    ("教育", r"学费|课程|培训|考试|教育|文具|书籍"),
+    ("娱乐", r"电影|游戏|KTV|ktv|演出|门票|娱乐|演唱会"),
+    ("购物", r"超市|买菜|购物|淘宝|京东|拼多多|日用品|衣服|裤子|鞋|包|水果|化妆品|屈臣氏|商场|商店|百货"),
+)
+_QUICK_INCOME_SALARY_RE = re.compile(
+    r"工资|薪水|薪资|月薪|薪酬|奖金|绩效|提成|补贴|津贴"
+)
+_QUICK_INCOME_RE = re.compile(r"收入|到账|进账|收到|收了|利息|分红|中奖|退税")
+
+
+def _quick_record_amount(text):
+    """取唯一金额；带货币单位的优先，其次「花了/到账…」后的裸数字；多个金额一律不接。"""
+    matches = list(_QUICK_UNIT_AMOUNT_RE.finditer(text))
+    if len(matches) > 1:
+        return None
+    if matches:
+        match = matches[0]
+        try:
+            return float(match.group(1) or match.group(2))
+        except (TypeError, ValueError):
+            return None
+    verb_matches = list(_QUICK_VERB_AMOUNT_RE.finditer(text))
+    if len(verb_matches) != 1:
+        return None
+    try:
+        return float(verb_matches[0].group(1))
+    except (TypeError, ValueError):
+        return None
+
+
+def _quick_record_date(text, now):
+    """识别「昨天 / 12月20日 / 2026-12-20 / 中午」等明确时间；都没有用当前时间。"""
+    period = ""
+    for pattern, hhmm in _QUICK_PERIOD_RES:
+        if pattern.search(text):
+            period = hhmm
+            break
+    ymd = _QUICK_DATE_YMD_RE.search(text)
+    if ymd:
+        try:
+            day = datetime(int(ymd.group(1)), int(ymd.group(2)), int(ymd.group(3)))
+        except ValueError:
+            return None
+        return day.strftime("%Y-%m-%d") + " 00:00"
+    md = _QUICK_DATE_MD_RE.search(text)
+    if md:
+        try:
+            day = datetime(now.year, int(md.group(1)), int(md.group(2)))
+        except ValueError:
+            return None
+        return day.strftime("%Y-%m-%d") + " 00:00"
+    rel = _QUICK_DATE_REL_RE.search(text)
+    if rel:
+        delta = {
+            "今天": 0, "今日": 0, "昨天": -1, "昨日": -1,
+            "前天": -2, "大前天": -3, "明天": 1,
+        }.get(rel.group(0), 0)
+        day = (now + timedelta(days=delta)).date()
+        return day.isoformat() + " " + (period or "00:00")
+    if period:
+        return now.strftime("%Y-%m-%d") + " " + period
+    return now.strftime("%Y-%m-%d %H:%M")
+
+
+def _quick_record_note(text, account_text):
+    """把金额/日期/账户/口头填充词去掉，剩下的就是摘要；去干净了就返回空（交回模型）。"""
+    note = _QUICK_DATE_REL_RE.sub(" ", text)
+    note = _QUICK_DATE_MD_RE.sub(" ", note)
+    note = _QUICK_DATE_YMD_RE.sub(" ", note)
+    for pattern, _hhmm in _QUICK_PERIOD_RES:
+        note = pattern.sub(" ", note)
+    note = re.sub(r"上午|下午|傍晚", " ", note)
+    note = re.sub(r"这个月|本月|这周|本周|上周|上个月|上月", " ", note)
+    if account_text:
+        note = note.replace(account_text, " ")
+    note = _QUICK_UNIT_AMOUNT_RE.sub(" ", note)
+    note = _QUICK_VERB_AMOUNT_RE.sub(" ", note)
+    note = re.sub(r"[，,。.！!？?、；;：:\s]+", " ", note)
+    note = re.sub(r"^(?:我|在|用|一共|总共|共|消费|支出|花了|付了|用了|买了|了|的)+", "", note)
+    note = note.strip()
+    note = re.sub(r"(?:花了|付了|用了|消费了|了|的|用|在|共|一共)+$", "", note)
+    return note.strip()
+
+
+def quick_record_intent(
+    text: str,
+    now: Optional[datetime] = None,
+    accounts: Optional[list[str]] = None,
+    contacts: Optional[list[str]] = None,
+) -> Optional[dict[str, Any]]:
+    """简单记账短句的确定性解析（不调模型）。命中返回与 _chat 同结构的 dict，否则 None。"""
+    raw = (text or "").strip() if isinstance(text, str) else ""
+    if not raw or len(raw) > 60:
+        return None
+    moment = now or datetime.now()
+    normalized = normalize_spoken_amounts(raw)
+    if _QUICK_RECORD_REJECT_RE.search(normalized):
+        return None
+    amount = _quick_record_amount(normalized)
+    if amount is None or not (0 < amount <= 10_000_000):
+        return None
+    date_text = _quick_record_date(normalized, moment)
+    if date_text is None:
+        return None
+
+    is_income = bool(_QUICK_INCOME_RE.search(normalized)) or bool(
+        _QUICK_INCOME_SALARY_RE.search(normalized)
+    )
+    if is_income:
+        category = (
+            "工资薪酬" if _QUICK_INCOME_SALARY_RE.search(normalized) else "其他收入"
+        )
+    else:
+        category = "其他"
+        for name, pattern in _QUICK_EXPENSE_CATEGORIES:
+            if re.search(pattern, normalized):
+                category = name
+                break
+
+    account = ""
+    if accounts:
+        for name in sorted((a for a in accounts if a), key=len, reverse=True):
+            if name in normalized:
+                account = name
+                break
+    if not account:
+        channel = _QUICK_CHANNEL_RE.search(normalized)
+        if channel:
+            account = channel.group(0)
+
+    note = _quick_record_note(normalized, account)[:30]
+    if not note:
+        return None
+
+    payload = {
+        "action": "record",
+        "type": "income" if is_income else "expense",
+        "amount": amount,
+        "category": category,
+        "account": account,
+        "to_account": "",
+        "fee": 0,
+        "date": date_text,
+        "note": note,
+        "is_reimbursable": False,
+        "contact_name": "",
+        "confidence": 92 if category not in ("其他", "其他收入") else 82,
+    }
+    try:
+        return _normalize_intent(payload, moment, accounts, contacts)
+    except AIServiceError:
+        return None
+
+
 def _chat(
     text: str,
     now: datetime,
@@ -1860,7 +2062,7 @@ def _chat(
     cleaned = normalize_spoken_amounts(cleaned)
 
     # v0.18.3：单模型不再重试（max_retries=0）——免费模型慢时重试同一模型只会把等待翻倍；
-    # 失败立刻换下一个候选模型（TEXT_MODELS 里有 glm-4.5-flash / glm-4-flash），整体等待更短
+    # 失败立刻换下一个候选模型（v0.18.4 顺序：glm-4.7-flash → glm-4-flash → glm-4.5-flash）
     completion, _model_used = _create_completion(
         _build_messages(cleaned, now, previous_record, memories, accounts, contacts),
         models=TEXT_MODELS,
@@ -2808,10 +3010,18 @@ def parse_intent(
     accounts / contacts 是库里的真实名字，用于 Prompt 提示 + 返回后的 difflib 强制纠正；
     invest_accounts 是投资账户名列表（v0.13.3），给 invest_buy 做归属判定，
     不传时会惰性从 database 读一次，读不到也不影响其它意图。
+
+    v0.18.4：不带补充修改上下文、也没有命中 AI 记忆库时，先走简单记账确定性快路径
+    （quick_record_intent，0 模型延迟）；拿不准一律交回 _chat 走模型。
     """
+    moment = now or datetime.now()
+    if previous_record is None and not memories:
+        quick = quick_record_intent(text, moment, accounts, contacts)
+        if quick is not None:
+            return quick
     return _chat(
         text,
-        now or datetime.now(),
+        moment,
         previous_record,
         memories,
         accounts,
@@ -3155,6 +3365,8 @@ def generate_notification(
         models=TEXT_MODELS,
         temperature=0.6,
         max_tokens=900,
+        timeout=REQUEST_TIMEOUT,
+        max_retries=0,
         response_format={"type": "json_object"},
     )
 

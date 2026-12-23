@@ -3,7 +3,7 @@
 > **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.17 基线（2026-12-23 数据更新）
 > **技术形态**：Flask 3.x + SQLite + 原生 JS/CSS（零构建、零 npm）的单体 Web 应用，PWA 可安装
 > **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `mascot_actions.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
-> **篇幅**：PDF 版见 `docs/tech-report.pdf`（A4，共 8 页，≤30 页上限）。
+> **篇幅**：PDF 版见 `docs/tech-report.pdf`（A4，共 9 页，≤30 页上限）。
 
 ---
 
@@ -24,8 +24,8 @@
 | 语音链路 | 真实讯飞 IAT 闭环 **11/11 PASS**（非 mock）；**无 CER/WER 字错率评测** | `dev-log.md` v0.16.19 |
 | 后端回归 | 迁移 39/39、API 109/109、AI SSE 48/48、隔离 49/49、T05 67/67 | `dev-log.md` v0.13.3 |
 | 工程优化收口（v0.16.31） | 核心 E2E **22/22**、全链路 **17/17**、selfcheck 0 FAIL | `dev-log.md` v0.16.31 / v0.16.34.3 |
-| 自动化回归（当前） | `python -m pytest tests -q` → **159 passed**（22 个测试文件） | `tests/` |
-| 账小幽 Agent 与快路径（v0.17–v0.18.3） | 39 个工具（按意图裁剪）、写操作直接收尾、确定性快路径（切主题/开页面/加日程/简单收支查询/寒暄）**不调模型**：线上复测 11~40 ms；同一批日程/查询指令走模型时实测 2.2~54 s | `dev-log.md` v0.18.3；`tests/test_mascot_smart.py` |
+| 自动化回归（当前） | `python -m pytest tests -q` → **165 passed**（22 个测试文件） | `tests/` |
+| 账小幽 Agent 与快路径（v0.17–v0.18.4） | 39 个工具（按意图裁剪）、写操作直接收尾、确定性快路径（账小幽：切主题/开页面/加日程/简单收支查询/寒暄；AI 快记：简单句）**不调模型**：线上复测账小幽 11~40 ms、AI 快记整条接口含写库 38~49 ms；文本模型升级 GLM-4.7-Flash，模型路径 8~27 s → 2.4~5.1 s；讯飞语音 5.55 s 音频转写约 1.0 s | `dev-log.md` v0.18.3–v0.18.4；`tests/test_mascot_smart.py` |
 | 前端性能优化（v0.18.0） | 渲染进程内存 **253→227 MB**、JS 堆 **15.6→9.3 MB**、DOM 节点 **7004→4636**、事件监听 **2353→911**、首屏 JS **3.6→2.6 MB**、空闲 GPU/CPU≈0 | `dev-log.md` v0.18.0 |
 | 安全 | `.env` / `.jwt_secret` / `*.db` 经 `.gitignore` 排除，密钥仅在运行时由 `os.getenv` 读取 | `.gitignore`、`ai_service.py` 的 `is_configured()` / `_client()`、`git ls-files` 核验 |
 
@@ -56,7 +56,7 @@
 
 ### 2.3 模型路由
 
-- **文本/视觉双模型分工**：`glm-4-flash`（结构化）/ `glm-4v-flash`（截图），OpenAI 兼容端点 `/api/paas/v4/`，换供应商只改 `BASE_URL` 与模型名（早期归档快照§1.3）。
+- **文本/视觉双模型分工**：文本/意图默认 `glm-4.7-flash`（智谱新一代永久免费，降级 `glm-4-flash` → `glm-4.5-flash`），视觉 `glm-4.6v-flash`（降级 `glm-4v-flash`），OpenAI 兼容端点 `/api/paas/v4/`，换供应商只改 `BASE_URL` 与模型名（早期归档快照§1.3）。
 - **双桶重试策略**（`ai_service.py` 的 `_client()` 按 `(timeout, retries)` 分桶）：记账桶 `timeout=20s, max_retries=2`（失败=用户丢一笔账，宁可多试）；mascot 聊天桶 `timeout=15s, max_retries=0`（有前端兜底话术，快速失败更重要），`OpenAI` 客户端按 `(timeout, retries)` 分桶缓存为模块级单例。
 - **前后端降级路由**：SSE（记账路径是 `thinking → 识别金额 → 匹配分类 → 写入 → done` 的**阶段进度/固定文本分片**，不是 token 级流式；账小幽聊天是逐片 `yield` 的文本增量）失败自动回退普通 POST（`/api/records/ai`）；简单一句话在前端本地正则直接生成结构化账单走 `/api/records` 落库（模型服务挂掉也能记简单账）；吉祥物聊天失败回退 `mascotLegacyReply`；最终兜底是固定话术（`README.md` 容错表）。外部行情（东财）失败回落 Mock。
 - **模型调用前本地校验防幻觉**：所有模型输出必须过 `_normalize_*` 本地校验——`action` 白名单、金额数值与正数、日期格式、类型枚举、转账必须有转入账户；**模型再准也不允许直接写库**，不合格抛 `AIServiceError` 走降级（`prompts/15`、`ai_service.py` 模块头约定、`README.md`）。
@@ -70,7 +70,7 @@ flowchart TD
     B -->|简单一句话≤40字| C[前端正则结构化<br/>直接 /api/records 落库]
     B -->|复杂 / 语音 / 截图| D[意图路由 parse_intent<br/>action 白名单]
     D --> E[上下文裁剪<br/>accounts ≤40 + 原账单 + 纠错记忆Top3]
-    E --> F[模型路由<br/>glm-4-flash / glm-4v-flash<br/>双桶超时+重试]
+    E --> F[模型路由<br/>glm-4.7-flash / glm-4.6v-flash<br/>候选降级 + 首选超时封顶]
     F --> G[本地校验 _normalize_*<br/>金额/日期/type/账户 + 分类闭集]
     G -->|不合格| H[AIServiceError<br/>降级: 话术 / POST回退 / 本地正则]
     G -->|合格| I[写库高层 API<br/>database.add_record<br/>余额联动 + 事务]
@@ -96,7 +96,7 @@ flowchart TD
 
 ### 创新点一：多模态输入 + 意图路由（话 / 图 / 音 3 秒记一笔）
 
-一句话、截图、语音三种入口统一汇聚到「意图先分类、字段后抽取」的路由层（`prompts/15/16/21`）：旧 AI 快记 / 截图走 `glm-4-flash` / `glm-4v-flash` 解析后**自动写库**，账小幽草稿、投资 `invest_buy`、疑似重复账目才弹确认卡；语音由浏览器重采样为 16kHz/16bit/mono WAV → 讯飞 IAT → 文字**只填输入框、用户确认才入账**（`dev-log.md` v0.16.18）。视觉侧先识别原图再压缩落盘，配合「原图 bytes `sha256` 精确判重 → 交易单号优先 → 三元组 `(amount, date_min, counterparty)` 兜底」三层去重；实测同一笔截图 dHash=4、不同账单 dHash=0，证明整图相似度不可用（`prompts/50`）。最终 31 张真实截图字段级 94.5%→97.3%、类型 100%、502=0；4/10→10/10 是早期 4 张小样本结果。
+一句话、截图、语音三种入口统一汇聚到「意图先分类、字段后抽取」的路由层（`prompts/15/16/21`）：旧 AI 快记的简单句走服务端确定性快路径（`quick_record_intent`，不调模型），复杂句 / 截图走 `glm-4.7-flash` / `glm-4.6v-flash` 解析后**自动写库**，账小幽草稿、投资 `invest_buy`、疑似重复账目才弹确认卡；语音由浏览器重采样为 16kHz/16bit/mono WAV（v0.18.4 起降采样做抗混叠）→ 讯飞 IAT（20ms 帧间隔）→ 文字**只填输入框、用户确认才入账**（`dev-log.md` v0.16.18 / v0.18.4）。视觉侧先识别原图再压缩落盘，配合「原图 bytes `sha256` 精确判重 → 交易单号优先 → 三元组 `(amount, date_min, counterparty)` 兜底」三层去重；实测同一笔截图 dHash=4、不同账单 dHash=0，证明整图相似度不可用（`prompts/50`）。最终 31 张真实截图字段级 94.5%→97.3%、类型 100%、502=0；4/10→10/10 是早期 4 张小样本结果。
 
 ### 创新点二：纠错记忆驱动的少样本纠偏（共享纠错池，越用越准）
 
@@ -148,26 +148,29 @@ flowchart TD
 | 图表页二次进入长任务 | 131 ms → 无 | `renderSignature()` 命中后只 `resizeChartsAll()`，不重建 ECharts |
 | 设置页切页 LayoutCount | 212 → 26 | 消除隐藏态强制布局 |
 | 手机端视觉回归 | 4 视口 × 4 记账类型 + 2 视口 × 浅/深搜索浮层全 PASS | 转账四段间距均匀（gap≈4px）；搜索浮层 `border-radius:0`、`blur(22px) saturate(160%)` 整屏生效 |
-| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 159 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
+| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 165 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
 | Windows 原生封装 | PyInstaller 单目录 exe + pywebview(WebView2) 加载同一套 `templates/static`；自动收集全部根模块（28 个 `.py`） | 界面与桌面网页一致；用户数据写 `%APPDATA%\ZhiHuiZhang`，包内不含 `.env`/`.jwt_secret` |
 
-### 4.5 账小幽 Agent 与 AI 记账提速（v0.17–v0.18.3）
+### 4.5 账小幽 Agent 与 AI 记账提速（v0.17–v0.18.4）
 
-v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent，v0.18.3 针对「加日程要等 30 秒」做了系统提速。方法仍是**把能确定性完成的事交还给代码，只在必须理解自然语言时才调模型**：
+v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent，v0.18.3 针对「加日程要等 30 秒」做了系统提速，v0.18.4 继续把提速扩到 AI 快记、语音与截图三条链路。方法仍是**把能确定性完成的事交还给代码，只在必须理解自然语言时才调模型**：
 
 | 手段 | 做法 | 实测 |
 | --- | --- | --- |
-| 确定性快路径 | `mascot_actions.quick_command`（切主题/开页面）、`quick_schedule`（加日程：正则解析标题/日期/时间，只说月日没说年份时今年已过自动算明年）、`quick_query`（「上个月外卖花了多少」等时间段收支查询）、寒暄固定回复；不调模型、直接走 `execute()` 落库或查库 | 加日程 / 查账 / 寒暄 **11~40 ms**（线上复测）；同一批指令走模型时 2.2~54 s |
+| 确定性快路径（账小幽） | `mascot_actions.quick_command`（切主题/开页面）、`quick_schedule`（加日程：正则解析标题/日期/时间，只说月日没说年份时今年已过自动算明年）、`quick_query`（「上个月外卖花了多少」等时间段收支查询）、寒暄固定回复；不调模型、直接走 `execute()` 落库或查库 | 加日程 / 查账 / 寒暄 **11~40 ms**（线上复测 0~25 ms）；同一批指令走模型时 2.2~54 s |
+| 确定性快路径（AI 快记） | `ai_service.quick_record_intent()`：金额带 块/元/¥ 或「花了/到账…」后的唯一数字 + 单一分类关键词（餐饮/交通/居住/医疗/教育/娱乐/购物/工资薪酬/其他收入）+ 账户名匹配 + 相对/绝对日期；借贷、转账、投资、报销、联系人、多金额、问句一律交回模型；命中后仍走同一套 `_normalize_intent` 校验 | 整条 `/api/records/ai` 含写库 **38~49 ms**（此前调模型 5~27 s）；未配置模型 Key 时简单句也可用 |
 | 按意图裁剪工具 | `select_tools()`：核心 4 个查询工具 + 命中业务组；全不命中才回退全量 39 个（全量约 15.2k 字符，日程类约 4.1k） | 单轮输入显著缩短 |
 | 写操作直接收尾 | `_MASCOT_DIRECT_REPLY_TOOLS`：日程/账户/分类/联系人/借贷/预算/周期/主题/跳页成功且无草稿/确认卡时，工具 `message` 即最终回复，跳过第二轮模型 | 每轮少 1 次模型调用（省 10~30 s），日期/金额不被二次转述说错 |
 | 快路径跳过事实块 | 命中快路径时 `facts=None`，不聚合近 6 月/分类前三/最近 5 笔 | 省 DB 聚合与 prompt 体积 |
-| 模型调用策略 | `mascot_agent_chat`：timeout 30→22 s、max_tokens 900→700、temperature 0.6→0.4；记账解析/视觉解析 `max_retries=0`（失败立刻换候选模型，不在慢模型上重试翻倍） | 慢尾缩短 |
-| 口语金额归一 | `normalize_spoken_amounts()`：三十块五→30.5块、一百二十块→120块、1万2千块→12000块（纯确定性，模型少算一步） | 文本/语音记账前置，单测覆盖 |
+| 免费模型升级与降级链 | 默认文本模型换成智谱新一代永久免费 `glm-4.7-flash`（实测同提示词 1.8~2.7 s；旧 `glm-4.5-flash` 慢时 8~19 s 且官方已列入下线计划），429/超时按 `glm-4-flash` → `glm-4.5-flash` 降级；视觉保持 `glm-4.6v-flash` → `glm-4v-flash`（429 时 0.1~0.4 s 内切换） | 模型路径：记账解析 8~27 s → **2.4~5.1 s**；账小幽记账 5.3 s → **4.0 s**；截图识别 6.7 s → **3.9 s**（含 4.6v 429 降级） |
+| 模型调用策略 | `mascot_agent_chat`：timeout 30→22 s、max_tokens 900→700、temperature 0.6→0.4；记账解析/视觉解析/公告生成 `max_retries=0`；首选候选模型超时 10 s 封顶（`PRIMARY_MODEL_TIMEOUT_CAP`），超时立刻降级，避免「干等 20 s + 再降级」拖到 26 s+ | 慢尾缩短 |
+| 口语金额归一 | `normalize_spoken_amounts()`：三十块五→30.5块、一百二十块→120块、1万2千块→12000块、30块5→30.5块（纯确定性，模型少算一步） | 文本/语音记账前置，单测覆盖 |
+| 讯飞语音链路 | 已配置讯飞 IAT 三项凭证并实测可用；v0.18.4 帧间隔 40→20 ms、显式带 `ptt`（标点）/`nunum`（阿拉伯数字）/`eos`（3000 ms）；前端降采样由线性插值改为窗口平均（盒式低通，抑制混叠噪声） | 5.55 s 音频转写 1.54 s → **1.01 s**（线上 HTTP 1.02 s，本地 0.84 s）；转写结果「欢迎大家来体验达摩院推出的语音识别模型。」 |
 | 截图识别预处理 | `_prepare_vision_image()`：最长边 >1600 或体积 >600KB 的原图先缩到最长边 1600 的 JPEG（q86）再送视觉模型；识别后仍由 `_compress_ai_image` 压展示图落盘 | 上传体积降 1/3~1/8，模型读图更快 |
 | 日期锚点与年份推断 | 每轮注入【当前日期】+ 今年/明年；工具层 `_infer_future_schedule_date()` 兜底：只说「X月X日」且已过 → 顺延明年 | 12 月说「1月8日」稳定落到明年 1 月 8 日 |
 | 安全边界 | 改/删/批量/转账/结清等破坏性工具只返回 `needs_confirm`，前端弹确认卡，点确认才执行；模型未调工具却声称「已完成」会被系统纠正并拦截 | 测试覆盖：口头完成检测、确认卡、写操作短路 |
 
-回归：`tests/test_mascot_smart.py` 34 项（快路径解析/拒绝用例、年份边界、写操作短路只调 1 次模型、口语金额、视觉缩图），全量 `pytest` 159 passed。
+回归：`tests/test_mascot_smart.py` 39 项（快路径解析/拒绝用例、年份边界、写操作短路只调 1 次模型、口语金额、视觉缩图、记账快路径命中/拒绝、首选模型超时封顶）、`tests/test_voice_asr.py` 3 项（含讯飞首帧参数与帧间隔），全量 `pytest` 165 passed。
 
 ---
 
@@ -235,7 +238,7 @@ flowchart TD
 3. 纠错记忆库是**全局共享池**（`ai_memory` 无 `user_id` 过滤），不是个人专属；跨用户学习/隔离是未来工作。
 4. 语音链路只有真实闭环 11/11 PASS，**无 CER/WER 字错率数据**；不声明识别准确率百分比。
 5. 行情为 Mock + 东财免鉴权 API，持仓真实行情需付费源；PWA 真机差异（iOS/Android）自动化只覆盖 CSS 层。
-6. AI 成本与延迟：`glm-4-flash` 单次约 1–3 秒，免费模型高峰期单轮可达 10–30 秒；已用 SSE 阶段进度、思考计时、确定性快路径（主题/跳页/加日程/简单收支查询/寒暄不调模型）与写操作短路缓解，但**复杂多步指令仍依赖模型**，非快路径指令不承诺秒回；高峰限流仍需排队，失败重试有 token 成本。
+6. AI 成本与延迟：文本默认 `glm-4.7-flash`（免费，实测 1.8~2.7 秒），高峰期或限流时降级到 `glm-4-flash`（约 5~8 秒），免费模型并发受限时仍可能排队；已用 SSE 阶段进度、思考计时、确定性快路径（账小幽：主题/跳页/加日程/简单收支查询/寒暄；AI 快记：简单句「午饭三十块五」「昨天打车花了30」）、首选模型 10 s 超时封顶与写操作短路缓解，但**复杂多步指令仍依赖模型**，非快路径指令不承诺秒回；失败重试有 token 成本。
 7. 缓存多机需切 Redis（现为 SimpleCache + 代际号，仅同机有效）。
 
 **未来规划**：补全文本 66-case 最终对照与置信度校准（目标高分占比 ≤60%）；把纠错记忆库按 `user_id` 隔离为真正的个性化记忆；语音识别补 CER/WER 评测；本地缓存命中记忆库跳过重复模型调用；投资标的换标确认卡；周期账单模板；报销进阶（部分进度/按人筛选/导出）；SQLite 一键备份恢复；截图上云与多端同步。
