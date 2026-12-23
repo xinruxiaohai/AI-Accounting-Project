@@ -2291,6 +2291,386 @@ def quick_command(message: Any) -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------
+# 确定性快路径：添加日程（不经过模型，0 延迟）
+#
+# 「帮我设置1月8日放假的日程」「1月8日放假提醒我」「明天下午3点开会」这类短句，
+# 结构固定、字段明确，走模型要等 5~30 秒（免费模型波动大）。这里用纯正则解析
+# 标题/日期/时间，直接调 create_schedule 落库；解析不出来的一律返回 None 交回模型，
+# 宁可少命中也不猜错。
+# ---------------------------------------------------------------------------
+
+_SCHED_WEEKDAYS = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+_SCHED_CN_DIGITS = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3,
+    "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_SCHED_CN_HOURS = {
+    "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6,
+    "七": 7, "八": 8, "九": 9, "十": 10, "十一": 11, "十二": 12,
+}
+_SCHED_TRIGGER_RE = re.compile(
+    r"日程|提醒我|提醒一下|设个?提醒|定个?提醒|待办|备忘|闹钟|安排|计划|记得|别忘"
+)
+_SCHED_EVENT_RE = re.compile(
+    r"开会|会议|面试|答辩|考试|复诊|就诊|体检|讲座|上课|约会|聚餐|纪念日|生日|"
+    r"航班|高铁|火车|出发|值机|抢票|交房租|交水电|缴费|还款日|见客户|比赛|演出"
+)
+# 命中这些词说明不是「加日程」：查询/改删/周期模板/记账/金额，一律交回模型或别的链路
+_SCHED_REJECT_RE = re.compile(
+    r"删|改|修改|更新|取消|查|看一?下|有哪些|列出|什么|多少|几个|吗|呢|哪|[?？]|"
+    r"预算|花了|买了|付了|收入|工资|转账|记一笔|记账|借|还钱|报销|周期|"
+    r"每月|每天|每周|每年|重复|农历|阴历|阳历|元|块|￥|¥|买|卖|吃|喝|打车|加油"
+)
+_SCHED_FULL_DATE_RE = re.compile(r"(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?")
+_SCHED_ISO_DATE_RE = re.compile(r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)")
+_SCHED_SLASH_DATE_RE = re.compile(r"(?<!\d)(\d{1,2})[-/](\d{1,2})(?!\d)")
+_SCHED_REL_DATE_RE = re.compile(r"大后天|后天|明天|明日|明晚|明早|今天|今日|今晚|今早")
+_SCHED_WEEKDAY_RE = re.compile(r"(下下|下|本|这)?(?:个)?(?:周|星期|礼拜)([一二三四五六日天])")
+_SCHED_BARE_DAY_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[号日]")
+_SCHED_PERIOD_PATTERN = r"(凌晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜里|夜间)"
+_SCHED_TIME_RE = re.compile(
+    _SCHED_PERIOD_PATTERN
+    + r"?\s*(\d{1,2}|[零〇一二两三四五六七八九十]{1,3})\s*[点:：时]\s*"
+    r"(半|\d{1,2}|[零〇一二三四五六七八九十]{1,3})?\s*分?"
+)
+_SCHED_PERIOD_ONLY_RE = re.compile(_SCHED_PERIOD_PATTERN)
+_SCHED_PERIOD_DEFAULT = {
+    "凌晨": "06:00", "早上": "08:00", "早晨": "08:00", "上午": "09:00",
+    "中午": "12:00", "下午": "14:00", "傍晚": "18:00", "晚上": "19:00",
+    "夜里": "21:00", "夜间": "21:00",
+}
+_SCHED_LEAD_RE = re.compile(
+    r"^(?:(?:设置|添加|新建|创建|建立|建|加|设|定|安排|记|写|录)"
+    r"(?:一个|一条|一项|个|条|下|一下)?|"
+    r"请|麻烦|帮我|帮忙|给我|为我|我要|我想|想要|要|你|提醒我|提醒一下|"
+    r"记得|别忘|别忘了|的)+"
+)
+_SCHED_VERB_ONE_RE = re.compile(
+    r"^(?:设置|添加|新建|创建|建立|建|加|设|定|安排|记|写|录|提醒)(?:一个|一条|一项|个|条|下|一下)?"
+)
+_SCHED_TAIL_RE = re.compile(
+    r"(?:的)?(?:日程|提醒|待办|备忘|闹钟)(?:提醒|通知)?$|(?:提醒我|提醒一下|记得|别忘|别忘了)$"
+)
+
+
+def _sched_number(raw: Any) -> Optional[int]:
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return int(text)
+    return _SCHED_CN_HOURS.get(text)
+
+
+def _parse_schedule_date(text: str, today: datetime.date) -> Optional[tuple[str, tuple[int, int]]]:
+    """从短句里抽日期 → (YYYY-MM-DD, 在原文里的 span)。只说月日没说年份：今年已过就算明年。"""
+    match = _SCHED_ISO_DATE_RE.search(text)
+    if match:
+        try:
+            day = datetime.date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
+        except ValueError:
+            day = None
+        if day is not None:
+            return day.isoformat(), match.span()
+
+    match = _SCHED_FULL_DATE_RE.search(text)
+    if match:
+        year = int(match.group(1)) if match.group(1) else None
+        month, day_num = int(match.group(2)), int(match.group(3))
+        try:
+            if year is not None:
+                day = datetime.date(year, month, day_num)
+            else:
+                day = datetime.date(today.year, month, day_num)
+                if day < today:
+                    day = datetime.date(today.year + 1, month, day_num)
+        except ValueError:
+            return None
+        return day.isoformat(), match.span()
+
+    match = _SCHED_SLASH_DATE_RE.search(text)
+    if match:
+        month, day_num = int(match.group(1)), int(match.group(2))
+        try:
+            day = datetime.date(today.year, month, day_num)
+            if day < today:
+                day = datetime.date(today.year + 1, month, day_num)
+        except ValueError:
+            day = None
+        if day is not None:
+            return day.isoformat(), match.span()
+
+    match = _SCHED_REL_DATE_RE.search(text)
+    if match:
+        offsets = {
+            "今天": 0, "今日": 0, "今晚": 0, "今早": 0,
+            "明天": 1, "明日": 1, "明晚": 1, "明早": 1, "后天": 2, "大后天": 3,
+        }
+        offset = offsets.get(match.group(0))
+        if offset is not None:
+            return (today + datetime.timedelta(days=offset)).isoformat(), match.span()
+
+    match = _SCHED_WEEKDAY_RE.search(text)
+    if match:
+        prefix = match.group(1) or ""
+        target = _SCHED_WEEKDAYS[match.group(2)]
+        monday = today - datetime.timedelta(days=today.weekday())
+        if prefix == "下下":
+            base = monday + datetime.timedelta(days=14)
+        elif prefix == "下":
+            base = monday + datetime.timedelta(days=7)
+        else:
+            base = monday
+        day = base + datetime.timedelta(days=target)
+        if day < today:
+            day += datetime.timedelta(days=7)
+        return day.isoformat(), match.span()
+
+    match = _SCHED_BARE_DAY_RE.search(text)
+    if match:
+        day_num = int(match.group(1))
+        if 1 <= day_num <= 31:
+            try:
+                day = datetime.date(today.year, today.month, day_num)
+                if day < today:
+                    month = today.month + 1
+                    year = today.year
+                    if month > 12:
+                        month, year = 1, year + 1
+                    day = datetime.date(year, month, day_num)
+            except ValueError:
+                return None
+            return day.isoformat(), match.span()
+    return None
+
+
+def _parse_schedule_time(text: str) -> tuple[Optional[str], Optional[tuple[int, int]]]:
+    """抽时刻 → ("HH:MM", span)。只说「下午」没给点数按 14:00 等常用时段兜底。"""
+    match = _SCHED_TIME_RE.search(text)
+    if match:
+        period = match.group(1)
+        hour = _sched_number(match.group(2))
+        minute_raw = match.group(3)
+        minute = 0
+        if minute_raw:
+            if minute_raw == "半":
+                minute = 30
+            else:
+                minute_val = _sched_number(minute_raw)
+                if minute_val is None or not (0 <= minute_val <= 59):
+                    return None, None
+                minute = minute_val
+        if hour is None or not (0 <= hour <= 24):
+            return None, None
+        if period in ("下午", "傍晚", "晚上", "夜里", "夜间") and hour < 12:
+            hour += 12
+        elif period == "中午" and hour < 11:
+            hour += 12
+        elif period == "凌晨" and hour == 12:
+            hour = 0
+        if hour == 24:
+            hour = 0
+        return "%02d:%02d" % (hour, minute), match.span()
+
+    match = _SCHED_PERIOD_ONLY_RE.search(text)
+    if match:
+        return _SCHED_PERIOD_DEFAULT.get(match.group(1), "09:00"), match.span()
+    return None, None
+
+
+def _extract_schedule_title(text: str, spans: list[tuple[int, int]]) -> str:
+    """把日期/时间片段挖掉，再剥掉礼貌前缀、动词和「的日程/提醒我」尾巴，剩下的就是标题。"""
+    pieces: list[str] = []
+    cursor = 0
+    for start, end in sorted(spans):
+        if start > cursor:
+            pieces.append(text[cursor:start])
+        cursor = max(cursor, end)
+    if cursor < len(text):
+        pieces.append(text[cursor:])
+    title = "".join(pieces)
+    for _ in range(4):
+        before = title
+        title = title.strip(" \t，,。.！!？?、~～;；:：")
+        title = _SCHED_LEAD_RE.sub("", title, count=1)
+        title = _SCHED_VERB_ONE_RE.sub("", title, count=1)
+        title = _SCHED_TAIL_RE.sub("", title, count=1)
+        if title == before:
+            break
+    title = title.strip(" \t，,。.！!？?、~～;；:：")
+    title = re.sub(r"\s+", "", title)
+    return title
+
+
+def quick_schedule(message: Any, today: Optional[datetime.date] = None) -> Optional[dict]:
+    """「加日程」确定性快路径：命中返回 {"tool": "create_schedule", "args": {...}}，否则 None。
+
+    只吃短句（≤40 字）+ 单一意图 + 明确日期；问句、改删、周期、记账、带金额的一律不碰。
+    """
+    text = str(message or "").strip()
+    if not text or len(text) > 40:
+        return None
+    if _COMPOUND_RE.search(text) or _SCHED_REJECT_RE.search(text):
+        return None
+    has_trigger = bool(_SCHED_TRIGGER_RE.search(text))
+    has_event = bool(_SCHED_EVENT_RE.search(text))
+    if not has_trigger and not has_event:
+        return None
+
+    base = today if isinstance(today, datetime.date) else _now().date()
+    parsed_date = _parse_schedule_date(text, base)
+    if parsed_date is None:
+        return None
+    date_iso, date_span = parsed_date
+    if not _valid_day(date_iso):
+        return None
+
+    time_text, time_span = _parse_schedule_time(text)
+    if time_text is None:
+        if re.search(r"今晚|明晚", text):
+            time_text = "19:00"
+        elif re.search(r"今早|明早", text):
+            time_text = "08:00"
+        else:
+            time_text = "09:00"
+    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", time_text):
+        return None
+
+    # 日期/时间前紧跟的「在/于」一起挖掉，避免标题里残留「在放假」
+    spans: list[tuple[int, int]] = []
+    for span in (date_span, time_span):
+        if not span:
+            continue
+        start, end = span
+        if start > 0 and text[start - 1] in "在于":
+            start -= 1
+        spans.append((start, end))
+    title = _extract_schedule_title(text, spans)
+    if not title or len(title) > 20:
+        return None
+    if title in ("的", "了", "一下"):
+        return None
+    return {
+        "tool": "create_schedule",
+        "args": {"title": title, "date": date_iso, "time": time_text, "repeat": "none"},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 确定性快路径：常见时间段收支查询（「上个月外卖花了多少」「这个月花了多少」）
+#
+# 这类句子只需要「时间段 + 可选分类/账户/关键词 + 支出/收入合计」，
+# 走模型要 2 轮（调工具 + 生成回答）动辄 10~30 秒；这里直接查库、按模板出话术，
+# 0 延迟且数字 100% 来自数据库。句式不完整/带分析诉求（预算、排行、对比、建议）的一律交回模型。
+# ---------------------------------------------------------------------------
+
+_QQ_RE = re.compile(
+    r"^(?:请|帮我|帮忙|麻烦|你)?\s*(?:查一下|查查|查询|查|看看|看一下|问一下|统计一下|算一下|告诉我)?\s*"
+    r"(?P<period>今天|今日|昨天|昨日|前天|本周|这周|上周|本月|这个月|上月|上个月|今年|去年|"
+    r"\d{4}\s*年\s*\d{1,2}\s*月|\d{4}-\d{1,2})\s*(?:的|里|内)?\s*"
+    r"(?P<scope>[\u4e00-\u9fa5A-Za-z]{1,6}?)?\s*"
+    r"(?P<ask>一共花了多少|总共花了多少|共花了多少|一共支出多少|总共支出多少|花了多少钱|花了多少|"
+    r"花销|花费|支出合计|支出多少|支出|消费了多少|消费多少|用了多少|"
+    r"收入合计|收入多少|收入|赚了多少|进账多少|挣了多少)"
+    r"\s*(?:了|呀|啊|呢|吗)?[?？。！!]*$"
+)
+_QQ_PERIOD_ALIAS = {
+    "今天": "today", "今日": "today", "昨天": "yesterday", "昨日": "yesterday",
+    "本周": "this_week", "这周": "this_week", "上周": "last_week",
+    "本月": "this_month", "这个月": "this_month", "上月": "last_month", "上个月": "last_month",
+    "今年": "this_year", "去年": "last_year",
+}
+_QQ_SCOPE_TOTAL = frozenset({"", "一共", "总共", "共", "全部", "所有", "都", "总的", "一共的", "全部的"})
+_QQ_INCOME_RE = re.compile(r"收入|赚|进账|挣")
+
+
+def quick_query_available(message: Any) -> bool:
+    """纯正则判断「这句话是不是简单时间段收支查询」（不查库，给快路径分流用）。"""
+    text = str(message or "").strip()
+    if not text or len(text) > 24:
+        return False
+    if re.search(r"预算|超支|还剩|剩多少|最大|哪一?笔|哪类|排行|前三|对比|平均|每天|趋势|建议|为什么|怎么|如何|占比", text):
+        return False
+    return bool(_QQ_RE.match(text))
+
+
+def _qq_period_args(period_text: str, today: datetime.date) -> dict:
+    raw = re.sub(r"\s+", "", str(period_text or ""))
+    if raw in _QQ_PERIOD_ALIAS:
+        return {"period": _QQ_PERIOD_ALIAS[raw]}
+    if raw == "前天":
+        day = (today - datetime.timedelta(days=2)).isoformat()
+        return {"start_date": day, "end_date": day}
+    match = re.match(r"^(\d{4})年(\d{1,2})月$", raw)
+    if match:
+        return {"period": "%s-%02d" % (match.group(1), int(match.group(2)))}
+    match = re.match(r"^(\d{4})-(\d{1,2})$", raw)
+    if match:
+        return {"period": "%s-%02d" % (match.group(1), int(match.group(2)))}
+    return {}
+
+
+def quick_query(uid: int, message: Any) -> Optional[dict]:
+    """简单时间段收支查询 → 直接查库出话术（0 延迟）。不命中/查不到明确对象返回 None 交回模型。"""
+    text = str(message or "").strip()
+    if not quick_query_available(text):
+        return None
+    match = _QQ_RE.match(text)
+    if not match:
+        return None
+    period_text = match.group("period")
+    scope = (match.group("scope") or "").strip()
+    ask = match.group("ask") or ""
+    period_args = _qq_period_args(period_text, _now().date())
+    if not period_args:
+        return None
+    rtype = "income" if _QQ_INCOME_RE.search(ask) else "expense"
+    args: dict[str, Any] = {"period": period_args.get("period", ""), "type": rtype, "limit": 1}
+    if period_args.get("start_date"):
+        args["start_date"] = period_args["start_date"]
+        args["end_date"] = period_args["end_date"]
+
+    scope_label = ""
+    if scope not in _QQ_SCOPE_TOTAL:
+        # 先看是不是账户名，再看是不是分类名，都不是就当备注/商户关键词
+        account_names = [str(item.get("name") or "") for item in _accounts(uid)]
+        category_names = [str(item.get("name") or "") for item in _categories_flat(uid)]
+        if scope in account_names:
+            args["account"] = scope
+            scope_label = "账户「%s」" % scope
+        elif scope in category_names or any(scope in name for name in category_names):
+            args["category"] = scope
+            scope_label = "「%s」" % scope
+        else:
+            args["keyword"] = scope
+            scope_label = "「%s」" % scope
+
+    result = _tool_query_records(uid, args)
+    data = result.get("data") or {}
+    count = int(data.get("total_count") or 0)
+    # 词命中了分类名但该分类下 0 笔：可能用户是记在别的分类、备注里写了这个词 → 退一步按关键词再查一次
+    if count <= 0 and args.get("category"):
+        retry_args = dict(args)
+        retry_args.pop("category", None)
+        retry_args["keyword"] = scope
+        result = _tool_query_records(uid, retry_args)
+        data = result.get("data") or {}
+        count = int(data.get("total_count") or 0)
+    amount = float(data.get("income_total" if rtype == "income" else "expense_total") or 0)
+    kind = "收入" if rtype == "income" else "支出"
+    label = period_text + ("的" if scope_label else "")
+    if count <= 0:
+        reply = "%s%s没有查到%s记录。" % (label, scope_label, kind)
+    else:
+        reply = "%s%s共 %d 笔%s，合计 ¥%.2f。" % (label, scope_label, count, kind, amount)
+    return {
+        "reply": reply,
+        "data": {"count": count, "amount": round(amount, 2), "type": rtype},
+        "refresh": False,
+    }
+
+
+# ---------------------------------------------------------------------------
 # 按指令裁剪工具集：只把这一轮用得到的工具发给模型（降输入 token、提速）
 # ---------------------------------------------------------------------------
 

@@ -1,9 +1,9 @@
 # 智汇账 · 技术报告（过程与方法）
 
-> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.17 基线
+> **项目**：智汇账（AI 记账管家 / SmartLedger）　**报告版本**：v0.17 基线（2026-12-23 数据更新）
 > **技术形态**：Flask 3.x + SQLite + 原生 JS/CSS（零构建、零 npm）的单体 Web 应用，PWA 可安装
-> **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
-> **篇幅**：PDF 版共 7 页（A4，含表格与流程图源码）；见 `docs/tech-report.pdf`。
+> **证据口径**：本文所有数字均来自仓库内可复核材料——`docs/prompts/50-v0152-vision-accuracy.md`、`docs/prompts/49-v0152-text-accuracy.md`、`docs/prompts/23/24/15/16`、`docs/dev-log.md`、`docs/bugs-and-solutions/`，以及开发期的技术报告与设计快照（下称「早期归档快照」，属过程资料、未随公开仓库分发，相关结论以当前代码与 `dev-log.md` 为准）；代码事实核对 `ai_service.py` / `mascot_actions.py` / `app.py` / `cache_ext.py` / `database.py` / `README.md`。**没有原始数据支撑的数字不写。**
+> **篇幅**：PDF 版见 `docs/tech-report.pdf`（A4，共 8 页，≤30 页上限）。
 
 ---
 
@@ -11,7 +11,7 @@
 
 智汇账要解决的核心问题不是「记一笔账」，而是**记一笔账的成本太高**：传统记账 App 要选类型、挑分类、定账户、填日期，一天记三笔就足以让人放弃。产品把输入成本压缩到「一句话 / 一张图 / 一段语音 ≈ 3 秒」，同时用会计级约束守住数据一致性——**用 AI 降低输入成本，用会计级约束守住严谨性**。
 
-项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **361 次提交、59 个 Tag**，沉淀 **57 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
+项目由单人 + AI 结对完成，代码规模从 v0.14 的约 4.6 万行增长到 v0.16 系列，仓库累计 **373 次提交、61 个 Tag**，沉淀 **57 份 Prompt 快照**（`docs/prompts/`）。真实可复核的关键数据：
 
 | 指标 | 真实数值 | 来源 |
 | --- | --- | --- |
@@ -24,6 +24,9 @@
 | 语音链路 | 真实讯飞 IAT 闭环 **11/11 PASS**（非 mock）；**无 CER/WER 字错率评测** | `dev-log.md` v0.16.19 |
 | 后端回归 | 迁移 39/39、API 109/109、AI SSE 48/48、隔离 49/49、T05 67/67 | `dev-log.md` v0.13.3 |
 | 工程优化收口（v0.16.31） | 核心 E2E **22/22**、全链路 **17/17**、selfcheck 0 FAIL | `dev-log.md` v0.16.31 / v0.16.34.3 |
+| 自动化回归（当前） | `python -m pytest tests -q` → **159 passed**（22 个测试文件） | `tests/` |
+| 账小幽 Agent 与快路径（v0.17–v0.18.3） | 39 个工具（按意图裁剪）、写操作直接收尾、确定性快路径（切主题/开页面/加日程/简单收支查询/寒暄）**不调模型**：线上复测 11~40 ms；同一批日程/查询指令走模型时实测 2.2~54 s | `dev-log.md` v0.18.3；`tests/test_mascot_smart.py` |
+| 前端性能优化（v0.18.0） | 渲染进程内存 **253→227 MB**、JS 堆 **15.6→9.3 MB**、DOM 节点 **7004→4636**、事件监听 **2353→911**、首屏 JS **3.6→2.6 MB**、空闲 GPU/CPU≈0 | `dev-log.md` v0.18.0 |
 | 安全 | `.env` / `.jwt_secret` / `*.db` 经 `.gitignore` 排除，密钥仅在运行时由 `os.getenv` 读取 | `.gitignore`、`ai_service.py` 的 `is_configured()` / `_client()`、`git ls-files` 核验 |
 
 > 口径声明：上述准确率是**特定样本集上的回归数据**（真实截图/66-case 文本集），不代表任意分布下的泛化保证；局限见第 7 章。
@@ -145,8 +148,26 @@ flowchart TD
 | 图表页二次进入长任务 | 131 ms → 无 | `renderSignature()` 命中后只 `resizeChartsAll()`，不重建 ECharts |
 | 设置页切页 LayoutCount | 212 → 26 | 消除隐藏态强制布局 |
 | 手机端视觉回归 | 4 视口 × 4 记账类型 + 2 视口 × 浅/深搜索浮层全 PASS | 转账四段间距均匀（gap≈4px）；搜索浮层 `border-radius:0`、`blur(22px) saturate(160%)` 整屏生效 |
-| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 104 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
+| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 159 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
 | Windows 原生封装 | PyInstaller 单目录 exe + pywebview(WebView2) 加载同一套 `templates/static`；自动收集全部根模块（28 个 `.py`） | 界面与桌面网页一致；用户数据写 `%APPDATA%\ZhiHuiZhang`，包内不含 `.env`/`.jwt_secret` |
+
+### 4.5 账小幽 Agent 与 AI 记账提速（v0.17–v0.18.3）
+
+v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent，v0.18.3 针对「加日程要等 30 秒」做了系统提速。方法仍是**把能确定性完成的事交还给代码，只在必须理解自然语言时才调模型**：
+
+| 手段 | 做法 | 实测 |
+| --- | --- | --- |
+| 确定性快路径 | `mascot_actions.quick_command`（切主题/开页面）、`quick_schedule`（加日程：正则解析标题/日期/时间，只说月日没说年份时今年已过自动算明年）、`quick_query`（「上个月外卖花了多少」等时间段收支查询）、寒暄固定回复；不调模型、直接走 `execute()` 落库或查库 | 加日程 / 查账 / 寒暄 **11~40 ms**（线上复测）；同一批指令走模型时 2.2~54 s |
+| 按意图裁剪工具 | `select_tools()`：核心 4 个查询工具 + 命中业务组；全不命中才回退全量 39 个（全量约 15.2k 字符，日程类约 4.1k） | 单轮输入显著缩短 |
+| 写操作直接收尾 | `_MASCOT_DIRECT_REPLY_TOOLS`：日程/账户/分类/联系人/借贷/预算/周期/主题/跳页成功且无草稿/确认卡时，工具 `message` 即最终回复，跳过第二轮模型 | 每轮少 1 次模型调用（省 10~30 s），日期/金额不被二次转述说错 |
+| 快路径跳过事实块 | 命中快路径时 `facts=None`，不聚合近 6 月/分类前三/最近 5 笔 | 省 DB 聚合与 prompt 体积 |
+| 模型调用策略 | `mascot_agent_chat`：timeout 30→22 s、max_tokens 900→700、temperature 0.6→0.4；记账解析/视觉解析 `max_retries=0`（失败立刻换候选模型，不在慢模型上重试翻倍） | 慢尾缩短 |
+| 口语金额归一 | `normalize_spoken_amounts()`：三十块五→30.5块、一百二十块→120块、1万2千块→12000块（纯确定性，模型少算一步） | 文本/语音记账前置，单测覆盖 |
+| 截图识别预处理 | `_prepare_vision_image()`：最长边 >1600 或体积 >600KB 的原图先缩到最长边 1600 的 JPEG（q86）再送视觉模型；识别后仍由 `_compress_ai_image` 压展示图落盘 | 上传体积降 1/3~1/8，模型读图更快 |
+| 日期锚点与年份推断 | 每轮注入【当前日期】+ 今年/明年；工具层 `_infer_future_schedule_date()` 兜底：只说「X月X日」且已过 → 顺延明年 | 12 月说「1月8日」稳定落到明年 1 月 8 日 |
+| 安全边界 | 改/删/批量/转账/结清等破坏性工具只返回 `needs_confirm`，前端弹确认卡，点确认才执行；模型未调工具却声称「已完成」会被系统纠正并拦截 | 测试覆盖：口头完成检测、确认卡、写操作短路 |
+
+回归：`tests/test_mascot_smart.py` 34 项（快路径解析/拒绝用例、年份边界、写操作短路只调 1 次模型、口语金额、视觉缩图），全量 `pytest` 159 passed。
 
 ---
 
@@ -214,7 +235,7 @@ flowchart TD
 3. 纠错记忆库是**全局共享池**（`ai_memory` 无 `user_id` 过滤），不是个人专属；跨用户学习/隔离是未来工作。
 4. 语音链路只有真实闭环 11/11 PASS，**无 CER/WER 字错率数据**；不声明识别准确率百分比。
 5. 行情为 Mock + 东财免鉴权 API，持仓真实行情需付费源；PWA 真机差异（iOS/Android）自动化只覆盖 CSS 层。
-6. AI 成本与延迟：`glm-4-flash` 单次约 1–3 秒，已用 SSE 阶段进度气泡缓解体感（非 token 级流式）；高峰限流仍需排队，失败重试有 token 成本。
+6. AI 成本与延迟：`glm-4-flash` 单次约 1–3 秒，免费模型高峰期单轮可达 10–30 秒；已用 SSE 阶段进度、思考计时、确定性快路径（主题/跳页/加日程/简单收支查询/寒暄不调模型）与写操作短路缓解，但**复杂多步指令仍依赖模型**，非快路径指令不承诺秒回；高峰限流仍需排队，失败重试有 token 成本。
 7. 缓存多机需切 Redis（现为 SimpleCache + 代际号，仅同机有效）。
 
 **未来规划**：补全文本 66-case 最终对照与置信度校准（目标高分占比 ≤60%）；把纠错记忆库按 `user_id` 隔离为真正的个性化记忆；语音识别补 CER/WER 评测；本地缓存命中记忆库跳过重复模型调用；投资标的换标确认卡；周期账单模板；报销进阶（部分进度/按人筛选/导出）；SQLite 一键备份恢复；截图上云与多端同步。
@@ -228,7 +249,8 @@ flowchart TD
 | 评分/意图控制方法（本文） | `docs/tech-report.md` |
 | Prompt ↔ 模块 ↔ commit 映射 | `docs/commit-prompt-map.md` |
 | 三条核心迭代对话链 | `docs/conversation-cases.md` |
-| 演示视频脚本（5–8 分钟） | `docs/video-script.md`、`docs/录屏素材清单.md` |
+| 演示视频脚本（5–8 分钟） | `docs/video-script.md`（含拍摄前清单与诚实口径） |
+| 版本更新公告（用户版） | `docs/更新公告-v0.17.md` |
 | Prompt 快照（57 份 + 索引） | `docs/prompts/` |
 | 开发日志 / 踩坑集 | `docs/dev-log.md`、`docs/bugs-and-solutions/` |
 | 技术报告 PDF（≤30 页） | `docs/tech-report.pdf` |

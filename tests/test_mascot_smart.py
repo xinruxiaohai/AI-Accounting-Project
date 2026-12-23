@@ -434,7 +434,10 @@ def test_agent_routing_and_quick_smalltalk():
 
     assert app_module._mascot_needs_agent("帮我添加12月27日高数期末考的日程")
     assert app_module._mascot_needs_agent("把最近一笔删掉")
-    assert not app_module._mascot_needs_agent("本月支出多少")
+    # v0.18.3：简单时间段收支查询走确定性快路径（也是 Agent 入口），纯聊天仍不进 Agent
+    assert app_module._mascot_needs_agent("本月支出多少")
+    assert not app_module._mascot_needs_agent("今天过得怎么样")
+    assert not app_module._mascot_needs_agent("给我讲个故事")
     assert app_module._mascot_quick_smalltalk("你好") and "账小幽" in app_module._mascot_quick_smalltalk("你好？")
     assert app_module._mascot_quick_smalltalk("谢谢") is not None
     assert app_module._mascot_quick_smalltalk("在吗？") is not None
@@ -458,17 +461,21 @@ def test_stream_smalltalk_fast_path_skips_model(client):
 
 def test_stream_schedule_request_uses_narrowed_tools(client):
     user, token = _setup(client, "mascot_smart_sched3@test.local")
+    future = datetime.date.today() + datetime.timedelta(days=35)
+    # 「重复每年」不在确定性快路径里（快路径只处理一次性日程），确保这一轮真的走模型
+    message = "帮我把%d月%d日的高数期末考加到日程里，重复每年" % (future.month, future.day)
+    assert mascot_actions.quick_schedule(message) is None
     reply = {"content": "", "tool_calls": [{
         "id": "c1", "name": "create_schedule",
-        "arguments": json.dumps({"title": "高数期末考试", "date": "2026-12-27"}),
+        "arguments": json.dumps({"title": "高数期末考试", "date": future.isoformat()}),
     }], "model": "glm-4.5-flash"}
-    second = {"content": "已添加12月27日高数期末考试日程。", "tool_calls": [], "model": "glm-4.5-flash"}
+    second = {"content": "已添加高数期末考试日程。", "tool_calls": [], "model": "glm-4.5-flash"}
     with patch("app.ai_service.is_configured", return_value=True), patch(
         "app.ai_service.mascot_agent_chat", side_effect=[reply, second]
     ) as mocked:
         resp = client.post(
             "/api/mascot/stream",
-            json={"message": "帮我添加12月27日高数期末考的日程"},
+            json={"message": message},
             headers=auth(token),
         )
         raw = resp.data.decode("utf-8")
@@ -479,7 +486,7 @@ def test_stream_schedule_request_uses_narrowed_tools(client):
     assert len(names) < len(mascot_actions.TOOL_SPECS)
     events = _sse_events(raw)
     assert dict(events)["done"]["refresh"] is True
-    found = mascot_actions.execute(user["id"], "list_schedules", {"date": "2026-12-27"})
+    found = mascot_actions.execute(user["id"], "list_schedules", {"date": future.isoformat()})
     assert "高数期末考试" in [x["title"] for x in found["data"]["schedules"]]
 
 
@@ -540,9 +547,32 @@ def test_create_schedule_tool_with_past_month_day_user_text_lands_next_year(clie
     assert res2["ok"] is True and res2["data"]["schedule"]["date"] == wrong
 
 
-def test_stream_schedule_create_short_circuits_second_model_round(client):
+def test_stream_schedule_quick_path_skips_model_entirely(client):
     user, token = _setup(client, "mascot_sched_fast@test.local")
     future = datetime.date.today() + datetime.timedelta(days=30)
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat"
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "帮我设置%d月%d日放假的日程" % (future.month, future.day)},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    # v0.18.3：确定性快路径直接落库，完全不调模型（0 延迟，日期/时间不会被模型说错）
+    assert mocked.call_count == 0
+    done = dict(_sse_events(raw))["done"]
+    assert "放假" in done["full"] and future.isoformat() in done["full"]
+    assert "09:00" in done["full"]
+    assert done["refresh"] is True
+    found = mascot_actions.execute(user["id"], "list_schedules", {"date": future.isoformat()})
+    assert "放假" in [x["title"] for x in found["data"]["schedules"]]
+
+
+def test_stream_schedule_create_short_circuits_second_model_round(client):
+    user, token = _setup(client, "mascot_sched_fast2@test.local")
+    future = datetime.date.today() + datetime.timedelta(days=31)
     reply = {"content": "", "tool_calls": [{
         "id": "c1", "name": "create_schedule",
         "arguments": json.dumps({"title": "放假", "date": future.isoformat()}),
@@ -552,18 +582,131 @@ def test_stream_schedule_create_short_circuits_second_model_round(client):
     ) as mocked:
         resp = client.post(
             "/api/mascot/stream",
-            json={"message": "帮我设置%d月%d日放假的日程" % (future.month, future.day)},
+            json={"message": "帮我把%d月%d日的放假加到日程里，重复每年" % (future.month, future.day)},
             headers=auth(token),
         )
         raw = resp.data.decode("utf-8")
     assert resp.status_code == 200
-    # 写操作成功 → 工具结果直接收尾，只调一次模型（不再等第二轮生成）
+    # 走模型的写操作成功 → 工具结果直接收尾，只调一次模型（不再等第二轮生成）
     assert mocked.call_count == 1
     done = dict(_sse_events(raw))["done"]
     assert "放假" in done["full"] and future.isoformat() in done["full"]
     assert done["refresh"] is True
     found = mascot_actions.execute(user["id"], "list_schedules", {"date": future.isoformat()})
     assert "放假" in [x["title"] for x in found["data"]["schedules"]]
+
+
+# ---------------- v0.18.3：日程确定性快路径 + 口语金额归一 + 截图预处理 ----------------
+
+def test_quick_schedule_parses_title_date_time():
+    today = datetime.date(2026, 12, 23)  # 周三
+    q = mascot_actions.quick_schedule("帮我设置1月8日放假的日程", today)
+    assert q["tool"] == "create_schedule"
+    assert q["args"] == {"title": "放假", "date": "2027-01-08", "time": "09:00", "repeat": "none"}
+
+    q = mascot_actions.quick_schedule("1月8日放假提醒我", today)
+    assert q["args"]["title"] == "放假" and q["args"]["date"] == "2027-01-08"
+
+    q = mascot_actions.quick_schedule("明天下午3点开会", today)
+    assert q["args"] == {"title": "开会", "date": "2026-12-24", "time": "15:00", "repeat": "none"}
+
+    q = mascot_actions.quick_schedule("帮我添加一个12月27日高数期末考的日程", today)
+    assert q["args"]["title"] == "高数期末考" and q["args"]["date"] == "2026-12-27"
+
+    q = mascot_actions.quick_schedule("下周三下午两点牙科复诊", today)
+    assert q["args"] == {"title": "牙科复诊", "date": "2026-12-30", "time": "14:00", "repeat": "none"}
+
+    q = mascot_actions.quick_schedule("12月25日晚上7点半聚餐", today)
+    assert q["args"]["time"] == "19:30" and q["args"]["title"] == "聚餐"
+
+    q = mascot_actions.quick_schedule("提醒我明天下午两点半去牙科复诊", today)
+    assert q["args"]["time"] == "14:30" and q["args"]["title"] == "去牙科复诊"
+
+
+def test_quick_schedule_rejects_non_schedule_and_ambiguous():
+    today = datetime.date(2026, 12, 23)
+    for text in (
+        "帮我记一下明天打车花了30",
+        "删除1月8日的日程",
+        "1月8日有什么日程",
+        "明天下午3点买菜花了20",
+        "每月15号交房租提醒我",
+        "帮我查一下明天的日程",
+        "明天要交房租吗",
+        "设置个明天早上8点的闹钟",
+    ):
+        assert mascot_actions.quick_schedule(text, today) is None, text
+
+
+def test_normalize_spoken_amounts_cases():
+    assert ai_service.normalize_spoken_amounts("昨天打车花了三十块五") == "昨天打车花了30.5块"
+    assert ai_service.normalize_spoken_amounts("午饭一百二十块") == "午饭120块"
+    assert ai_service.normalize_spoken_amounts("奶茶两块八") == "奶茶2.8块"
+    assert ai_service.normalize_spoken_amounts("工资1万块") == "工资10000块"
+    assert ai_service.normalize_spoken_amounts("1万2千块") == "12000块"
+    assert ai_service.normalize_spoken_amounts("30块5") == "30.5块"
+    assert ai_service.normalize_spoken_amounts("12块5毛") == "12.5块"
+    assert ai_service.normalize_spoken_amounts("买了两块蛋糕15元") == "买了2块蛋糕15元"
+    assert ai_service.normalize_spoken_amounts("花了 30 元") == "花了 30元"
+    assert ai_service.normalize_spoken_amounts("") == ""
+
+
+def test_quick_query_spending_summary(client):
+    user, token = _setup(client, "mascot_quickq@test.local")
+    today = datetime.date.today()
+    _add(30.0, note="外卖", category="餐饮", day=today.isoformat())
+    _add(20.0, note="打车", category="交通", day=today.isoformat())
+    q = mascot_actions.quick_query(user["id"], "今天花了多少")
+    assert q is not None
+    assert "2 笔" in q["reply"] and "50.00" in q["reply"]
+    q2 = mascot_actions.quick_query(user["id"], "今天外卖花了多少")
+    assert q2 is not None and "30.00" in q2["reply"]
+    # 不命中（带分析诉求）交回模型
+    assert mascot_actions.quick_query(user["id"], "上个月预算还剩多少") is None
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat"
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "今天花了多少"},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    assert mocked.call_count == 0
+    done = dict(_sse_events(raw))["done"]
+    assert "50.00" in done["full"]
+
+
+def test_prepare_vision_image_downscales_large_screenshot():
+    import base64
+    import io
+    import os
+
+    try:
+        from PIL import Image
+    except Exception:
+        return
+    # 用满屏随机噪声模拟「大体积截图」（PNG 很大、JPEG 更小），触发压缩+缩图路径
+    image = Image.frombytes("RGB", (2400, 1080), os.urandom(2400 * 1080 * 3))
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    raw = buffer.getvalue()
+    b64 = base64.b64encode(raw).decode("ascii")
+    out_b64, out_mime = ai_service._prepare_vision_image(raw, "image/png", b64)
+    assert out_mime == "image/jpeg"
+    out_raw = base64.b64decode(out_b64)
+    assert len(out_raw) < len(raw)
+    decoded = Image.open(io.BytesIO(out_raw))
+    assert max(decoded.size) <= ai_service.VISION_INPUT_MAX_SIDE
+
+    # 小图原样返回
+    small = io.BytesIO()
+    Image.new("RGB", (400, 300), (255, 255, 255)).save(small, format="PNG")
+    small_raw = small.getvalue()
+    small_b64 = base64.b64encode(small_raw).decode("ascii")
+    same_b64, same_mime = ai_service._prepare_vision_image(small_raw, "image/png", small_b64)
+    assert same_b64 == small_b64 and same_mime == "image/png"
 
 
 def test_stream_schedule_past_date_without_year_lands_next_year(client):

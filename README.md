@@ -8,17 +8,17 @@
 
 **提交材料对照**：[docs/提交材料对照.md](docs/提交材料对照.md)（官方 5 项提交物 → 仓库位置 → 核验方式；评分维度自评与证据索引）
 
-## 线上实测（2026-12-22）
+## 线上实测（2026-12-23）
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、104 项回归、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、登录页粒子背景登录后自动停表、星点闪烁改合成层动画、交互性能优化（移除高频 body:has 整树重算、账户流水增量渲染）、图表页滚动联动导航与手机端时间段选择器紧凑化、首屏重资源按需加载（移除 three/mascot3d、math/html2canvas 改为按需，首屏少下约 1.5 MB）、图表时间段滑块去 :has()、Windows 单文件 exe 下载（v0.17 测试期曾验证 SQLite 连接池，因线上库异常已回退；正式版保持每请求独立连接，数据安全优先）） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、159 项回归、账小幽 Agent 39 工具与确定性快路径（加日程/简单收支查询/切主题/跳页/寒暄不调模型）、写操作直接收尾、口语金额归一、截图识别前自动缩图、首页迷你图表与 ECharts 懒加载、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、交互性能优化、图表页滚动联动导航、首屏重资源按需加载、Windows 单文件 exe / 便携包 / 安卓预览版） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
 | 真实账本 | 2045 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 桌面端 | Windows 原生应用 `ZhiHuiZhang.exe`（pywebview + 系统 WebView2 加载同一套 `templates/static`，界面与桌面网页一致；下载页主按钮提供单文件 `.exe`，另附绿色便携压缩包），构建说明见 `Release/Windows/docs/依赖说明.md` |
-| 项目自查（本地） | `python tools/selfcheck.py`：8 个检查函数、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
+| 项目自查（本地） | `python tools/selfcheck.py`：9 项检查、0 FAIL（干净克隆输出 9 行，其中 `drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示输出 10 行） |
 
-> 以上为线上环境在 2026-12-22 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
+> 以上为线上环境在 2026-12-23 的实测快照，不是演示 Mock。本机复现会新建独立的本地账本，不会读写线上数据。
 
 ## 主线：从「记一笔」到「看懂这个月」
 
@@ -52,6 +52,15 @@
 - **图表页**：本月每日支出与月底预测、近 6 个月收支对比、资金流向桑基图、支出分类排行、消费人格标签。
 - **月度结单**：收入、支出、净结余、分类 Top、同比变化、连续记账与消费人格，一页看完并可一键存成图片。
 - **账小幽问答**：回答只基于当轮事实块（`_mascot_facts` 的只读聚合结果）；回复中的每个金额/百分比必须能在事实块中找到，收入/支出与月份归属还要通过硬校验；不通过先重试一次，仍不通过就用只引用事实原文的确定性兜底，不把编造的数字发给用户。
+
+### 04 账小幽：一句话操作应用
+
+账小幽不只是聊天，还能直接帮你操作应用（`mascot_actions.py`，39 个工具）：
+
+- **能做什么**：记账、查账/汇总、设预算、加/改/删日程、新建账户/分类/联系人/借贷/周期账单、切主题、打开页面；改/删/批量/转账/结清等破坏性操作一律先弹确认卡，点确认才执行。
+- **为什么快**：切主题/开页面/加日程/「上个月外卖花了多少」这类简单收支查询与寒暄走**确定性快路径**（正则解析 → 直接落库或查库），不调用模型，实测 11~40ms；其余指令按意图裁剪工具集（核心 4 个 + 命中业务组，而不是每次发 39 个），写操作成功后直接用工具结果收尾，不再等第二轮模型；等待时显示「正在思考 x.xs」计时，关掉聊天面板后台继续回答。
+- **为什么准**：每轮注入【当前日期】与今年/明年；只说「X月X日」没说年份时，今年已过自动算明年（工具层 `_infer_future_schedule_date` 兜底）；口语金额（三十块五 / 一百二十块 / 1万2千块）在解析前确定性归一；模型没调工具却声称「已完成」会被系统纠正拦截。
+- **边界**：只有快路径是 0 延迟；复杂多步指令仍依赖模型，免费模型高峰期可能等 10~30 秒。
 
 ## 闭环支撑
 
@@ -93,7 +102,8 @@
 app.py                  Flask 路由、鉴权与 SSE 推流（组合根）
 auth_guard.py           登录态装饰器 login_required（app.py 与各蓝图共用）
 database.py             SQL、事务、余额联动、用户隔离
-ai_service.py           AI 文本/视觉/语音适配与本地校验
+ai_service.py           AI 文本/视觉/语音适配与本地校验（含口语金额归一、截图识别前缩图）
+mascot_actions.py       账小幽工具层：39 个工具 + 确定性快路径（主题/跳页/加日程/简单收支查询）
 ai_media.py             图片解码/压缩/落盘公共函数（截图、凭证、图标共用）
 invoice_api.py          发票蓝图（4 路由 + 有限数值校验）
 debts_api.py            借贷/还款/报销蓝图（7 路由）
@@ -112,10 +122,10 @@ static/charts-v013.js   图表看板
 static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
-tests/                  pytest 回归（104 项，临时空库隔离运行，不碰 records.db）
+tests/                  pytest 回归（159 项，临时空库隔离运行，不碰 records.db）
 tools/quickstart.py     一键本地启动 + 自测（装依赖 / 生成 .env / 演示数据 / 自测 / 启动服务）
 tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
-tools/selfcheck.py      项目自查（8 个检查函数：git/版本/隔离/产物/文档等）
+tools/selfcheck.py      项目自查（9 项检查：git/版本/隔离/产物/文档等）
 tools/reproduce.py      一键本地自测：自动发现 *.py 与 static/*.js + 自查 + 回归（只读/隔离）
 start.bat / start.sh    根目录入口脚本（等价于 python tools/quickstart.py --demo）
 docs/                   公开文档见 docs/README.md
@@ -199,7 +209,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，104 项回归通过（约 30–50 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，159 项回归通过（约 30–60 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -223,7 +233,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 故障场景 | 系统行为（代码依据） | 用户感知 | 局限 |
 | --- | --- | --- | --- |
 | 未配置 `ZHIPU_API_KEY` / 密钥失效 | `ai_service.is_configured()` 不发网络请求；`_client()` 无 key 抛 `AIServiceError`；`/api/mascot/chat` 未配置回 503，`/api/mascot/stream` 发 `err(not_configured)`；`/api/records/ai` 捕获后回 502 | 流式聊天提示「模型还没配好，我先帮不上；想记账可以用「AI 快记」」；旧聊天接口 503 回固定兜底话术；AI 记账失败走错误气泡 | 改 `.env` 后需重启进程；AI 不可用时仍可手动记账，简单句仍可走本地正则快记 |
-| 大模型超时 / 网络断开 / 网关异常 | 依赖 OpenAI SDK 重试：记账/视觉解析 `timeout=20s/45s, max_retries=2`；聊天非流式 15s、流式首包 20s/整条 60s，`max_retries=0`；无应用层手写退避循环。聊天上游异常统一转成 `AIServiceUpstreamError` 固定话术 | 聊天显示「我现在有点走神，稍后再试试？」；AI 记账失败显示错误气泡，可重新提交 | 记账解析最坏约 3×20s；重试会重复消耗 token；流式聊天最长可等 60s |
+| 大模型超时 / 网络断开 / 网关异常 | 依赖 OpenAI SDK 重试：记账/视觉解析 `timeout=20s/45s, max_retries=0`（失败立刻换候选模型）；聊天非流式 15s、流式首包 20s/整条 60s，`max_retries=0`；无应用层手写退避循环。聊天上游异常统一转成 `AIServiceUpstreamError` 固定话术 | 聊天显示「我现在有点走神，稍后再试试？」；AI 记账失败显示错误气泡，可重新提交 | 记账解析最坏约 2 个候选模型各 20s（视觉 45s）；失败换模型会重复消耗 token；流式聊天最长可等 60s |
 | AI 记账 SSE 流不可用（网络断、反代不 flush、5xx） | `runAiStream()` 校验响应状态、body 与 `text/event-stream`；抛错或流结束没有终态事件时调用 `fallbackAiRequest()`，改 POST `/api/records/ai`；重复确认与投资待确认不触发回退，仍走同一确认卡 | 气泡先显示「流式接口不可用，改用普通解析…」，再显示解析结果；彻底失败时气泡报错并恢复输入 | 回退会多一次模型调用；仍依赖后端可达 |
 | 简单一句话记账、模型服务不可用 | `aiQuickCommand()` 本地正则直接生成结构化账单（≤40 字，排除借/还/报销/转账/联系人/查询/修改等复杂句式）；`runFastRecord()` 走 `/api/records` 落库，不调用大模型 | 「极速识别中…」→「记账成功」气泡；模型服务不可用时也能记简单账 | 纯断网无法落库（仍需后端 API）；复杂句式走 AI 链路 |
 | 语音识别增强未配置 / 调用失败 | 讯飞三项或 `websocket-client` 缺失时，`/api/asr/xunfei` 返回 `200 {"ok":false,"fallback":"web_speech"}`；百度三项不全或调用失败时，`/api/records/ai/asr` 同样回退；`voice-v017.js` 收到回退后切 Web Speech 并提示状态 | 仍可语音输入，状态条显示「已切换到浏览器识别」或具体失败原因 | 浏览器识别依赖 Chrome/Edge 等支持 Web Speech 的环境与网络，精度/稳定性不如讯飞；不支持时只能手动输入 |
@@ -245,10 +255,10 @@ python -c "import glob, py_compile; [py_compile.compile(p, doraise=True) for p i
 # 2) 前端语法检查（可选，需要 Node.js；reproduce.py 自动全量检查 static/*.js，未装 Node 时 SKIP）
 node --check static/script.js
 
-# 3) 项目自查：8 个检查函数，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
+# 3) 项目自查：9 项检查，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
-# 4) 仓库内核心 API 回归（104 项；自动使用临时空库，不碰本机 records.db）
+# 4) 仓库内核心 API 回归（159 项；自动使用临时空库，不碰本机 records.db）
 pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
 python -m pytest tests -q
 
@@ -262,7 +272,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「104 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「159 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 

@@ -96,6 +96,11 @@ XUNFEI_WS_TIMEOUT = 15.0        # 握手 / 单次 recv 超时（秒）
 REQUEST_TIMEOUT = 20.0
 # 视觉模型要先把图片编码进上下文，明显比纯文本慢，单独给更长的超时
 VISION_TIMEOUT = 45.0
+# v0.18.3 视觉输入预处理：手机截图原图常见 2~5MB、最长边 2400+，直接 Base64 上传既慢又吃 token。
+# 送给视觉模型前把最长边压到 1600 的 JPEG（体积降到 1/3~1/8），小字金额仍清晰可读。
+VISION_INPUT_MAX_SIDE = 1600
+VISION_INPUT_JPEG_QUALITY = 86
+VISION_INPUT_SKIP_BYTES = 600 * 1024  # 已经很小且尺寸不超限的图不折腾，原样送
 # v0.15：改为「原图识别、识别后再压缩落盘」。
 # 5MB 只是告警线（手机原图普遍 < 2MB，超过 5MB 说明可能是相机原片，记日志提醒）；
 # 真正的硬上限放到 20MB：既挡住恶意超大 Base64 打爆内存，又不会把合法原图拦在识别之前。
@@ -1728,6 +1733,115 @@ def _normalize_intent(
     return {"action": action, "confidence": confidence, **result}
 
 
+# ---------------- 口语金额归一（语音/文字记账前置，0 延迟、纯确定性） ----------------
+# 语音转写与日常口语常出现「三十块五」「一百二十块」「两块八毛」「30块5」这类写法，
+# 先统一成阿拉伯数字（30.5块 / 120块 / 2.8块 / 30.5块）再交给模型，
+# 避免模型对中文数字算错或漏读小数；解析不出来原样保留，不猜。
+_CN_DIGIT_MAP = {
+    "零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3,
+    "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9,
+}
+_CN_UNIT_MAP = {"十": 10, "百": 100, "千": 1000, "万": 10000}
+_CN_AMOUNT_RE = re.compile(
+    r"((?:(?:[0-9]+(?:\.[0-9]+)?[零〇一二两三四五六七八九十百千万]*)+|[零〇一二两三四五六七八九十百千万]+))\s*(块|元)"
+    r"(?:\s*([零〇一二两三四五六七八九])\s*(?:毛|角)?|\s*([0-9])\s*(?:毛)?)?"
+    r"(?:\s*钱|整)?"
+)
+_ARABIC_JIAO_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*块\s*([1-9])\s*(?:毛)?(?=$|[\s，,。.！!？?钱])"
+)
+
+
+def _cn_number_to_float(raw):
+    """中文数字 → float（支持 十/百/千/万 与「一百二=120」「三十=30」口语省略）。失败返回 None。"""
+    text = str(raw or "").strip()
+    if not text:
+        return None
+    if text.isdigit():
+        return float(text)
+    # 混写（如「1万」「1万2」「3千5」）：阿拉伯数字前缀 × 中文单位 + 余下中文数字
+    mixed = re.match(r"^(\d+(?:\.\d+)?)(.+)$", text)
+    if mixed and mixed.group(2)[0] in _CN_UNIT_MAP:
+        base = float(mixed.group(1))
+        rest = mixed.group(2)
+        unit = _CN_UNIT_MAP[rest[0]]
+        remainder = rest[1:]
+        if not remainder:
+            return base * unit
+        sub = _cn_number_to_float(remainder)
+        if sub is None:
+            return None
+        if len(remainder) == 1 and (remainder in _CN_DIGIT_MAP or remainder.isdigit()):
+            sub = sub * (unit // 10)
+        return base * unit + sub
+    total = 0
+    section = 0
+    number = 0
+    last_unit = None
+    had_zero = False
+    seen = False
+    for char in text:
+        if char in _CN_DIGIT_MAP:
+            digit = _CN_DIGIT_MAP[char]
+            if digit == 0:
+                had_zero = True
+            else:
+                number = digit
+            seen = True
+        elif char in _CN_UNIT_MAP:
+            unit = _CN_UNIT_MAP[char]
+            if unit == 10000:
+                section = (section + number) * unit
+                total += section
+                section = 0
+            else:
+                if number == 0 and unit == 10:
+                    number = 1
+                section += (number or 1) * unit
+            number = 0
+            last_unit = unit
+            had_zero = False
+            seen = True
+        else:
+            return None
+    if not seen:
+        return None
+    if number:
+        if last_unit and last_unit >= 100 and not had_zero:
+            # 「一百二」=120、「两千五」=2500：尾数省略了下一级单位
+            number = number * (last_unit // 10)
+        section += number
+    return float(total + section)
+
+
+def _format_amount_number(value):
+    text = "%.2f" % float(value)
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def normalize_spoken_amounts(text):
+    """把口语/语音里的中文金额与「30块5」写法归一成阿拉伯数字（仅处理带 块/元 的金额）。"""
+    if not isinstance(text, str) or not text:
+        return text
+
+    def _cn_repl(match):
+        whole = _cn_number_to_float(match.group(1))
+        if whole is None:
+            return match.group(0)
+        jiao_raw = match.group(3) or match.group(4)
+        value = whole
+        if jiao_raw:
+            jiao = _cn_number_to_float(jiao_raw)
+            if jiao is None:
+                return match.group(0)
+            value = whole + jiao / 10.0
+        return _format_amount_number(value) + match.group(2)
+
+    out = _CN_AMOUNT_RE.sub(_cn_repl, text)
+    out = _ARABIC_JIAO_RE.sub(lambda m: "%s.%s块" % (m.group(1), m.group(2)), out)
+    return out
+
+
 def _chat(
     text: str,
     now: datetime,
@@ -1742,12 +1856,18 @@ def _chat(
         raise AIServiceError("说一句话再解析，比如「昨天打车花了 30」")
     if len(cleaned) > 200:
         raise AIServiceError("这句话太长了，记一笔控制在 200 字以内")
+    # 口语金额归一：三十块五 → 30.5块（纯确定性，模型少算一步）
+    cleaned = normalize_spoken_amounts(cleaned)
 
+    # v0.18.3：单模型不再重试（max_retries=0）——免费模型慢时重试同一模型只会把等待翻倍；
+    # 失败立刻换下一个候选模型（TEXT_MODELS 里有 glm-4.5-flash / glm-4-flash），整体等待更短
     completion, _model_used = _create_completion(
         _build_messages(cleaned, now, previous_record, memories, accounts, contacts),
         models=TEXT_MODELS,
         temperature=0.1,
         max_tokens=400,
+        timeout=REQUEST_TIMEOUT,
+        max_retries=0,
         response_format={"type": "json_object"},
     )
 
@@ -2142,6 +2262,7 @@ def mascot_parse_record(
         raise AIServiceError("想说点什么呀？")
     if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
         raise AIServiceError("这句话有点长，挑重点说给我听吧")
+    cleaned = normalize_spoken_amounts(cleaned)
 
     current = now if isinstance(now, datetime) else datetime.now()
     system = MASCOT_PARSE_PROMPT.replace("{{NOW}}", current.strftime("%Y-%m-%d %H:%M"))
@@ -2589,14 +2710,14 @@ def mascot_chat_stream(
                 pass
 
 
-MASCOT_AGENT_TIMEOUT = 30.0
-MASCOT_AGENT_MAX_TOKENS = 900
+MASCOT_AGENT_TIMEOUT = 22.0   # v0.18.3：30s→22s，超时更快切到备选模型/失败兜底，不让用户干等
+MASCOT_AGENT_MAX_TOKENS = 700  # 工具调用 + 1~3 句口语，700 足够；更少 token 生成更快
 
 
 def mascot_agent_chat(
     messages,
     tools=None,
-    temperature=0.6,
+    temperature=0.4,
     max_tokens=MASCOT_AGENT_MAX_TOKENS,
     timeout=MASCOT_AGENT_TIMEOUT,
     models=None,
@@ -2843,6 +2964,47 @@ def _build_vision_messages(
     ]
 
 
+def _prepare_vision_image(raw_bytes: bytes, mime: str, raw_base64: str) -> tuple[str, str]:
+    """送给视觉模型前的预处理：超大/超长边原图缩到最长边 1600 的 JPEG，返回 (base64, mime)。
+
+    - 原图尺寸 ≤1600 且体积 ≤600KB：不折腾，原样返回；
+    - Pillow 不可用 / 解码失败 / 压缩没收益：原样返回（功能不坏，只是慢一点）；
+    - 只影响「送给模型的那一份」，落盘展示图仍由 app.py 的 _compress_ai_image 生成。
+    """
+    try:
+        import io
+
+        from PIL import Image
+    except Exception:
+        return raw_base64, mime
+    try:
+        image = Image.open(io.BytesIO(raw_bytes))
+        image.load()
+        longest = max(image.size)
+        if longest <= VISION_INPUT_MAX_SIDE and len(raw_bytes) <= VISION_INPUT_SKIP_BYTES:
+            return raw_base64, mime
+        # 透明 PNG/WebP 转 JPEG 前铺白底，避免透明区域变黑块挡住文字
+        if image.mode in ("RGBA", "LA") or (
+            image.mode == "P" and "transparency" in image.info
+        ):
+            background = Image.new("RGB", image.size, (255, 255, 255))
+            rgba = image.convert("RGBA")
+            background.paste(rgba, mask=rgba.split()[-1])
+            image = background
+        elif image.mode != "RGB":
+            image = image.convert("RGB")
+        if longest > VISION_INPUT_MAX_SIDE:
+            image.thumbnail((VISION_INPUT_MAX_SIDE, VISION_INPUT_MAX_SIDE))
+        output = io.BytesIO()
+        image.save(output, format="JPEG", quality=VISION_INPUT_JPEG_QUALITY, optimize=True)
+        prepared = output.getvalue()
+        if not prepared or len(prepared) >= len(raw_bytes):
+            return raw_base64, mime
+        return base64.b64encode(prepared).decode("ascii"), "image/jpeg"
+    except Exception:
+        return raw_base64, mime
+
+
 def parse_image(
     image_base64: str,
     mime: str = IMAGE_MIME_FALLBACK,
@@ -2884,15 +3046,18 @@ def parse_image(
         raise AIServiceError("只支持图片格式，收到的是 %s" % mime)
 
     moment = now or datetime.now()
+    # v0.18.3：超大截图先缩到最长边 1600 的 JPEG 再送模型（上传更快、模型读图更快，金额小字仍清晰）
+    vision_base64, vision_mime = _prepare_vision_image(image_bytes, mime, raw_base64)
     try:
         completion, _model_used = _create_completion(
             _build_vision_messages(
-                raw_base64, mime, moment, memories, accounts, contacts
+                vision_base64, vision_mime, moment, memories, accounts, contacts
             ),
             models=VISION_MODELS,
             temperature=0.1,
             max_tokens=500,
             timeout=VISION_TIMEOUT,
+            max_retries=0,  # 失败直接换下一个视觉候选模型，不在慢模型上反复重试
         )
     except AIServiceError as exc:
         if str(exc) == "调用智谱接口失败，请稍后重试":

@@ -4402,7 +4402,14 @@ def _mascot_needs_agent(text):
     body = text.strip()
     if not body:
         return False
-    return bool(_MASCOT_AGENT_ACTION_RE.search(body) or _MASCOT_AGENT_QUERY_RE.search(body))
+    if _MASCOT_AGENT_ACTION_RE.search(body) or _MASCOT_AGENT_QUERY_RE.search(body):
+        return True
+    # v0.18.3：确定性快路径（切主题/开页面/加日程/简单收支查询）由 Agent 入口接走，不能被当成纯聊天交给模型
+    return bool(
+        mascot_actions.quick_command(body)
+        or mascot_actions.quick_schedule(body)
+        or mascot_actions.quick_query_available(body)
+    )
 
 
 def _mascot_is_smalltalk(text):
@@ -4654,6 +4661,49 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
             "tool_notes": [quick.get("reply") or ""],
         }
 
+    # v0.18.3 确定性快路径：添加日程（「帮我设置1月8日放假的日程」「明天下午3点开会」等短句）
+    # 纯正则解析标题/日期/时间后直接落库，不经过模型，0 延迟且日期/时间绝不会被模型说错
+    quick_sched = mascot_actions.quick_schedule(message)
+    if quick_sched:
+        if action_uid is None:
+            return {
+                "reply": "登录状态异常，没法操作账本",
+                "draft": None,
+                "confirms": [],
+                "uis": [],
+                "refresh": False,
+                "used_tool": True,
+                "tool_notes": [],
+            }
+        outcome = mascot_actions.execute(
+            action_uid, quick_sched["tool"], quick_sched["args"], user_text=message
+        )
+        note = str(outcome.get("message") or "").strip()
+        ok = bool(outcome.get("ok", True))
+        return {
+            "reply": note or ("好的，日程已经添加好了。" if ok else "日程没添加成功，稍后再试"),
+            "draft": None,
+            "confirms": [],
+            "uis": [],
+            "refresh": bool(outcome.get("refresh")),
+            "used_tool": True,
+            "tool_notes": [note] if note else [],
+        }
+
+    # v0.18.3 确定性快路径：简单时间段收支查询（「上个月外卖花了多少」）直接查库出话术，0 延迟
+    if action_uid is not None and mascot_actions.quick_query_available(message):
+        quick_q = mascot_actions.quick_query(action_uid, message)
+        if quick_q:
+            return {
+                "reply": quick_q["reply"],
+                "draft": None,
+                "confirms": [],
+                "uis": [],
+                "refresh": False,
+                "used_tool": True,
+                "tool_notes": [quick_q["reply"]],
+            }
+
     messages = ai_service._mascot_messages(message, history, context, facts, extra)
     # v0.18.1：按这句话只发相关工具（典型 8~10 个而不是 39 个），显著缩短输入、加快首包；
     # 不命中任何业务组时 select_tools 返回全量，保证能力不缩水。
@@ -4783,6 +4833,19 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
     }
 
 
+def _mascot_quick_hit(message):
+    """本轮是否能被确定性快路径直接处理（主题/跳页/加日程/常见寒暄）：命中就不必聚合事实块。"""
+    if not isinstance(message, str) or not message.strip():
+        return False
+    if _mascot_quick_smalltalk(message) is not None:
+        return True
+    if mascot_actions.quick_command(message) or mascot_actions.quick_schedule(message):
+        return True
+    if mascot_actions.quick_query_available(message):
+        return True
+    return False
+
+
 @app.route("/api/mascot/stream", methods=["POST"])
 def mascot_stream_api():
     """账小幽流式聊天（v0.16.9）。body: {"message","history","budget_hint"}
@@ -4844,15 +4907,17 @@ def mascot_stream_api():
     # 事实块必须在**请求上下文里**算好再交给生成器：流式阶段请求上下文已被弹出，
     # database.set_current_user() 的 ContextVar 不再可见，此时调 list_records() 会
     # 回落到默认 uid=1 → 把 1 号管理员的账喂给别的用户（严重隐私事故）。
-    facts = _mascot_facts(uid, monthly_budget)
+    # v0.18.3：确定性快路径（主题/跳页/加日程/寒暄）根本不用事实块，跳过聚合查询省 DB 与耗时
+    quick_hit = _mascot_quick_hit(message)
+    facts = None if quick_hit else _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
     # Z3（v0.16.31）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
-    followup = _mascot_followup_hint(message, history, facts)
+    followup = None if quick_hit else _mascot_followup_hint(message, history, facts)
     # Z3（v0.16.31）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
-    suggest = _mascot_suggestion_hint(message, facts)
+    suggest = None if quick_hit else _mascot_suggestion_hint(message, facts)
     if followup is None:
         followup = suggest
     started = time.perf_counter()
@@ -5091,15 +5156,17 @@ def mascot_chat_api():
             _mascot_budget_hint_from_db(uid, monthly_budget)
         )
     # v0.16.9：真实事实块（只读聚合）。算不出来就是 None，整块不发，老行为不变。
-    facts = _mascot_facts(uid, monthly_budget)
+    # v0.18.3：确定性快路径（主题/跳页/加日程/寒暄）根本不用事实块，跳过聚合查询省 DB 与耗时
+    quick_hit = _mascot_quick_hit(message)
+    facts = None if quick_hit else _mascot_facts(uid, monthly_budget)
     # Z2（v0.16.24）：追问（“还有吗/再给点”）时，用确定性代码算出上一轮用过的建议角度，
     # 明确要求换一个角度；非追问轮返回 None，整条不发，老行为不变。
     # Z3（v0.16.31）：facts 传进去——只有 facts 真有该角度数据行的角度才允许下发，
     # 绝不下发「用事实块里对应那一行的真实数字」而那行不存在的指令（那是编造的源头）。
-    followup = _mascot_followup_hint(message, history, facts)
+    followup = None if quick_hit else _mascot_followup_hint(message, history, facts)
     # Z3（v0.16.31）：建议轮（非追问）也要按 facts 挑角度——不许把"本月支出前三是 X"
     # 这种事实块里根本没有的角度说出来。追问轮已由 followup 覆盖，这里只补建议轮。
-    suggest = _mascot_suggestion_hint(message, facts)
+    suggest = None if quick_hit else _mascot_suggestion_hint(message, facts)
     if followup is None:
         followup = suggest
 
