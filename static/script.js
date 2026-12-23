@@ -1192,6 +1192,37 @@ function ensureMathLib() {
   return mathLibPromise;
 }
 
+/* v0.17.2（性能）：首页图表改用轻量 Canvas 迷你图表（static/mini-charts-v039.js），
+ * 真正的 ECharts（约 1 MB）不再同步加载；只有图表页 / 投资 K 线 / 其它按需页面
+ * 才通过 ensureEcharts() 动态注入，首屏省下解析与常驻内存。 */
+let echartsPromise = null;
+window.ensureEcharts = function () {
+  if (window.echarts) {
+    return Promise.resolve(window.echarts);
+  }
+  if (!echartsPromise) {
+    echartsPromise = window.__zhzLoadScript("/static/vendor/echarts.min.js").then(
+      function () {
+        if (window.echarts) {
+          try {
+            window.dispatchEvent(new CustomEvent("echarts-ready"));
+          } catch (error) {
+            /* 老浏览器不支持 CustomEvent 时忽略 */
+          }
+          return window.echarts;
+        }
+        echartsPromise = null;
+        throw new Error("echarts lib missing");
+      },
+      function (error) {
+        echartsPromise = null;
+        throw error;
+      }
+    );
+  }
+  return echartsPromise;
+};
+
 /**
  * 把金额框里的文字变成数字。
  * - 纯数字：直接用 Number，不经过 math.js（省得把 0.1+0.2 的浮点尾巴带进来）
@@ -1894,7 +1925,12 @@ function applyCategoryTree(tree) {
 
   renderCategoryTree();
   renderCategoryGrid();
-  renderPreviewCategoryGrid();
+  // v0.18：预览分类网格（约 240 节点）属于设置弹窗内部，弹窗未打开时不构建
+  if (settingsModalVisible()) {
+    renderPreviewCategoryGrid();
+  } else {
+    iconSettingsDirty = true;
+  }
 }
 
 let categoriesRequest = null;
@@ -1912,8 +1948,24 @@ function loadCategories() {
   return categoriesRequest;
 }
 
-function renderCategoryTree() {
+/* v0.18：分类管理树有 1600+ 节点，弹窗默认隐藏，首屏不再构建；
+   数据变更时只记脏标记，等分类管理弹窗真正打开（show.bs.modal）再一次性渲染。 */
+let categoryTreeDirty = true;
+function categoryModalVisible() {
+  const modal = $("category-modal");
+  return !!(modal && modal.classList.contains("show"));
+}
+
+function renderCategoryTree(force) {
   const list = $("category-tree");
+  if (!list) {
+    return;
+  }
+  if (!force && !categoryModalVisible()) {
+    categoryTreeDirty = true;
+    return;
+  }
+  categoryTreeDirty = false;
   const counts = countRecordsByCategory();
   list.innerHTML = "";
 
@@ -3592,6 +3644,17 @@ function renderBudget() {
     // v0.16.21：由 width 改成 scaleX —— 只走合成层，不触发布局重排。
     // ratio 上面已经 Math.min(1, ...) 钳过，超支时也就是铺满 100%，不会溢出。
     fill.style.transform = "scaleX(" + ratio + ")";
+    // v0.18：微光只在预算数据变化时扫一遍（原来无限循环让 GPU 常驻，见 style.css）
+    const ratioKey = String(Math.round(ratio * 10000) / 10000);
+    if (fill.dataset.shimmerRatio !== ratioKey) {
+      const firstPaint = fill.dataset.shimmerRatio === undefined;
+      fill.dataset.shimmerRatio = ratioKey;
+      fill.classList.remove("is-shimmer");
+      if (!firstPaint) {
+        void fill.offsetWidth; // 强制重排，保证同一次会话内可重复播放
+      }
+      fill.classList.add("is-shimmer");
+    }
   }
 
   const card = document.querySelector(".budget-card");
@@ -4174,13 +4237,20 @@ function trendOption(series) {
         itemStyle: { color: colors.expense, opacity: 0.8 },
         markPoint: peakMarkPoint("支出", colors.expense),
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            {
-              offset: 0,
-              color: rgbaFromHex(semantic.expense, dark ? 0.22 : 0.18, expenseAreaRgb),
-            },
-            { offset: 1, color: rgbaFromHex(semantic.expense, 0.02, expenseAreaRgb) },
-          ]),
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              {
+                offset: 0,
+                color: rgbaFromHex(semantic.expense, dark ? 0.22 : 0.18, expenseAreaRgb),
+              },
+              { offset: 1, color: rgbaFromHex(semantic.expense, 0.02, expenseAreaRgb) },
+            ],
+          },
         },
         emphasis: { focus: "series" },
       },
@@ -4209,13 +4279,20 @@ function trendOption(series) {
         itemStyle: { color: colors.net, opacity: 0.8 },
         markPoint: peakMarkPoint("结余", colors.net),
         areaStyle: {
-          color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-            {
-              offset: 0,
-              color: rgbaFromHex(semantic.transfer, dark ? 0.18 : 0.16, netAreaRgb),
-            },
-            { offset: 1, color: rgbaFromHex(semantic.transfer, 0.01, netAreaRgb) },
-          ]),
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              {
+                offset: 0,
+                color: rgbaFromHex(semantic.transfer, dark ? 0.18 : 0.16, netAreaRgb),
+              },
+              { offset: 1, color: rgbaFromHex(semantic.transfer, 0.01, netAreaRgb) },
+            ],
+          },
         },
         emphasis: { focus: "series" },
       },
@@ -4239,7 +4316,8 @@ function scheduleChartResize() {
 }
 
 function initCharts() {
-  if (!window.echarts) {
+  const mini = window.__zhzMiniCharts;
+  if (!mini) {
     return false;
   }
   const pieEl = $("chart-pie");
@@ -4249,14 +4327,20 @@ function initCharts() {
   }
 
   if (!pieChart) {
-    pieChart = echarts.init(pieEl);
+    pieChart = mini.init(pieEl);
+    if (!pieChart) {
+      return false;
+    }
     // Toolbox 的「刷新」会把图回到初始 option，这里重新喂一次最新数据
     pieChart.on("restore", function () {
       renderCharts();
     });
   }
   if (!trendChart) {
-    trendChart = echarts.init(trendEl);
+    trendChart = mini.init(trendEl);
+    if (!trendChart) {
+      return false;
+    }
     trendChart.on("restore", function () {
       renderCharts();
     });
@@ -5085,11 +5169,37 @@ function appendMoreRecords() {
   }
 }
 
+/* v0.18：首页「全部账单」面板（#home-records-panel）已被全局样式永久隐藏，
+   首屏不再白渲染 230+ 节点；若未来有入口把它显示出来，监听属性变化补渲染。 */
+let recordsPanelObserver = null;
+function watchRecordsPanelVisibility() {
+  const host = $("home-records-panel");
+  if (!host || recordsPanelObserver || !window.MutationObserver) {
+    return;
+  }
+  recordsPanelObserver = new MutationObserver(function () {
+    if (!host.hidden && getComputedStyle(host).display !== "none" && state.recordsRenderDirty) {
+      renderRecords();
+    }
+  });
+  recordsPanelObserver.observe(host, {
+    attributes: true,
+    attributeFilter: ["hidden", "class", "style"],
+  });
+}
+
 function renderRecords() {
   const box = $("record-list");
   if (!box) {
     return;
   }
+  const panelHost = $("home-records-panel");
+  if (panelHost && (panelHost.hidden || getComputedStyle(panelHost).display === "none")) {
+    state.recordsRenderDirty = true;
+    watchRecordsPanelVisibility();
+    return;
+  }
+  state.recordsRenderDirty = false;
 
   // B7: 全部账单没有数据源时不再显示「还没有记录」，避免把离线说成空账本。
   if (state.recordsUnloaded) {
@@ -8366,7 +8476,7 @@ function watchSearchSentinel() {
           renderSearchBatch();
         }
       }
-    });
+    }, { passive: true });
     return;
   }
   searchPop.observer = new IntersectionObserver(
@@ -10285,7 +10395,19 @@ async function loadIconLibrary() {
   } catch (error) {
     userIcons = { category: {}, account: {} };
   }
-  renderIconSettings();
+  // v0.18：图标设置面板（约 570 节点）延迟到系统设置弹窗打开时再渲染
+  if (settingsModalVisible()) {
+    renderIconSettings();
+  } else {
+    iconSettingsDirty = true;
+  }
+}
+
+/* v0.18：设置弹窗内部面板延迟构建的状态 */
+let iconSettingsDirty = true;
+function settingsModalVisible() {
+  const modal = $("settings-modal");
+  return !!(modal && modal.classList.contains("show"));
 }
 
 function categoryIconOptions() {
@@ -10473,6 +10595,9 @@ function bindPreviewCategoryPicker() {
 }
 
 function renderIconSettings() {
+  iconSettingsDirty = false;
+  // 预览分类网格与编辑区同属设置弹窗，首次渲染时一并补齐
+  renderPreviewCategoryGrid();
   const categories = categoryIconOptions();
   const preview = $("icon-preview-category");
   if (preview) setIconCategoryOptions(preview, categories, "跟随编辑对象");
@@ -11402,7 +11527,8 @@ function bindEvents() {
       closeCtxMenu();
     }
   });
-  window.addEventListener("scroll", closeCtxMenu, true);
+  // v0.17.2（性能）：滚动监听改为 passive，避免浏览器滚动前等待主线程回调
+  window.addEventListener("scroll", closeCtxMenu, { capture: true, passive: true });
   window.addEventListener("blur", closeCtxMenu);
 
   // 导出 CSV：顶栏与「我的」页两个入口共用一套下载逻辑
@@ -11860,7 +11986,8 @@ function bindEvents() {
   });
 
   // 不分页模式下，任何滚动容器滚动都检查一次哨兵行（IntersectionObserver 的兜底）
-  window.addEventListener("scroll", maybeAppendOnScroll, true);
+  // v0.17.2（性能）：passive，不阻塞滚动合成
+  window.addEventListener("scroll", maybeAppendOnScroll, { capture: true, passive: true });
 
   // 点击任何带 Tooltip 的按钮：立刻收掉浮窗，绝不卡在屏幕上
   // 用捕获阶段，保证先收浮窗、再走按钮自己的逻辑（打开弹窗 / 切主题 / 折叠侧栏）
@@ -14745,6 +14872,14 @@ async function init() {
     }
     accountModal = new window.bootstrap.Modal(accountElement);
     categoryModal = new window.bootstrap.Modal(categoryElement);
+    if (categoryElement) {
+      // v0.18：分类树延迟到弹窗打开时再构建（见 renderCategoryTree）
+      categoryElement.addEventListener("show.bs.modal", function () {
+        if (categoryTreeDirty) {
+          renderCategoryTree(true);
+        }
+      });
+    }
     if (detailElement) {
       recordDetailModal = new window.bootstrap.Modal(detailElement);
     }
@@ -14893,8 +15028,11 @@ let billsFilter = {
 // 账单页渲染上限（性能）：账单表格 / 卡片流一次最多生成 N 行。
 // 629 条全量渲染时账单页 DOM 会到 2 万节点（每行含图标），桌面滚动明显掉帧；
 // 这里独立于首页 state.pageSize 与 localStorage 契约，纯内存态，筛选变化自动回到默认。
-const BILLS_RENDER_DEFAULT = 300;
-const BILLS_RENDER_STEP = 300;
+// v0.17.2（性能实测）：默认 300 行时，每次从别页切回账单页都要为 6000+ 节点重算样式/布局
+// （CDP 实测单次 60–90ms 长任务）；收到 100 行后首屏切页长任务消失，滚动更轻。
+// 其余账单仍由「加载更早账单」按钮按 +150 逐段展开，功能不变。
+const BILLS_RENDER_DEFAULT = 100;
+const BILLS_RENDER_STEP = 150;
 let billsRenderLimit = BILLS_RENDER_DEFAULT;
 let billsRenderSig = "";
 
@@ -15687,7 +15825,7 @@ function renderBillsTable() {
       '<td class="bills-balance">' + (balance === undefined ? "—" : money(balance)) + "</td>" +
       "<td>" + escapeHtml(record.note || "") + "</td></tr>"]);
   });
-  // 增量加载：只渲染前 billsRenderLimit 条，其余靠「加载更早账单」逐段展开（每次 +300）
+  // 增量加载：只渲染前 billsRenderLimit 条，其余靠「加载更早账单」逐段展开（每次 +BILLS_RENDER_STEP）
   if (moreCount > 0) {
     const moreLabel = "加载更早账单（还有 " + moreCount + " 笔）";
     if (!billsMobile) {
@@ -22567,7 +22705,7 @@ function mascotInitChatImage() {
 function mascotInitChat() {
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", mascotPlaceChat);
-    window.visualViewport.addEventListener("scroll", mascotPlaceChat);
+    window.visualViewport.addEventListener("scroll", mascotPlaceChat, { passive: true });
   }
   const panel = $("mascot-chat");
   if (!panel) {
@@ -22871,7 +23009,12 @@ function mascotApplySubtab(name, options) {
         group.hidden = account;
       });
       hidePreviewFlyout();
-      renderIconSettings();
+      // v0.18：弹窗未打开时不渲染，等 shown.bs.modal 统一渲染
+      if (settingsModalVisible()) {
+        renderIconSettings();
+      } else {
+        iconSettingsDirty = true;
+      }
     }
   }
   if (options.persist !== false) {

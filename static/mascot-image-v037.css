@@ -77,6 +77,16 @@ body.mascot-off #fab .fab-ball {
 
 /* ---------- 4. reduced-motion：图片本体不抖，漂浮由原规则处理 ---------- */
 
+/* v0.18 空闲节能：页面静止数秒后暂停待机漂浮/呼吸（由 mascot-image-v037.js 挂 #fab.is-resting），
+   停在 0% 关键帧的静止姿态，静态观感不变；悬停 / 点击 / 说话 / 拖动会立即唤醒。
+   不覆盖说话 / 抚摸 / 拖拽 / 点击旋转等交互态动画。 */
+#fab.is-resting:not(.is-talking):not(.is-petting):not(.is-dragging) .fab-ball .fab-mascot-wrap {
+  animation: none;
+}
+#fab.is-resting:not(.is-talking):not(.is-petting):not(.is-dragging) .fab-ball .fab-mascot-img:not(.is-spin) {
+  animation: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fab .fab-ball .fab-mascot-img {
     animation: none !important;

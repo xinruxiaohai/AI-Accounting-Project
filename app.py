@@ -3474,7 +3474,7 @@ def _mascot_facts(uid, monthly_budget=None):
 
         lines = [
             "【本轮可用事实】以下由系统按当前账号实时统计，可直接引用，但不得改写、推算或新增其它数字：",
-            "（用户问「本月花了多少/还有多少预算/最近记了什么」时，直接照抄下面相同口径的那条，"
+            "（用户问「本月花了多少/还有多少预算/最近记了什么/我有哪些账户」时，直接照抄下面相同口径的那条，"
             "不要回答「没拿到数据」）",
         ]
         if count <= 0:
@@ -3516,6 +3516,22 @@ def _mascot_facts(uid, monthly_budget=None):
                     + ("本月支出前三：" if len(top) >= 3 else "本月支出分类：")
                     + "、".join(top)
                 )
+
+        # v0.18+：账户清单写进事实块，用户问「我有哪些账户/余额多少」可直接作答，
+        # 不必多跑一轮工具调用（少一次模型往返 = 快 5~10 秒），且数字受事实块白名单约束。
+        try:
+            accounts = database.list_accounts() or []
+        except Exception:
+            accounts = []
+        if accounts:
+            acc_items = []
+            for acc in accounts[:8]:
+                total = acc.get("total")
+                if total is None:
+                    total = acc.get("balance")
+                acc_items.append("%s ¥%.2f" % (str(acc.get("name") or "")[:12], float(total or 0.0)))
+            suffix = "" if len(accounts) <= 8 else " 等"
+            lines.append("- 账户（共 %d 个）：%s%s" % (len(accounts), "、".join(acc_items), suffix))
 
         # ---------------- v0.16.21：近 6 个月逐月收支 ----------------
         # 用户原话「还有这个助手完全不智能」→「前几个月呢」被答成「你去「预算」页看看」。
@@ -4330,6 +4346,12 @@ _MASCOT_AMOUNT_HINT = re.compile(
 _MASCOT_RECORD_VERB = re.compile(
     r"花|买|购|吃|喝|付|收|工资|打车|房租|地铁|公交|充值|充|记账|记一笔|消费|订|交|报销|转账|红包"
 )
+# v0.18+：出现这些词说明是「操作应用/查询/批量/周期模板」而不是「记一笔」，
+# 不能走记账解析快路径（否则「新建周期账单每月15号交房租2500」会被误解析成单笔草稿）。
+_MASCOT_RECORD_EXCLUDE = re.compile(
+    r"改成|改为|修改|删掉|删除|查一下|查询|列出|列一下|所有|每笔|哪类|哪些|"
+    r"新建|创建|预算|账户|分类|周期|定期|每月|每个月|每周|每年|提醒|转账|标签"
+)
 # 只在这句话确实问预算时，才把「甲令（必须复述预算结论）」发下去。
 # 不加这道闸，用户问「我这个月花了多少」也会被甲令拽去答预算（实测答成
 # “本月总预算已用 22%，也就是 ¥120.00”——数字对，但答非所问）。
@@ -4344,6 +4366,8 @@ def _mascot_record_candidate(text):
         return False
     body = text.strip()
     if not body:
+        return False
+    if _MASCOT_RECORD_EXCLUDE.search(body):
         return False
     return bool(_MASCOT_AMOUNT_HINT.search(body) and _MASCOT_RECORD_VERB.search(body))
 
@@ -4484,7 +4508,7 @@ def _mascot_draft_chunks(text):
 
 # ---------------- v0.18 账小幽 Agent（function calling 操作应用） ----------------
 
-_MASCOT_AGENT_MAX_ROUNDS = 3
+_MASCOT_AGENT_MAX_ROUNDS = 4
 
 
 def _mascot_agent_uid(user):
@@ -4631,11 +4655,16 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
 
         if terminal:
             # 草稿/确认卡已经产生：不再继续让模型调工具，直接收尾（草稿话术由调用方固定生成）
-            reply = content
+            if confirms and (not content or _mascot_looks_like_action_claim(content)):
+                reply = "我列好了，点确认后才会执行。"
+            else:
+                reply = content
             break
         allow_tools = True
 
-    if not reply and tool_notes and not draft:
+    if not reply and confirms:
+        reply = "我列好了，点确认后才会执行。"
+    elif not reply and tool_notes and not draft:
         # 模型没给最终文本（工具轮用尽/后续上游抖动）：拿最后一条工具结果当兜底话术
         reply = tool_notes[-1]
     return {

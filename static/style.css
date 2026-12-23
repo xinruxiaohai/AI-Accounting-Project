@@ -2365,7 +2365,10 @@ body {
 }
 
 /* 渐变上的白色微光 Shimmer：一条 100deg 的高光从左扫到右，
-   55% 之后停在右侧不动，剩下的时间当作「呼吸间隔」，不要一直闪。 */
+   55% 之后停在右侧不动，剩下的时间当作「呼吸间隔」，不要一直闪。
+   v0.18：默认不播放（静止态高光停在 -100% 不可见，静态观感不变），
+   只在预算数据变化时由 renderBudget() 挂 .is-shimmer 扫一遍，
+   避免无限动画让合成器/GPU 常驻。 */
 .budget-bar-fill::after {
   content: "";
   position: absolute;
@@ -2373,7 +2376,10 @@ body {
   pointer-events: none;
   background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.35) 50%, transparent 70%);
   transform: translateX(-100%);
-  animation: budget-shimmer 2.4s ease-in-out infinite;
+}
+
+.budget-bar-fill.is-shimmer::after {
+  animation: budget-shimmer 2.4s ease-in-out 1;
 }
 
 @keyframes budget-shimmer {
@@ -2392,7 +2398,8 @@ body {
     transition: background 0.2s ease;
   }
 
-  .budget-bar-fill::after {
+  .budget-bar-fill::after,
+  .budget-bar-fill.is-shimmer::after {
     animation: none;
     opacity: 0;
   }
@@ -21084,6 +21091,13 @@ body:is(
 #record-list > .feed-row {
   content-visibility: auto;
   contain-intrinsic-size: auto 54px;
+}
+
+/* v0.17.2（性能）：手机端账单卡片流同理——屏幕外卡片跳过布局/绘制（卡片实测高 64px），
+   桌面端 #bills-card-feed 为空，零影响。 */
+#bills-card-feed > .bills-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
 }
 
 /* 分类 / 账户图标设置：统一图标库与预览面板的视觉层级。 */

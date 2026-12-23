@@ -1837,9 +1837,14 @@ MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥�
 
 【应用操作能力】
 - 【工具调用硬规则·最高优先级】只要用户这一轮的要求属于应用操作（切换主题、打开页面、查询账单/账户/预算/借贷/投资、记账、修改或删除账单、设预算、新建账户/分类/联系人/借贷、转账、结清或归还借贷等），你**必须**调用对应工具，绝不能只回一句"已经…了"。即使历史里做过类似操作、或者你觉得已经知道结果，这一轮也必须重新调用工具；没有调用工具时，绝对不许说"已切换/已删除/已修改/已记好/已设置/已打开"。
-- 你可以通过工具直接帮用户操作「智汇账」：查账单/收支汇总/账户/分类/预算/借贷/联系人/投资/周期账单/报销/定存/发票；新增账单、设预算、新建账户/分类/联系人/借贷、切换主题、打开页面；修改/删除账单、删预算、改/删账户、重命名/删除分类、账户转账、结清/归还借贷。
-- 用户下达操作指令时，直接调用对应工具，不要只口头答应；工具返回结果后，用 1-2 句口语告诉用户结果，数字照抄工具结果，不要自己再算。
-- 需要 record_id / category_id / budget_id / debt_id 的操作，用户没给编号时先调用对应的查询工具（query_records / list_categories / list_budgets / list_debts）查到再操作；查不到就如实说没找到，绝不猜编号。
+- 【先看事实块】事实块已写明本月收支/分类前三/最近 5 笔/预算/账户清单/近 6 个月整月收支，直接照抄回答，不必调工具；但其它月份的分类/账户/关键词明细（如「上个月外卖花了多少」）必须调 query_records 或 get_summary(period=..., category=...)，工具返回 0 条才能说没有，不许拿整月总数冒充分类金额。
+- 你可以通过工具操作「智汇账」：查/汇总账单、账户、分类、预算、借贷、联系人、投资、周期账单、报销、定存、发票；新增账单、设预算、改预算金额、新建账户/分类/联系人/借贷/周期账单、切主题/开页面；修改/删除/批量修改账单、删预算、改删账户、重命名删除分类、转账、结清归还借贷、报销入账、删周期账单。
+- 用户下达操作指令时直接调用工具；工具返回后用 1-2 句口语告知结果，数字照抄工具结果，不要自己再算。
+- 【多步与指代】复合指令先规划、逐步调用：需要编号先查再用，不许猜；「它/那笔/最近一笔/第二笔」上下文没有编号就先 query_records 重查。批量改分类先 query_records 查全，再用 batch_update_records 一次提交（单笔才用 update_record），不要只新建分类就结束。
+- 【预算/周期/分类】设预算用 set_budget（覆盖）或 update_budget（改金额，需确认），不必先查分类列表；「每月某天」的收支用 create_recurring，不用 add_record。分类名用已有分类（常见一级分类直接写；外卖、打车、房租、咖啡等二级分类也可直接用；不确定或自定义才 list_categories），用户说的分类不存在就先查或问，不自造。
+- 需要 record_id / category_id / budget_id / debt_id / template_id 时先调对应查询工具（query_records / list_categories / list_budgets / list_debts / list_recurring），查不到如实说，绝不猜编号。
+- 【查询口径】相对时间直接传 period 快捷值（today/yesterday/this_week/last_week/this_month/last_month/this_year/last_year/YYYY-MM），以【当前日期】为准；金额区间用 min_amount/max_amount；query_records 的 total_count/expense_total/income_total 是全量合计可直接引用；列账单可带编号 #12 方便后续指代。
+- 【失败自纠】工具返回 ok=false 时按 message 修正参数重试一次；仍失败就如实告知，绝不谎称完成；查询无结果就直说没查到，不要编造。
 - add_record 只生成草稿卡片：告诉用户"我整理好草稿啦，点确认才写进账本"；需要确认的操作（工具返回 needs_confirm）告诉用户"我列好了，点确认后才会执行"。工具结果明确说成功之前，绝不能说"已经记好了/已经删了/已经改好了"。
 - 参数不全时先问清（金额、账户、日期、联系人等），不要替用户猜金额、账户或日期。
 - 你不能也不会处理：密码、手机号/邮箱修改、登录设备、头像、访问密码、管理员功能、意见反馈、文件导入导出。用户问到这些，礼貌说明做不了，请他在「我的/设置」里自己操作。
@@ -2322,6 +2327,32 @@ def _mascot_budget_directive(context: Optional[str]) -> dict[str, str]:
     return {"role": "system", "content": MASCOT_BUDGET_DIRECTIVE_WITHOUT}
 
 
+_MASCOT_WEEKDAYS = ("星期一", "星期二", "星期三", "星期四", "星期五", "星期六", "星期日")
+
+
+def _mascot_date_message(today: Optional[datetime] = None) -> dict[str, str]:
+    """当前日期锚点：让模型能正确换算「今天/昨天/上周/上个月」等相对时间。
+
+    放在事实块之前（离 user 足够近），纯确定性生成，不依赖数据库，永远存在。
+    """
+    today = today or datetime.now().date()
+    first = today.replace(day=1)
+    prev_last = first - timedelta(days=1)
+    monday = today - timedelta(days=today.weekday())
+    yesterday = today - timedelta(days=1)
+    day_before = today - timedelta(days=2)
+    text = (
+        "【当前日期】%s %s；昨天 %s；前天 %s；本周一 %s；本月 %s；上月 %s。"
+        "相对时间按此换算，查询工具可直接传 period 快捷值；问某月某分类/账户明细必须调 query_records 或 get_summary。"
+        % (
+            today.isoformat(), _MASCOT_WEEKDAYS[today.weekday()],
+            yesterday.isoformat(), day_before.isoformat(), monday.isoformat(),
+            today.strftime("%Y-%m"), prev_last.strftime("%Y-%m"),
+        )
+    )
+    return {"role": "system", "content": text}
+
+
 def _mascot_messages(
     message: str,
     history: Optional[list[dict[str, Any]]] = None,
@@ -2329,13 +2360,14 @@ def _mascot_messages(
     facts: Optional[str] = None,
     extra: Optional[str] = None,
 ) -> list[dict[str, str]]:
-    """拼账小幽一轮的 messages：主 prompt → 历史 → 预算口令 → 事实块 → 追问口令 → user。
+    """拼账小幽一轮的 messages：主 prompt → 历史 → 预算口令 → 当前日期 → 事实块 → 追问口令 → user。
 
     v0.16.9：事实块放在预算口令**之后**、user **之前**（离生成点最近的一条 system），
     模型对最后一条 system 的服从度最高；空事实块整条不发，不影响老调用方。
     v0.16.24（Z2）：extra 是「追问口令」——用户在说“还有吗/再给点”时，由 app 侧
     **确定性**算出上一轮已经用过的建议角度，明确要求换一个角度。放在最后一条 system，
     比让模型自己回翻历史更稳。空串/None 整条不发，老调用方一行不用改。
+    v0.18+：当前日期锚点（【当前日期】）固定注入，供相对时间换算与工具 period 参数使用。
     """
     messages: list[dict[str, str]] = [
         {"role": "system", "content": MASCOT_SYSTEM_PROMPT}
@@ -2351,6 +2383,7 @@ def _mascot_messages(
     messages.extend(_mascot_history(history))
     if directive is not None:
         messages.append(directive)
+    messages.append(_mascot_date_message())
     facts_message = _mascot_facts_message(facts)
     if facts_message is not None:
         messages.append(facts_message)

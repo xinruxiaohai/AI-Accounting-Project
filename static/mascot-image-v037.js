@@ -64,9 +64,75 @@
     for (var i = 0; i < nodes.length; i++) injectAvatar(nodes[i]);
   }
 
+  /* ---- 3. 待机动画空闲休眠（v0.18 节能） ----
+   * 待机漂浮 / 呼吸是无限 CSS 动画，页面静止时也会让合成器持续出帧（实测空闲 GPU 占用主要来源）。
+   * 页面静止 IDLE_REST_MS 后给 #fab 挂 is-resting 停在静止姿态（静态观感不变）；
+   * 指针悬停 / 按下 / 聚焦、说话 / 抚摸 / 拖动、切回可见页时立即唤醒并重新计时。 */
+  var IDLE_REST_MS = 5000;
+  var restTimer = 0;
+  var fabWatching = false;
+
+  function fabNode() {
+    return document.getElementById("fab");
+  }
+
+  function fabBusy(fab) {
+    return !!(fab && (fab.classList.contains("is-talking") ||
+      fab.classList.contains("is-petting") ||
+      fab.classList.contains("is-dragging")));
+  }
+
+  function armMascotRest() {
+    window.clearTimeout(restTimer);
+    restTimer = window.setTimeout(function () {
+      var fab = fabNode();
+      if (!fab || document.hidden || fabBusy(fab)) {
+        armMascotRest();
+        return;
+      }
+      fab.classList.add("is-resting");
+    }, IDLE_REST_MS);
+  }
+
+  function wakeMascot() {
+    var fab = fabNode();
+    if (!fab) return;
+    if (fab.classList.contains("is-resting")) {
+      fab.classList.remove("is-resting");
+    }
+    armMascotRest();
+  }
+
+  function bindMascotRest() {
+    if (fabWatching) return;
+    var fab = fabNode();
+    if (!fab) return;
+    fabWatching = true;
+    ["pointerenter", "pointerdown", "focusin"].forEach(function (evt) {
+      fab.addEventListener(evt, wakeMascot, { passive: true });
+    });
+    if (window.MutationObserver) {
+      new MutationObserver(function () {
+        if (fabBusy(fab)) wakeMascot();
+      }).observe(fab, { attributes: true, attributeFilter: ["class"] });
+    }
+    document.addEventListener("visibilitychange", function () {
+      var node = fabNode();
+      if (!node) return;
+      if (document.hidden) {
+        window.clearTimeout(restTimer);
+        node.classList.add("is-resting");
+      } else {
+        wakeMascot();
+      }
+    });
+    armMascotRest();
+  }
+
   function boot() {
     replaceFab();
     scanAvatars(document);
+    bindMascotRest();
     var mo = new MutationObserver(function (mutations) {
       for (var i = 0; i < mutations.length; i++) {
         var m = mutations[i];

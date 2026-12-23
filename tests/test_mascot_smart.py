@@ -1,0 +1,384 @@
+"""v0.18+ 账小幽智能化增强回归：查询能力、新工具、批量确认、多步 Agent、日期锚点。"""
+
+import datetime
+import json
+from unittest.mock import patch
+
+import ai_service
+import mascot_actions
+import database as db
+from conftest import auth, login, make_user
+
+
+def _setup(client, email="mascot_smart@test.local"):
+    user = make_user(email)
+    token = login(client, email)
+    db.set_current_user(user["id"])
+    return user, token
+
+
+def _add(amount=25.0, note="午饭", category="餐饮", day=None, rtype="expense", account=None):
+    when = (day or datetime.date.today().isoformat()) + " 12:00"
+    rid, error = db.add_record(
+        amount, category, note, when,
+        account=account or db.DEFAULT_ACCOUNT, record_type=rtype,
+    )
+    assert error is None, error
+    return rid
+
+
+def _sse_events(raw_text):
+    events = []
+    for block in raw_text.replace("\r\n", "\n").split("\n\n"):
+        name = "message"
+        data_lines = []
+        for line in block.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[5:].strip())
+        if data_lines:
+            try:
+                events.append((name, json.loads("\n".join(data_lines))))
+            except ValueError:
+                pass
+    return events
+
+
+# ---------------- 时间段解析与查询能力 ----------------
+
+def test_period_range_aliases():
+    today = datetime.date(2026, 12, 23)  # 周三
+    assert mascot_actions._period_range("today", today)[:2] == ("2026-12-23", "2026-12-24")
+    assert mascot_actions._period_range("yesterday", today)[:2] == ("2026-12-22", "2026-12-23")
+    assert mascot_actions._period_range("this_week", today)[:2] == ("2026-12-21", "2026-12-28")
+    assert mascot_actions._period_range("last_week", today)[:2] == ("2026-12-14", "2026-12-21")
+    assert mascot_actions._period_range("last_month", today)[:2] == ("2026-11-01", "2026-12-01")
+    assert mascot_actions._period_range("2026-11", today)[:2] == ("2026-11-01", "2026-12-01")
+    assert mascot_actions._period_range("2026", today)[:2] == ("2026-01-01", "2027-01-01")
+    assert mascot_actions._period_range("all", today)[:2] == ("", "")
+
+
+def test_query_records_period_amount_sort_and_full_totals(client):
+    user, _ = _setup(client, "mascot_smart_q1@test.local")
+    last_month = (datetime.date.today().replace(day=1) - datetime.timedelta(days=1))
+    # 上月 3 笔，本月 12 笔（用于验证 limit 截断时合计仍按全量算）
+    _add(120.0, "上月外卖大餐", "餐饮", day=last_month.isoformat())
+    _add(35.0, "上月外卖", "餐饮", day=last_month.isoformat())
+    _add(50.0, "上月地铁", "交通", day=last_month.isoformat())
+    for i in range(12):
+        _add(10.0 + i, "本月午饭%d" % i, "餐饮")
+
+    res = mascot_actions.execute(user["id"], "query_records", {"period": "last_month", "category": "餐饮"})
+    assert res["ok"] is True, res
+    data = res["data"]
+    assert data["total_count"] == 2
+    assert data["expense_total"] == 155.0
+    # 默认按日期倒序
+    assert data["records"][0]["date"] >= data["records"][1]["date"]
+
+    res = mascot_actions.execute(user["id"], "query_records", {"period": "last_month", "min_amount": 100})
+    assert res["data"]["total_count"] == 1
+    assert res["data"]["records"][0]["amount"] == 120.0
+
+    res = mascot_actions.execute(user["id"], "query_records", {"period": "last_month", "max_amount": 40})
+    assert res["data"]["total_count"] == 1
+    assert res["data"]["records"][0]["amount"] == 35.0
+
+    res = mascot_actions.execute(user["id"], "query_records", {"limit": 5, "sort": "amount_desc"})
+    data = res["data"]
+    assert data["count"] == 5 and data["truncated"] is True
+    assert data["total_count"] == 15
+    assert data["expense_total"] == round(120 + 35 + 50 + sum(10 + i for i in range(12)), 2)
+    assert data["records"][0]["amount"] == 120.0
+
+    bad = mascot_actions.execute(user["id"], "query_records", {"period": "not-a-period"})
+    assert bad["ok"] is False and "period" in bad["message"]
+    bad = mascot_actions.execute(user["id"], "query_records", {"min_amount": 50, "max_amount": 10})
+    assert bad["ok"] is False
+
+
+def test_category_filter_includes_subcategories(client):
+    user, _ = _setup(client, "mascot_smart_c1@test.local")
+    last_month = (datetime.date.today().replace(day=1) - datetime.timedelta(days=1)).isoformat()
+    _add(88.0, "上月外卖", "外卖", day=last_month)
+    _add(20.0, "上月三餐", "三餐", day=last_month)
+    _add(50.0, "上月地铁", "公交地铁", day=last_month)
+
+    # 按一级分类「餐饮」筛选时，要包含子分类 外卖/三餐 的账单
+    res = mascot_actions.execute(user["id"], "query_records", {"period": "last_month", "category": "餐饮"})
+    assert res["ok"] is True
+    assert res["data"]["total_count"] == 2 and res["data"]["expense_total"] == 108.0
+
+    res = mascot_actions.execute(user["id"], "get_summary", {"period": "last_month", "category": "餐饮"})
+    assert res["data"]["expense"] == 108.0 and res["data"]["counts"]["expense"] == 2
+
+    res = mascot_actions.execute(user["id"], "query_records", {"period": "last_month", "category": "外卖"})
+    assert res["data"]["total_count"] == 1 and res["data"]["records"][0]["amount"] == 88.0
+
+
+def test_get_summary_period_category_and_range(client):
+    user, _ = _setup(client, "mascot_smart_q2@test.local")
+    last_month = datetime.date.today().replace(day=1) - datetime.timedelta(days=1)
+    _add(80.0, "上月餐饮", "餐饮", day=last_month.isoformat())
+    _add(20.0, "上月交通", "交通", day=last_month.isoformat())
+    _add(30.0, "本月餐饮", "餐饮")
+
+    res = mascot_actions.execute(user["id"], "get_summary", {"period": "last_month"})
+    assert res["ok"] is True and res["data"]["expense"] == 100.0
+    assert res["data"]["net"] == -100.0
+    assert len(res["data"]["top_expense_categories"]) == 2
+
+    res = mascot_actions.execute(user["id"], "get_summary", {"period": "last_month", "category": "餐饮"})
+    assert res["data"]["expense"] == 80.0
+    assert res["data"]["counts"]["expense"] == 1
+
+    res = mascot_actions.execute(user["id"], "get_summary", {
+        "start_date": last_month.isoformat(), "end_date": last_month.isoformat(),
+    })
+    assert res["data"]["expense"] == 100.0
+
+    bad = mascot_actions.execute(user["id"], "get_summary", {"start_date": "2026-13-01"})
+    assert bad["ok"] is False
+
+
+# ---------------- 新工具：预算修改 / 周期账单 / 报销 / 批量修改 ----------------
+
+def test_update_budget_confirm_then_force(client):
+    user, _ = _setup(client, "mascot_smart_b1@test.local")
+    assert mascot_actions.execute(user["id"], "set_budget", {"amount": 3000})["ok"] is True
+    period = datetime.date.today().strftime("%Y-%m")
+    budget = db.list_budgets(user["id"], period)[0]
+
+    pending = mascot_actions.execute(user["id"], "update_budget", {"budget_id": budget["id"], "amount": 3500})
+    assert pending["ok"] is True
+    assert pending["needs_confirm"]["tool"] == "update_budget"
+    assert pending["needs_confirm"]["params"] == {"budget_id": budget["id"], "amount": 3500.0}
+    assert db.get_budget(user["id"], budget["id"])["amount"] == 3000.0
+
+    done = mascot_actions.execute(
+        user["id"], "update_budget", pending["needs_confirm"]["params"], force=True
+    )
+    assert done["ok"] is True and done["refresh"] is True
+    assert db.get_budget(user["id"], budget["id"])["amount"] == 3500.0
+
+
+def test_create_and_delete_recurring(client):
+    user, _ = _setup(client, "mascot_smart_r1@test.local")
+    res = mascot_actions.execute(user["id"], "create_recurring", {
+        "name": "房租", "amount": 2500, "record_type": "expense",
+        "day_of_month": 15, "category": "餐饮", "note": "每月房租",
+    })
+    assert res["ok"] is True and res["refresh"] is True, res
+    templates = db.list_recurring_templates(user_id=user["id"])
+    assert len(templates) == 1 and templates[0]["name"] == "房租"
+    tid = templates[0]["id"]
+
+    listed = mascot_actions.execute(user["id"], "list_recurring", {})
+    assert listed["data"]["templates"][0]["id"] == tid
+
+    pending = mascot_actions.execute(user["id"], "delete_recurring", {"template_id": tid})
+    assert pending["ok"] is True and pending["needs_confirm"]["tool"] == "delete_recurring"
+    assert len(db.list_recurring_templates(user_id=user["id"])) == 1
+
+    done = mascot_actions.execute(
+        user["id"], "delete_recurring", pending["needs_confirm"]["params"], force=True
+    )
+    assert done["ok"] is True
+    assert db.list_recurring_templates(user_id=user["id"]) == []
+
+
+def test_batch_update_records_confirm_then_force(client):
+    user, _ = _setup(client, "mascot_smart_bt@test.local")
+    r1 = _add(120.0, "外卖一", "餐饮")
+    r2 = _add(150.0, "外卖二", "餐饮")
+    r3 = _add(30.0, "外卖三", "餐饮")
+
+    pending = mascot_actions.execute(user["id"], "batch_update_records", {
+        "record_ids": [r1, r2], "category": "交通", "note": "超100外卖",
+    })
+    assert pending["ok"] is True
+    assert pending["needs_confirm"]["tool"] == "batch_update_records"
+    assert pending["needs_confirm"]["params"]["record_ids"] == [r1, r2]
+    assert db.get_record(r1)["category"] == "餐饮"  # 未确认不改
+
+    done = mascot_actions.execute(
+        user["id"], "batch_update_records", pending["needs_confirm"]["params"], force=True
+    )
+    assert done["ok"] is True and done["data"]["count"] == 2
+    assert db.get_record(r1)["category"] == "交通" and db.get_record(r1)["note"] == "超100外卖"
+    assert db.get_record(r2)["category"] == "交通"
+    assert db.get_record(r3)["category"] == "餐饮"
+
+    bad = mascot_actions.execute(user["id"], "batch_update_records", {"record_ids": [], "category": "交通"})
+    assert bad["ok"] is False
+    bad = mascot_actions.execute(user["id"], "batch_update_records", {"record_ids": [99999], "category": "交通"})
+    assert bad["ok"] is False
+    bad = mascot_actions.execute(user["id"], "batch_update_records", {"record_ids": [r1], "category": "不存在的分类"})
+    assert bad["ok"] is False and "找不到分类" in bad["message"]
+
+
+def test_reimburse_record_confirm_then_force(client):
+    user, _ = _setup(client, "mascot_smart_rb@test.local")
+    contact, error = db.create_contact("公司财务")
+    assert error is None, error
+    rid = _add(200.0, "出差打车", "交通")
+    ok, error = db.set_record_reimbursement(
+        rid, True, contact_id=contact["id"], total_reimbursement=200, reimbursed_amount=0
+    )
+    assert ok and error is None, error
+    before = db.get_statistics(user_id=user["id"])["balance_total"]
+
+    pending = mascot_actions.execute(user["id"], "reimburse_record", {"record_id": rid, "account": "现金"})
+    assert pending["ok"] is True and pending["needs_confirm"]["tool"] == "reimburse_record"
+    assert db.get_record(rid)["reimbursed_amount"] == 0
+
+    done = mascot_actions.execute(
+        user["id"], "reimburse_record", pending["needs_confirm"]["params"], force=True
+    )
+    assert done["ok"] is True and done["refresh"] is True, done
+    assert db.get_record(rid)["reimbursed_amount"] == 200.0
+    assert db.get_statistics(user_id=user["id"])["balance_total"] == round(before + 200.0, 2)
+
+    # 未开启报销的账单不能报销
+    plain = _add(10.0, "普通支出", "餐饮")
+    res = mascot_actions.execute(user["id"], "reimburse_record", {"record_id": plain})
+    assert res["ok"] is False
+
+
+def test_tool_specs_cover_new_tools_and_confirm_set():
+    names = {spec["function"]["name"] for spec in mascot_actions.TOOL_SPECS}
+    for name in ("update_budget", "create_recurring", "delete_recurring", "reimburse_record", "batch_update_records"):
+        assert name in names
+    for name in ("update_budget", "delete_recurring", "reimburse_record", "batch_update_records"):
+        assert name in mascot_actions.CONFIRM_TOOLS
+
+
+# ---------------- 日期锚点与失败反馈 ----------------
+
+def test_mascot_messages_injects_current_date():
+    messages = ai_service._mascot_messages("上个月外卖花了多少")
+    date_msgs = [
+        m["content"] for m in messages
+        if m["role"] == "system" and m["content"].startswith("【当前日期】")
+    ]
+    assert len(date_msgs) == 1
+    today = datetime.date.today()
+    assert today.isoformat() in date_msgs[0]
+    assert today.strftime("%Y-%m") in date_msgs[0]
+    assert ai_service._mascot_date_message(datetime.datetime(2026, 12, 23).date())["content"].count("2026-11") == 1
+
+
+def test_record_candidate_excludes_recurring_and_operations():
+    import app as app_module
+    assert app_module._mascot_record_candidate("记一笔午餐 25") is True
+    assert app_module._mascot_record_candidate("昨天打车花了 18 块") is True
+    assert app_module._mascot_record_candidate("新建一个周期账单，每月15号交房租2500") is False
+    assert app_module._mascot_record_candidate("把上个月房租2500改成2000") is False
+    assert app_module._mascot_record_candidate("先查一下最近一笔，然后把它改成 30 块") is False
+    assert app_module._mascot_record_candidate("把本月餐饮预算设为 1500") is False
+
+
+def test_facts_include_account_list(client):
+    import app as app_module
+    user, _ = _setup(client, "mascot_smart_f1@test.local")
+    mascot_actions.execute(user["id"], "create_account", {"name": "招商银行", "balance": 1000})
+    facts = app_module._mascot_facts(str(user["id"]))
+    assert facts is not None
+    assert "账户（共" in facts and "招商银行" in facts
+
+
+def test_tool_failure_result_has_hint():
+    payload = mascot_actions.result_for_model({"ok": False, "message": "找不到编号 999 的账单"})
+    assert payload["ok"] is False
+    assert "hint" in payload and "重试" in payload["hint"]
+    ok_payload = mascot_actions.result_for_model({"ok": True, "message": "好了"})
+    assert "hint" not in ok_payload
+
+
+def test_result_for_model_trims_records_but_keeps_totals():
+    records = [
+        {"id": i, "date": "2026-12-01 12:00", "type": "expense", "amount": 10.0,
+         "category": "餐饮", "account": "现金", "to_account": "", "note": "午饭"}
+        for i in range(30)
+    ]
+    payload = mascot_actions.result_for_model({
+        "ok": True, "message": "找到 30 笔",
+        "data": {
+            "count": 30, "total_count": 30, "expense_total": 300.0, "income_total": 0.0,
+            "truncated": False, "records": records,
+        },
+    })
+    assert isinstance(payload["data"], dict)
+    assert payload["data"]["total_count"] == 30
+    assert payload["data"]["expense_total"] == 300.0
+    assert payload["data"]["truncated"] is True
+    assert 0 < len(payload["data"]["records"]) < 30
+    assert payload["data"]["count"] == len(payload["data"]["records"])
+
+
+# ---------------- Agent 多步 / 错误回传 ----------------
+
+def test_stream_agent_multistep_query_then_update_confirm(client):
+    user, token = _setup(client, "mascot_smart_a1@test.local")
+    rid = _add(25.0, "午饭")
+    first = {
+        "content": "我先查一下最近一笔。",
+        "tool_calls": [{"id": "c1", "name": "query_records", "arguments": json.dumps({"limit": 1})}],
+        "model": "glm-4.5-flash",
+    }
+    second = {
+        "content": "",
+        "tool_calls": [{"id": "c2", "name": "update_record", "arguments": json.dumps({"record_id": rid, "amount": 30})}],
+        "model": "glm-4.5-flash",
+    }
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", side_effect=[first, second]
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "先查一下最近一笔，然后把它改成 30 块"},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    assert mocked.call_count == 2
+    # 第二次调用时，模型能看到第一次查询结果里的 record id
+    second_messages = mocked.call_args_list[1][0][0]
+    tool_msgs = [m for m in second_messages if m.get("role") == "tool"]
+    assert tool_msgs and str(rid) in tool_msgs[0]["content"]
+    events = _sse_events(raw)
+    confirm = dict(events)["confirm"]
+    assert confirm["tool"] == "update_record"
+    assert confirm["params"] == {"record_id": rid, "amount": 30.0}
+    assert "确认" in dict(events)["done"]["full"]
+    assert db.get_record(rid)["amount"] == 25.0  # 未确认不改
+
+
+def test_stream_agent_tool_error_fed_back_to_model(client):
+    user, token = _setup(client, "mascot_smart_a2@test.local")
+    first = {
+        "content": "",
+        "tool_calls": [{"id": "c1", "name": "delete_record", "arguments": json.dumps({"record_id": 99999})}],
+        "model": "glm-4.5-flash",
+    }
+    second = {"content": "没找到编号 99999 的账单，是不是记错编号了？", "tool_calls": [], "model": "glm-4.5-flash"}
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", side_effect=[first, second]
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "把编号 99999 的账单删掉"},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    assert mocked.call_count == 2
+    tool_msg = [m for m in mocked.call_args_list[1][0][0] if m.get("role") == "tool"][0]
+    payload = json.loads(tool_msg["content"])
+    assert payload["ok"] is False
+    assert "99999" in payload["message"]
+    assert "hint" in payload
+    events = _sse_events(raw)
+    assert "confirm" not in [e[0] for e in events]
+    assert "99999" in dict(events)["done"]["full"]

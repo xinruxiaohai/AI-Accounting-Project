@@ -11,7 +11,7 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.17";
+const CACHE_NAME = "ai-accounting-v0.17-perf1";
 const CACHE_PREFIX = "ai-accounting-";
 const ASSET_VERSION = "0.17";
 const PRECACHE_URLS = [
@@ -19,7 +19,7 @@ const PRECACHE_URLS = [
   "/manifest.json",
   "/manifest.json?v=" + ASSET_VERSION,
   "/static/style.css",
-  "/static/style.css?v=" + ASSET_VERSION,
+  "/static/style.css?v=" + ASSET_VERSION + "-perf1",
   "/static/v0142.css",
   "/static/v0142.css?v=" + ASSET_VERSION,
   "/static/v0143.css",
@@ -52,18 +52,20 @@ const PRECACHE_URLS = [
   "/static/surface-refinement.css?v=1",
   "/static/chat-polish.css?v=3",
   "/static/onboarding-v036.js?v=" + ASSET_VERSION + "-notice1",
-  "/static/script.js?v=" + ASSET_VERSION + "&ui=release-01658",
+  "/static/script.js?v=" + ASSET_VERSION + "-perf1&ui=release-01658",
   "/static/settings-layout-preview.css?v=3",
   "/static/profile-launcher.css?v=1",
   "/static/about-version.js?v=2",
   "/static/access-guard.js?v=" + ASSET_VERSION,
-  "/static/charts-v013.js?v=" + ASSET_VERSION,
-  "/static/invest-v0133.js?v=" + ASSET_VERSION,
+  // v0.17.2（性能）：首页图表改用轻量迷你图表（进预缓存）；ECharts 改为按需加载，不进预缓存
+  "/static/mini-charts-v039.js?v=" + ASSET_VERSION + "-perf1",
+  "/static/charts-v013.js?v=" + ASSET_VERSION + "-perf1",
+  "/static/invest-v0133.js?v=" + ASSET_VERSION + "-perf1",
+  "/static/mobile-viz-v036.js?v=" + ASSET_VERSION + "-perf1",
   "/static/vendor/bootstrap.min.css",
   "/static/vendor/bootstrap.bundle.min.js",
-  // v0.17.1：math.min.js（677 KB）改为输入公式时按需加载，不进预缓存；
-  // 首次用到后由 fetch 处理器运行时缓存，之后离线也可用。
-  "/static/vendor/echarts.min.js",
+  // v0.17.2：echarts.min.js（约 1 MB）只在进入图表页 / 投资 K 线时由 ensureEcharts()
+  // 动态注入，不进预缓存；首次加载后由 fetch 处理器运行时缓存，之后离线也可用。
   "/static/vendor/sortable.min.js",
   "/static/images/logo-main.png",
   "/static/images/logo-main.png?v=" + ASSET_VERSION,

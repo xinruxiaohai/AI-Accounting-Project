@@ -3225,7 +3225,7 @@ function investKlineBindZoomLabelSync(chart) {
   });
 }
 
-function investKlineRender(payload) {
+async function investKlineRender(payload) {
   const wrap = document.getElementById("invest-kline-chart-wrap");
   if (!wrap) {
     return;
@@ -3243,6 +3243,19 @@ function investKlineRender(payload) {
     // 弹窗还没展开（宽度 0）时先存着，shown.bs.modal 里再画
     investKline.pending = payload;
     return;
+  }
+  // v0.17.2（性能）：ECharts 按需加载，弹窗展开后再等库就绪
+  if (!window.echarts && typeof window.ensureEcharts === "function") {
+    try {
+      await window.ensureEcharts();
+    } catch (error) {
+      investKlineShowState("error", "图表库未加载，请刷新页面重试");
+      return;
+    }
+    // 等待期间弹窗关闭或已切到别的标的 / 周期：丢弃这次旧渲染
+    if (!investKline.visible || investKline.payload !== payload) {
+      return;
+    }
   }
   const chart = investKlineChartInit();
   if (!chart) {

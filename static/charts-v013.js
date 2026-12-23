@@ -4104,6 +4104,15 @@
       body.innerHTML = '<tr><td colspan="4" class="empty-cell">正在加载…</td></tr>';
     }
     try {
+      // v0.17.2（性能）：ECharts 改为按需加载（首页不再同步引入 1 MB 库），
+      // 进入图表页先等库就绪；加载失败时下面各图表函数仍按原逻辑跳过，不阻塞摘要表
+      if (!window.echarts && typeof window.ensureEcharts === "function") {
+        try {
+          await window.ensureEcharts();
+        } catch (error) {
+          /* 图表库加载失败：摘要与人格照常渲染 */
+        }
+      }
       var records = await loadRecords(force);
       if (!records.length) {
         pageState.records = records;

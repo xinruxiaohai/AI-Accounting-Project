@@ -146,16 +146,31 @@
   }
 
   function instanceOf(id) {
-    var echarts = window.echarts;
     var el = document.getElementById(id);
-    if (!echarts || typeof echarts.getInstanceByDom !== "function" || !el) {
+    if (!el) {
       return null;
     }
-    try {
-      return echarts.getInstanceByDom(el);
-    } catch (error) {
-      return null;
+    var echarts = window.echarts;
+    if (echarts && typeof echarts.getInstanceByDom === "function") {
+      try {
+        var real = echarts.getInstanceByDom(el);
+        if (real) {
+          return real;
+        }
+      } catch (error) {
+        /* 继续尝试首页迷你图表实例 */
+      }
     }
+    // v0.17.2（性能）：首页图表改为轻量 Canvas 迷你图表，同样接管 setOption 做手机端字号覆盖
+    var mini = window.__zhzMiniCharts;
+    if (mini && typeof mini.getInstanceByDom === "function") {
+      try {
+        return mini.getInstanceByDom(el);
+      } catch (error) {
+        return null;
+      }
+    }
+    return null;
   }
 
   var pollTimer = 0;
@@ -273,6 +288,8 @@
       ensurePoll();
       scan();
     });
+    // v0.17.2：真实 ECharts 按需加载完成后重扫一次（投资 K 线 / 图表页等新实例）
+    window.addEventListener("echarts-ready", scan);
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", scan);
     }

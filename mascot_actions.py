@@ -61,6 +61,82 @@ def _period(value: Any) -> str:
     return datetime.date.today().strftime("%Y-%m")
 
 
+def _date_arg(value: Any, field: str) -> str:
+    """校验 YYYY-MM-DD 日期参数；空值返回空串。"""
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ActionError("%s 格式应为 YYYY-MM-DD" % field)
+    try:
+        datetime.date.fromisoformat(text)
+    except ValueError:
+        raise ActionError("%s 不是有效日期" % field)
+    return text
+
+
+def _period_range(period: Any, today: Optional[datetime.date] = None) -> tuple[str, str, str]:
+    """把 period 快捷值 / YYYY-MM / YYYY 解析成 [start, end) 区间 + 中文标签。
+
+    all / 空 → ("", "", "全部时间")。非法值抛 ActionError（文案直接给模型纠错）。
+    """
+    today = today or datetime.date.today()
+    raw = str(period or "").strip()
+    key = raw.lower()
+    if key in ("", "all", "全部", "全部时间"):
+        return "", "", "全部时间"
+    first = today.replace(day=1)
+    next_month = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
+    if key in ("today", "今天", "今日"):
+        start, end, label = today, today + datetime.timedelta(days=1), today.isoformat()
+    elif key in ("yesterday", "昨天", "昨日"):
+        start = today - datetime.timedelta(days=1)
+        start, end, label = start, today, start.isoformat()
+    elif key in ("this_week", "本周", "这周", "本星期"):
+        start = today - datetime.timedelta(days=today.weekday())
+        end = start + datetime.timedelta(days=7)
+        label = "%s ~ %s" % (start.isoformat(), (end - datetime.timedelta(days=1)).isoformat())
+    elif key in ("last_week", "上周", "上星期"):
+        this_monday = today - datetime.timedelta(days=today.weekday())
+        start = this_monday - datetime.timedelta(days=7)
+        end = this_monday
+        label = "%s ~ %s" % (start.isoformat(), (end - datetime.timedelta(days=1)).isoformat())
+    elif key in ("this_month", "month", "本月", "这个月"):
+        start, end, label = first, next_month, today.strftime("%Y-%m")
+    elif key in ("last_month", "上月", "上个月"):
+        end = first
+        start = (first - datetime.timedelta(days=1)).replace(day=1)
+        label = start.strftime("%Y-%m")
+    elif key in ("this_year", "year", "今年", "本年"):
+        start = today.replace(month=1, day=1)
+        end = today.replace(year=today.year + 1, month=1, day=1)
+        label = "%d 年" % today.year
+    elif key in ("last_year", "去年"):
+        start = today.replace(year=today.year - 1, month=1, day=1)
+        end = today.replace(month=1, day=1)
+        label = "%d 年" % (today.year - 1)
+    elif re.fullmatch(r"\d{4}-\d{2}", raw):
+        year, month = int(raw[:4]), int(raw[5:7])
+        if not (1970 <= year <= 2999 and 1 <= month <= 12):
+            raise ActionError("period 里的年月不合法：%s" % raw)
+        start = datetime.date(year, month, 1)
+        end = datetime.date(year + 1, 1, 1) if month == 12 else datetime.date(year, month + 1, 1)
+        label = raw
+    elif re.fullmatch(r"\d{4}", raw):
+        year = int(raw)
+        if not (1970 <= year <= 2999):
+            raise ActionError("period 里的年份不合法：%s" % raw)
+        start = datetime.date(year, 1, 1)
+        end = datetime.date(year + 1, 1, 1)
+        label = "%d 年" % year
+    else:
+        raise ActionError(
+            "period 只能是 today / yesterday / this_week / last_week / this_month / "
+            "last_month / this_year / last_year / all / YYYY-MM / YYYY"
+        )
+    return start.isoformat(), end.isoformat(), label
+
+
 def _num(value: Any, field: str, minimum: Optional[float] = None) -> float:
     if isinstance(value, bool) or value is None or value == "":
         raise ActionError("%s 不能为空" % field)
@@ -130,6 +206,32 @@ def _find_category(uid: int, name: Any, ctype: Optional[str] = None) -> Optional
     return None
 
 
+def _category_scope(uid: int, name: Any, ctype: Optional[str] = None) -> Optional[tuple[list[int], list[str], str]]:
+    """分类筛选范围：命中一级分类时连同它的二级子分类一起返回 (ids, names, 规范名)。
+
+    账单的 category 可能是子分类名（如「外卖」），用户/模型按一级分类「餐饮」筛选时
+    必须把子分类一起算进去，否则会得到 0 条。找不到返回 None（调用方回落 LIKE）。
+    """
+    cat = _find_category(uid, name, ctype)
+    if not cat:
+        return None
+    rows = _categories_flat(uid)
+    ids = [int(cat["id"])]
+    names = [str(cat.get("name") or "")]
+    if cat.get("parent_id") is None:
+        for row in rows:
+            if row.get("parent_id") == cat.get("id") and row.get("id") not in ids:
+                ids.append(int(row["id"]))
+                names.append(str(row.get("name") or ""))
+    return ids, names, str(cat.get("name") or "")
+
+
+def _category_clause(ids: list[int], names: list[str]) -> tuple[str, list[Any]]:
+    id_marks = ",".join("?" for _ in ids)
+    name_marks = ",".join("?" for _ in names)
+    return "(category_id IN (%s) OR category IN (%s))" % (id_marks, name_marks), ids + names
+
+
 def _accounts(uid: int) -> list[dict]:
     return database.list_accounts() or []
 
@@ -177,10 +279,38 @@ def _tool_query_records(uid: int, args: dict) -> dict:
         raise ActionError("type 只能是 expense / income / transfer")
     category = _text(args.get("category"), "category", max_len=30)
     account = _text(args.get("account"), "account", max_len=40)
-    start_date = _text(args.get("start_date"), "start_date", max_len=10)
-    end_date = _text(args.get("end_date"), "end_date", max_len=10)
+    period = _text(args.get("period"), "period", max_len=16)
+    start_date = _date_arg(args.get("start_date"), "start_date")
+    end_date = _date_arg(args.get("end_date"), "end_date")
+    if period:
+        p_start, p_end, _p_label = _period_range(period)
+        if p_start and not start_date:
+            start_date = p_start
+        if p_end and not end_date:
+            end_date = (datetime.date.fromisoformat(p_end) - datetime.timedelta(days=1)).isoformat()
+    if start_date and end_date and start_date > end_date:
+        raise ActionError("start_date 不能晚于 end_date")
+    min_amount = (
+        _num(args.get("min_amount"), "min_amount", minimum=0)
+        if args.get("min_amount") not in (None, "") else None
+    )
+    max_amount = (
+        _num(args.get("max_amount"), "max_amount", minimum=0)
+        if args.get("max_amount") not in (None, "") else None
+    )
+    if min_amount is not None and max_amount is not None and min_amount > max_amount:
+        raise ActionError("min_amount 不能大于 max_amount")
     limit = _int(args.get("limit"), "limit", minimum=1) if args.get("limit") not in (None, "") else 10
     limit = min(limit, 50)
+    sort = _text(args.get("sort"), "sort", max_len=12) or "date_desc"
+    order_by = {
+        "date_desc": "date DESC, id DESC",
+        "date_asc": "date ASC, id ASC",
+        "amount_desc": "amount DESC, id DESC",
+        "amount_asc": "amount ASC, id DESC",
+    }.get(sort)
+    if not order_by:
+        raise ActionError("sort 只能是 date_desc / date_asc / amount_desc / amount_asc")
 
     conn = database.get_conn()
     try:
@@ -190,104 +320,151 @@ def _tool_query_records(uid: int, args: dict) -> dict:
             where.append("type = ?")
             params.append(rtype)
         if category:
-            cat = _find_category(uid, category)
-            if cat:
-                where.append("(category_id = ? OR category = ?)")
-                params.extend([cat["id"], cat["name"]])
+            scope = _category_scope(uid, category)
+            if scope:
+                clause, clause_params = _category_clause(scope[0], scope[1])
+                where.append(clause)
+                params.extend(clause_params)
             else:
                 where.append("category LIKE ?")
                 params.append("%" + category + "%")
         if account:
+            acc = _find_account(uid, account)
+            acc_name = acc["name"] if acc else account
             where.append("(account = ? OR (type = 'transfer' AND to_account = ?))")
-            params.extend([account, account])
+            params.extend([acc_name, acc_name])
         if keyword:
             where.append("(note LIKE ? OR category LIKE ? OR account LIKE ? OR to_account LIKE ?)")
             like = "%" + keyword + "%"
             params.extend([like, like, like, like])
         if start_date:
             where.append("substr(date, 1, 10) >= ?")
-            params.append(start_date[:10])
+            params.append(start_date)
         if end_date:
             where.append("substr(date, 1, 10) <= ?")
-            params.append(end_date[:10])
+            params.append(end_date)
+        if min_amount is not None:
+            where.append("amount >= ?")
+            params.append(min_amount)
+        if max_amount is not None:
+            where.append("amount <= ?")
+            params.append(max_amount)
+        where_sql = " AND ".join(where)
+        # 合计按**全部命中记录**统计（不受 limit 截断），避免「上个月外卖花了多少」只算前 10 笔
+        agg = conn.execute(
+            "SELECT COUNT(*) AS cnt, "
+            "  COALESCE(SUM(CASE WHEN type = 'expense' THEN amount ELSE 0 END), 0) AS exp, "
+            "  COALESCE(SUM(CASE WHEN type = 'income' THEN amount ELSE 0 END), 0) AS inc "
+            "FROM records WHERE " + where_sql,
+            params,
+        ).fetchone()
+        total_count = int(agg["cnt"] or 0)
+        expense_total = round(float(agg["exp"] or 0), 2)
+        income_total = round(float(agg["inc"] or 0), 2)
         sql = (
             "SELECT id, date, type, amount, category, account, to_account, note "
-            "  FROM records WHERE " + " AND ".join(where) + " ORDER BY id DESC LIMIT ?"
+            "  FROM records WHERE " + where_sql + " ORDER BY " + order_by + " LIMIT ?"
         )
-        params.append(limit)
-        rows = conn.execute(sql, params).fetchall()
+        rows = conn.execute(sql, params + [limit]).fetchall()
     finally:
         conn.close()
 
     records = []
-    expense_total = 0.0
-    income_total = 0.0
     for row in rows:
         item = dict(row)
         item["date"] = str(item.get("date") or "")[:16]
         item["amount"] = round(float(item.get("amount") or 0), 2)
         item["note"] = str(item.get("note") or "")[:40]
-        if item.get("type") == "expense":
-            expense_total += item["amount"]
-        elif item.get("type") == "income":
-            income_total += item["amount"]
         records.append(item)
 
     if not records:
-        return {"ok": True, "message": "没有找到符合条件的账单", "data": {"count": 0, "records": []}, "refresh": False}
-    message = "找到 %d 笔账单（支出合计 %s，收入合计 %s）" % (
-        len(records), _money(expense_total), _money(income_total)
-    )
-    return {"ok": True, "message": message, "data": {"count": len(records), "records": records}, "refresh": False}
+        return {
+            "ok": True,
+            "message": "没有找到符合条件的账单",
+            "data": {"count": 0, "total_count": 0, "expense_total": 0.0, "income_total": 0.0,
+                     "truncated": False, "records": []},
+            "refresh": False,
+        }
+    if total_count > len(records):
+        message = "找到共 %d 笔账单（支出合计 %s，收入合计 %s），这里列出 %d 笔" % (
+            total_count, _money(expense_total), _money(income_total), len(records)
+        )
+    else:
+        message = "找到 %d 笔账单（支出合计 %s，收入合计 %s）" % (
+            total_count, _money(expense_total), _money(income_total)
+        )
+    return {
+        "ok": True,
+        "message": message,
+        "data": {
+            "count": len(records),
+            "total_count": total_count,
+            "expense_total": expense_total,
+            "income_total": income_total,
+            "truncated": total_count > len(records),
+            "records": records,
+        },
+        "refresh": False,
+    }
 
 
 def _tool_get_summary(uid: int, args: dict) -> dict:
     period = _text(args.get("period"), "period", max_len=16) or "this_month"
-    today = datetime.date.today()
-    start = end = None
-    label = "全部时间"
-    if period in ("this_month", "month", "本月"):
-        start = today.replace(day=1).isoformat()
-        nxt = (today.replace(day=28) + datetime.timedelta(days=4)).replace(day=1)
-        end = nxt.isoformat()
-        label = today.strftime("%Y-%m")
-    elif period in ("last_month", "上月", "上个月"):
-        first = today.replace(day=1)
-        prev_last = first - datetime.timedelta(days=1)
-        start = prev_last.replace(day=1).isoformat()
-        end = first.isoformat()
-        label = prev_last.strftime("%Y-%m")
-    elif period in ("this_year", "year", "今年"):
-        start = today.replace(month=1, day=1).isoformat()
-        end = today.replace(year=today.year + 1, month=1, day=1).isoformat()
-        label = "%d 年" % today.year
-    elif period == "all":
-        pass
-    elif len(period) == 7 and period[4] == "-":
-        start = period + "-01"
-        year, month = int(period[:4]), int(period[5:7])
-        end = "%04d-%02d-01" % (year + 1, 1) if month == 12 else "%04d-%02d-01" % (year, month + 1)
-        label = period
+    start_date = _date_arg(args.get("start_date"), "start_date")
+    end_date = _date_arg(args.get("end_date"), "end_date")
+    if start_date and end_date and start_date > end_date:
+        raise ActionError("start_date 不能晚于 end_date")
+    if start_date or end_date:
+        # 显式给了日期区间就以日期为准，缺的一侧不设限（不再套用默认 period）
+        start = start_date
+        end = (datetime.date.fromisoformat(end_date) + datetime.timedelta(days=1)).isoformat() if end_date else ""
+        label = "%s 至 %s" % (
+            start_date or "最早", end_date or datetime.date.today().isoformat()
+        )
     else:
-        raise ActionError("period 只能是 this_month / last_month / this_year / all / YYYY-MM")
+        start, end, label = _period_range(period)
+
+    category = _text(args.get("category"), "category", max_len=30)
+    account = _text(args.get("account"), "account", max_len=40)
 
     conn = database.get_conn()
     try:
         where = ["user_id = ?", "deleted_at IS NULL", "type IN ('income', 'expense')",
                  "(exclude_from_stats IS NULL OR exclude_from_stats = 0)"]
         params: list[Any] = [uid]
-        if start and end:
-            where.append("date >= ? AND date < ?")
-            params.extend([start, end])
+        if start:
+            where.append("substr(date, 1, 10) >= ?")
+            params.append(start)
+        if end:
+            where.append("substr(date, 1, 10) < ?")
+            params.append(end)
+        if category:
+            scope = _category_scope(uid, category)
+            if scope:
+                clause, clause_params = _category_clause(scope[0], scope[1])
+                where.append(clause)
+                params.extend(clause_params)
+                label = "%s · 分类「%s」" % (label, scope[2])
+            else:
+                where.append("category LIKE ?")
+                params.append("%" + category + "%")
+                label = "%s · 分类「%s」" % (label, category)
+        if account:
+            acc = _find_account(uid, account)
+            acc_name = acc["name"] if acc else account
+            where.append("account = ?")
+            params.append(acc_name)
+            label = "%s · 账户「%s」" % (label, acc_name)
+        where_sql = " AND ".join(where)
         rows = conn.execute(
             "SELECT type, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt FROM records WHERE "
-            + " AND ".join(where) + " GROUP BY type",
+            + where_sql + " GROUP BY type",
             params,
         ).fetchall()
         cat_rows = conn.execute(
             "SELECT category, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS cnt FROM records WHERE "
-            + " AND ".join(where + ["type = 'expense'"])
-            + " GROUP BY category ORDER BY total DESC LIMIT 5",
+            + where_sql + " AND type = 'expense'"
+            + " GROUP BY category ORDER BY total DESC LIMIT 8",
             params,
         ).fetchall()
     finally:
@@ -308,6 +485,7 @@ def _tool_get_summary(uid: int, args: dict) -> dict:
     ]
     stats = database.get_statistics(user_id=uid) or {}
     balance_total = round(float(stats.get("balance_total") or 0), 2)
+    net = round(income - expense, 2)
 
     parts = ["%s：收入 %s，支出 %s（%d 笔）" % (label, _money(income), _money(expense), counts["expense"])]
     if top_categories:
@@ -320,8 +498,11 @@ def _tool_get_summary(uid: int, args: dict) -> dict:
         "message": "；".join(parts),
         "data": {
             "period": label,
+            "start_date": start,
+            "end_date": end,
             "income": income,
             "expense": expense,
+            "net": net,
             "counts": counts,
             "top_expense_categories": top_categories,
             "balance_total": balance_total,
@@ -472,10 +653,26 @@ def _tool_list_investments(uid: int, args: dict) -> dict:
 
 def _tool_list_recurring(uid: int, args: dict) -> dict:
     templates = database.list_recurring_templates(user_id=uid) or []
+    items = [{
+        "id": t.get("id"),
+        "name": t.get("name"),
+        "record_type": t.get("record_type"),
+        "amount": t.get("amount"),
+        "day_of_month": t.get("day_of_month"),
+        "account": t.get("account"),
+        "note": t.get("note"),
+        "is_active": bool(t.get("is_active")),
+        "last_posted_at": t.get("last_posted_at"),
+    } for t in templates[:30]]
+    message = "共 %d 个周期账单模板" % len(items)
+    if items:
+        message += "：" + "、".join(
+            "%s(每月%s号 %s)" % (i["name"], i["day_of_month"], _money(i["amount"])) for i in items[:5]
+        )
     return {
         "ok": True,
-        "message": "共 %d 个周期账单模板" % len(templates),
-        "data": {"templates": templates[:30]},
+        "message": message,
+        "data": {"templates": items},
         "refresh": False,
     }
 
@@ -684,6 +881,53 @@ def _tool_create_debt(uid: int, args: dict) -> dict:
     }
 
 
+def _tool_create_recurring(uid: int, args: dict) -> dict:
+    name = _text(args.get("name"), "模板名称", required=True, max_len=40)
+    amount = _num(args.get("amount"), "金额", minimum=0.01)
+    rtype = _text(args.get("record_type"), "record_type", max_len=10) or "expense"
+    if rtype not in ("expense", "income"):
+        raise ActionError("record_type 只能是 expense / income")
+    day = _int(args.get("day_of_month"), "day_of_month", minimum=1) if args.get("day_of_month") not in (None, "") else 1
+    if day > 31:
+        raise ActionError("day_of_month 必须在 1-31 之间")
+    category = _text(args.get("category"), "分类", max_len=30)
+    category_id = None
+    if category:
+        cat = _find_category(uid, category, "income" if rtype == "income" else "expense")
+        if not cat:
+            raise ActionError("找不到分类「%s」" % category)
+        category_id = cat["id"]
+    account = _text(args.get("account"), "账户", max_len=40)
+    if account:
+        acc = _find_account(uid, account)
+        if not acc:
+            raise ActionError("找不到账户「%s」" % account)
+        account = acc["name"]
+    note = _text(args.get("note"), "备注", max_len=60)
+    template, error = database.create_recurring_template(
+        {
+            "name": name,
+            "record_type": rtype,
+            "amount": amount,
+            "category_id": category_id,
+            "account": account,
+            "note": note,
+            "day_of_month": day,
+        },
+        user_id=uid,
+    )
+    if error:
+        raise ActionError(error)
+    return {
+        "ok": True,
+        "message": "已新建周期账单「%s」：每月 %d 号%s %s" % (
+            name, day, "收入" if rtype == "income" else "支出", _money(amount)
+        ),
+        "data": {"template": template},
+        "refresh": True,
+    }
+
+
 def _tool_set_theme(uid: int, args: dict) -> dict:
     mode = _text(args.get("mode"), "mode", max_len=10).lower() or "light"
     if mode not in ("light", "dark", "system"):
@@ -780,8 +1024,15 @@ def _confirm_update_record(uid: int, args: dict) -> tuple[dict, str, str]:
         changes.append("类型 %s → %s" % (old.get("type"), rtype))
     if args.get("category"):
         cat_name = _text(args.get("category"), "分类", max_len=30)
-        params["category"] = cat_name
-        changes.append("分类「%s」→「%s」" % (old.get("category") or "", cat_name))
+        rtype_for_cat = _text(args.get("type"), "type", max_len=10) or old.get("type") or "expense"
+        cat = _find_category(
+            uid, cat_name,
+            "income" if rtype_for_cat == "income" else ("expense" if rtype_for_cat == "expense" else None),
+        )
+        if not cat:
+            raise ActionError("找不到分类「%s」，请先用 list_categories 查看已有分类" % cat_name)
+        params["category"] = cat["name"]
+        changes.append("分类「%s」→「%s」" % (old.get("category") or "", cat["name"]))
     if args.get("note") is not None:
         params["note"] = _text(args.get("note"), "备注", max_len=60)
         changes.append("备注「%s」→「%s」" % (str(old.get("note") or "")[:20], params["note"][:20]))
@@ -815,9 +1066,10 @@ def _tool_update_record(uid: int, args: dict) -> dict:
     category_id = old.get("category_id")
     if args.get("category"):
         cat = _find_category(uid, args["category"], "income" if rtype == "income" else ("expense" if rtype == "expense" else None))
-        if cat:
-            category = cat["name"]
-            category_id = cat["id"]
+        if not cat:
+            raise ActionError("找不到分类「%s」，请先用 list_categories 查看已有分类" % args["category"])
+        category = cat["name"]
+        category_id = cat["id"]
     account = args.get("account") or old.get("account") or database.DEFAULT_ACCOUNT
     to_account = args.get("to_account") if args.get("to_account") is not None else (old.get("to_account") or "")
     fee = float(args.get("fee", old.get("fee") or 0) or 0)
@@ -1072,6 +1324,197 @@ def _tool_repay_debt(uid: int, args: dict) -> dict:
     }
 
 
+def _confirm_update_budget(uid: int, args: dict) -> tuple[dict, str, str]:
+    bid = _int(args.get("budget_id"), "budget_id")
+    budget = database.get_budget(uid, bid)
+    if not budget:
+        raise ActionError("找不到这条预算")
+    amount = _num(args.get("amount"), "预算金额", minimum=0.01)
+    label = "总预算" if budget.get("scope") == "total" else "分类「%s」预算" % (budget.get("category_name") or "")
+    detail = "%s 的%s：%s → %s" % (
+        budget.get("period"), label, _money(budget.get("amount")), _money(amount)
+    )
+    return {"budget_id": bid, "amount": amount}, "修改预算金额", detail
+
+
+def _tool_update_budget(uid: int, args: dict) -> dict:
+    bid = int(args["budget_id"])
+    budget = database.get_budget(uid, bid)
+    if not budget:
+        raise ActionError("找不到这条预算")
+    updated = database.upsert_budget(
+        uid, budget.get("scope") or "total", budget.get("category_id"),
+        budget.get("period"), args["amount"],
+    )
+    if not updated:
+        raise ActionError("预算保存失败")
+    label = "总预算" if updated.get("scope") == "total" else "分类「%s」预算" % (updated.get("category_name") or "")
+    return {
+        "ok": True,
+        "message": "已把 %s 的%s改为 %s" % (updated.get("period"), label, _money(updated.get("amount"))),
+        "data": {"budget": updated},
+        "refresh": True,
+    }
+
+
+def _find_recurring_template(uid: int, template_id: int) -> Optional[dict]:
+    for item in database.list_recurring_templates(user_id=uid) or []:
+        if int(item.get("id") or 0) == template_id:
+            return item
+    return None
+
+
+def _confirm_delete_recurring(uid: int, args: dict) -> tuple[dict, str, str]:
+    tid = _int(args.get("template_id"), "template_id")
+    template = _find_recurring_template(uid, tid)
+    if not template:
+        raise ActionError("找不到编号 %d 的周期账单模板" % tid)
+    detail = "「%s」每月 %d 号%s %s%s" % (
+        template.get("name") or "",
+        int(template.get("day_of_month") or 1),
+        "收入" if template.get("record_type") == "income" else "支出",
+        _money(template.get("amount")),
+        ("，备注「%s」" % str(template.get("note"))[:20]) if template.get("note") else "",
+    )
+    return {"template_id": tid}, "删除周期账单「%s」" % (template.get("name") or ""), detail
+
+
+def _tool_delete_recurring(uid: int, args: dict) -> dict:
+    tid = int(args["template_id"])
+    template = _find_recurring_template(uid, tid)
+    if not template:
+        raise ActionError("找不到编号 %d 的周期账单模板" % tid)
+    ok = database.delete_recurring_template(tid, user_id=uid)
+    if not ok:
+        raise ActionError("删除周期账单模板失败")
+    return {
+        "ok": True,
+        "message": "已删除周期账单「%s」" % (template.get("name") or ""),
+        "data": {"template_id": tid},
+        "refresh": True,
+    }
+
+
+def _confirm_reimburse_record(uid: int, args: dict) -> tuple[dict, str, str]:
+    rid = _int(args.get("record_id"), "record_id")
+    record = database.get_record(rid)
+    if not record:
+        raise ActionError("找不到编号 %d 的账单" % rid)
+    if not record.get("is_reimbursable"):
+        raise ActionError("账单 #%d 没有开启报销" % rid)
+    total = round(float(record.get("total_reimbursement") or 0), 2)
+    paid = round(float(record.get("reimbursed_amount") or 0), 2)
+    remaining = round(total - paid, 2)
+    if remaining <= 0:
+        raise ActionError("账单 #%d 已经全部报销" % rid)
+    amount = (
+        _num(args.get("amount"), "报销金额", minimum=0.01)
+        if args.get("amount") not in (None, "") else remaining
+    )
+    if amount > remaining + 0.005:
+        raise ActionError("报销金额不能超过待报销 %s" % _money(remaining))
+    account = _text(args.get("account"), "入账账户", max_len=40)
+    if account:
+        acc = _find_account(uid, account)
+        if not acc:
+            raise ActionError("找不到账户「%s」" % account)
+        account = acc["name"]
+    else:
+        account = database.DEFAULT_ACCOUNT
+        if not _find_account(uid, account):
+            raise ActionError("请说明报销入账到哪个账户")
+    date = _text(args.get("date"), "日期", max_len=20) or None
+    params = {"record_id": rid, "amount": amount, "account": account, "date": date}
+    detail = "把账单 #%d（%s）报销 %s 入账到「%s」" % (rid, _record_brief(record), _money(amount), account)
+    return params, "报销入账 %s" % _money(amount), detail
+
+
+def _tool_reimburse_record(uid: int, args: dict) -> dict:
+    rid = int(args["record_id"])
+    record, income_record, error = database.reimburse_record(
+        rid, args.get("amount"), args.get("account"), args.get("date")
+    )
+    if error:
+        raise ActionError(error)
+    return {
+        "ok": True,
+        "message": "已报销入账 %s 到「%s」，并生成一条收入流水" % (
+            _money((income_record or {}).get("amount") or args.get("amount")), args.get("account") or ""
+        ),
+        "data": {"record": record, "income_record": income_record},
+        "refresh": True,
+    }
+
+
+def _batch_record_ids(args: dict) -> list[int]:
+    raw = args.get("record_ids")
+    if not isinstance(raw, list) or not raw:
+        raise ActionError("record_ids 必须是非空数组，例如 [12, 15]")
+    ids: list[int] = []
+    for item in raw:
+        rid = _int(item, "record_ids 里的编号")
+        if rid not in ids:
+            ids.append(rid)
+    if len(ids) > 50:
+        raise ActionError("一次最多批量修改 50 笔账单")
+    return ids
+
+
+_BATCH_UPDATE_KEYS = ("category", "note", "type")
+
+
+def _confirm_batch_update_records(uid: int, args: dict) -> tuple[dict, str, str]:
+    ids = _batch_record_ids(args)
+    fields = {k: args.get(k) for k in _BATCH_UPDATE_KEYS if args.get(k) not in (None, "")}
+    if not fields:
+        raise ActionError("没有说要批量改哪一项（分类/备注/类型）")
+    changes = []
+    if fields.get("category"):
+        cat_name = _text(fields["category"], "分类", max_len=30)
+        cat_type = "income" if fields.get("type") == "income" else ("expense" if fields.get("type") in (None, "", "expense") else None)
+        cat = _find_category(uid, cat_name, cat_type)
+        if not cat:
+            raise ActionError("找不到分类「%s」，请先用 list_categories 查看已有分类" % cat_name)
+        fields["category"] = cat["name"]
+        changes.append("分类改为「%s」" % cat["name"])
+    if fields.get("type"):
+        rtype = _text(fields["type"], "type", max_len=10)
+        if rtype not in ("expense", "income", "transfer"):
+            raise ActionError("type 只能是 expense / income / transfer")
+        changes.append("类型改为 %s" % rtype)
+    if fields.get("note"):
+        changes.append("备注改为「%s」" % _text(fields["note"], "备注", max_len=60)[:20])
+    records = []
+    for rid in ids:
+        record = database.get_record(rid)
+        if not record:
+            raise ActionError("找不到编号 %d 的账单" % rid)
+        records.append(record)
+    briefs = "；".join("#%d %s" % (r["id"], _record_brief(r)) for r in records[:4])
+    if len(records) > 4:
+        briefs += " 等 %d 笔" % len(records)
+    detail = "将修改 %d 笔账单（%s）：%s" % (len(records), "，".join(changes), briefs[:240])
+    params = {"record_ids": ids}
+    params.update({k: _text(v, k, max_len=60) if k != "type" else v for k, v in fields.items()})
+    return params, "批量修改 %d 笔账单" % len(records), detail
+
+
+def _tool_batch_update_records(uid: int, args: dict) -> dict:
+    ids = _batch_record_ids(args)
+    for rid in ids:
+        sub = {"record_id": rid}
+        for key in _BATCH_UPDATE_KEYS:
+            if args.get(key) not in (None, ""):
+                sub[key] = args[key]
+        _tool_update_record(uid, sub)
+    return {
+        "ok": True,
+        "message": "已修改 %d 笔账单" % len(ids),
+        "data": {"count": len(ids), "record_ids": ids},
+        "refresh": True,
+    }
+
+
 # ---------------------------------------------------------------------------
 # 工具注册表
 # ---------------------------------------------------------------------------
@@ -1100,21 +1543,35 @@ TOOL_SPECS = [
     # ---- 只读 ----
     _tool(
         "query_records",
-        "查询账单明细，可按关键词、收支类型、分类、账户、日期范围筛选；用户问「最近记了什么/某类花了多少/有没有某笔账」时用。",
+        "查询账单明细，可按关键词、收支类型、分类、账户、日期/时间段、金额区间筛选并排序；"
+        "返回 records 明细，以及按全部命中记录统计的 total_count/expense_total/income_total（不受 limit 截断）。"
+        "用户问「最近记了什么/上个月某类花了多少/有没有超过100的某笔账」时用。",
         {
             "keyword": dict(_S, description="关键词，匹配备注/分类/账户"),
             "type": dict(_S, enum=["expense", "income", "transfer"]),
-            "category": dict(_S, description="分类名，如 餐饮"),
+            "category": dict(_S, description="分类名，如 餐饮/外卖/交通"),
             "account": dict(_S, description="账户名，如 微信"),
-            "start_date": dict(_S, description="开始日期 YYYY-MM-DD"),
-            "end_date": dict(_S, description="结束日期 YYYY-MM-DD"),
-            "limit": dict(_I, description="返回条数，默认 10，最多 50"),
+            "period": dict(_S, description="时间段快捷值：today/yesterday/this_week/last_week/this_month/last_month/this_year/last_year/all/YYYY-MM/YYYY"),
+            "start_date": dict(_S, description="开始日期 YYYY-MM-DD（优先于 period）"),
+            "end_date": dict(_S, description="结束日期 YYYY-MM-DD（含当天）"),
+            "min_amount": dict(_N, description="最小金额（含）"),
+            "max_amount": dict(_N, description="最大金额（含）"),
+            "sort": dict(_S, enum=["date_desc", "date_asc", "amount_desc", "amount_asc"], description="排序，默认 date_desc（最近优先）"),
+            "limit": dict(_I, description="返回明细条数，默认 10，最多 50"),
         },
     ),
     _tool(
         "get_summary",
-        "查看收支汇总：收入、支出、支出分类排行、账户总余额。period 可选 this_month（默认本月）/last_month/this_year/all/YYYY-MM。",
-        {"period": dict(_S, description="this_month / last_month / this_year / all / YYYY-MM")},
+        "查看收支汇总：收入、支出、结余、支出分类排行、账户总余额。"
+        "period 支持 today/yesterday/this_week/last_week/this_month（默认）/last_month/this_year/last_year/all/YYYY-MM/YYYY；"
+        "也可用 start_date+end_date 指定任意区间，或用 category/account 只看某分类/账户。",
+        {
+            "period": dict(_S, description="this_month / last_month / this_week / last_week / this_year / last_year / all / YYYY-MM / YYYY"),
+            "start_date": dict(_S, description="开始日期 YYYY-MM-DD"),
+            "end_date": dict(_S, description="结束日期 YYYY-MM-DD（含当天）"),
+            "category": dict(_S, description="只看某个分类，如 餐饮"),
+            "account": dict(_S, description="只看某个账户，如 微信"),
+        },
     ),
     _tool("list_accounts", "查看全部账户及余额、分组、类型。", {}),
     _tool(
@@ -1126,7 +1583,7 @@ TOOL_SPECS = [
     _tool("list_debts", "查看借贷记录（含借贷 id、联系人、金额、已还、剩余、状态）。", {"status": dict(_S, enum=["unpaid", "paid"])}),
     _tool("list_contacts", "查看联系人列表（含联系人 id）。", {}),
     _tool("list_investments", "查看投资账户与持仓概览（市值、成本、盈亏）。", {}),
-    _tool("list_recurring", "查看周期账单模板（定期账单）。", {}),
+    _tool("list_recurring", "查看周期账单模板（含模板 id、名称、金额、每月几号、是否启用），删除前先用它查 id。", {}),
     _tool("list_reimbursements", "查看报销相关账单与进度。", {"status": dict(_S, enum=["all", "pending", "partial", "done"])}),
     _tool("list_fixed_deposits", "查看定期存款。", {"status": dict(_S)}),
     _tool("list_invoices", "查看发票记录。", {"status": dict(_S)}),
@@ -1146,13 +1603,22 @@ TOOL_SPECS = [
     ),
     _tool(
         "set_budget",
-        "设置当月预算（直接生效）：不传 category 设总预算；传 category 设该分类预算；金额必填。",
+        "设置当月预算（直接生效，已有同分类/同月预算会覆盖）：不传 category 设总预算；传 category 设该分类预算；金额必填。",
         {
             "amount": dict(_N, description="预算金额，必须大于 0"),
             "category": dict(_S, description="分类名，不传则为总预算"),
             "period": dict(_S, description="YYYY-MM，默认本月"),
         },
         ["amount"],
+    ),
+    _tool(
+        "update_budget",
+        "修改一条已有预算的金额（需用户确认后执行）。budget_id 从 list_budgets 获取。",
+        {
+            "budget_id": dict(_I, description="预算 id"),
+            "amount": dict(_N, description="新的预算金额，必须大于 0"),
+        },
+        ["budget_id", "amount"],
     ),
     _tool(
         "create_account",
@@ -1203,6 +1669,20 @@ TOOL_SPECS = [
         ["contact", "amount"],
     ),
     _tool(
+        "create_recurring",
+        "新建周期账单模板（直接生效，只建模板不自动记账）：如「每月15号交房租3000」「每月5号发工资」。",
+        {
+            "name": dict(_S, description="模板名称，如 房租/工资"),
+            "amount": dict(_N, description="金额"),
+            "record_type": dict(_S, enum=["expense", "income"], description="支出或收入，默认 expense"),
+            "day_of_month": dict(_I, description="每月几号，1-31，默认 1"),
+            "category": dict(_S, description="分类名，如 居住/工资薪酬"),
+            "account": dict(_S, description="账户名，可空"),
+            "note": dict(_S, description="备注，可空"),
+        },
+        ["name", "amount"],
+    ),
+    _tool(
         "set_theme",
         "切换应用主题（前端立即生效）。",
         {"mode": dict(_S, enum=["light", "dark", "system"], description="浅色/深色/跟随系统")},
@@ -1230,7 +1710,7 @@ TOOL_SPECS = [
     ),
     _tool(
         "update_record",
-        "修改已有账单（需用户确认后执行）。只传要改的字段；用户没给 record_id 时先用 query_records 查到。",
+        "修改已有账单（需用户确认后执行）。只传要改的字段；用户没给 record_id 时，先调用 query_records 查到真实编号再改（说「它/那笔/最近一笔」也要先查），绝不猜编号。",
         {
             "record_id": dict(_I, description="账单编号 id"),
             "amount": _N,
@@ -1246,8 +1726,37 @@ TOOL_SPECS = [
     ),
     _tool(
         "delete_record",
-        "删除一笔账单（移入回收站，需用户确认后执行）。用户没给 record_id 时先用 query_records 查到。",
+        "删除一笔账单（移入回收站，需用户确认后执行）。用户没给 record_id 时先用 query_records 查到真实编号（说「它/那笔/最近一笔」也要先查），绝不猜编号。",
         {"record_id": dict(_I, description="账单编号 id")},
+        ["record_id"],
+    ),
+    _tool(
+        "batch_update_records",
+        "批量修改多笔账单的分类/备注/类型（需用户确认后执行，一次最多 50 笔）。"
+        "用户说「把上个月超过100的外卖都改成大餐」这类批量操作时：先 query_records 查到所有 record_id，再调用本工具一次提交。",
+        {
+            "record_ids": {"type": "array", "items": _I, "description": "要修改的账单编号数组"},
+            "category": dict(_S, description="统一改成的新分类名"),
+            "note": dict(_S, description="统一改成的新备注"),
+            "type": dict(_S, enum=["expense", "income", "transfer"]),
+        },
+        ["record_ids"],
+    ),
+    _tool(
+        "delete_recurring",
+        "删除周期账单模板（需用户确认后执行，只删模板不碰账目）。template_id 从 list_recurring 获取。",
+        {"template_id": dict(_I, description="周期账单模板 id")},
+        ["template_id"],
+    ),
+    _tool(
+        "reimburse_record",
+        "把一条已开启报销的账单报销入账（需用户确认后执行）：会增加入账账户余额并生成一条收入流水。record_id 从 query_records 获取。",
+        {
+            "record_id": dict(_I, description="账单编号 id"),
+            "amount": dict(_N, description="报销金额，不传默认结清剩余待报销"),
+            "account": dict(_S, description="入账账户名，默认 现金"),
+            "date": dict(_S, description="入账日期 YYYY-MM-DD，默认今天"),
+        },
         ["record_id"],
     ),
     _tool(
@@ -1319,31 +1828,40 @@ _HANDLERS = {
     "create_category": _tool_create_category,
     "create_contact": _tool_create_contact,
     "create_debt": _tool_create_debt,
+    "create_recurring": _tool_create_recurring,
     "set_theme": _tool_set_theme,
     "navigate": _tool_navigate,
     "add_transfer": _tool_add_transfer,
     "update_record": _tool_update_record,
     "delete_record": _tool_delete_record,
+    "batch_update_records": _tool_batch_update_records,
     "delete_budget": _tool_delete_budget,
+    "update_budget": _tool_update_budget,
     "update_account": _tool_update_account,
     "delete_account": _tool_delete_account,
     "rename_category": _tool_rename_category,
     "delete_category": _tool_delete_category,
     "settle_debt": _tool_settle_debt,
     "repay_debt": _tool_repay_debt,
+    "delete_recurring": _tool_delete_recurring,
+    "reimburse_record": _tool_reimburse_record,
 }
 
 _CONFIRM_BUILDERS = {
     "add_transfer": _confirm_add_transfer,
     "update_record": _confirm_update_record,
     "delete_record": _confirm_delete_record,
+    "batch_update_records": _confirm_batch_update_records,
     "delete_budget": _confirm_delete_budget,
+    "update_budget": _confirm_update_budget,
     "update_account": _confirm_update_account,
     "delete_account": _confirm_delete_account,
     "rename_category": _confirm_rename_category,
     "delete_category": _confirm_delete_category,
     "settle_debt": _confirm_settle_debt,
     "repay_debt": _confirm_repay_debt,
+    "delete_recurring": _confirm_delete_recurring,
+    "reimburse_record": _confirm_reimburse_record,
 }
 
 # 需要用户二次确认的工具：/api/mascot/action 只允许执行这个集合里的工具
@@ -1401,6 +1919,9 @@ def result_for_model(result: dict) -> dict:
     if not isinstance(result, dict):
         return {"ok": False, "message": "操作失败"}
     out = {"ok": bool(result.get("ok", True)), "message": result.get("message", "")}
+    if not out["ok"]:
+        # 失败时明确告诉模型这是可纠正的失败，引导它按 message 改参数重试或如实告知用户
+        out["hint"] = "操作失败：请根据 message 修正参数后重试一次，或如实告诉用户原因，不要说已完成"
     for key in ("draft", "needs_confirm", "ui"):
         if result.get(key):
             out[key] = result[key]
@@ -1410,7 +1931,28 @@ def result_for_model(result: dict) -> dict:
             text = json.dumps(data, ensure_ascii=False, default=str)
         except (TypeError, ValueError):
             text = str(data)
-        out["data"] = data if len(text) <= 1600 else text[:1600] + "…"
+        if len(text) <= 1600:
+            out["data"] = data
+        elif isinstance(data, dict) and isinstance(data.get("records"), list):
+            # 明细太多：按条裁剪 records，保证给模型的是合法 JSON 且合计字段完整
+            records = list(data["records"])
+            total_count = data.get("total_count", len(records))
+            slim = None
+            for keep in range(len(records) - 1, -1, -1):
+                candidate = dict(data)
+                candidate["records"] = records[:keep]
+                candidate["count"] = keep
+                candidate["truncated"] = True
+                candidate["total_count"] = total_count
+                try:
+                    if len(json.dumps(candidate, ensure_ascii=False, default=str)) <= 1600:
+                        slim = candidate
+                        break
+                except (TypeError, ValueError):
+                    break
+            out["data"] = slim if slim is not None else (text[:1600] + "…")
+        else:
+            out["data"] = text[:1600] + "…"
     return out
 
 
