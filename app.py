@@ -42,6 +42,8 @@ generate_password_hash = security.generate_password_hash
 check_password_hash = security.verify_password
 
 import ai_service
+# v0.18 账小幽「应用操作」工具层：查/记/改/删账单、预算、账户、分类、借贷、投资查询等
+import mascot_actions
 # v0.16.41 图片解码 / 压缩 / 落盘 / 删除的公共函数（原在「截图记账」区块里定义）
 from ai_media import (
     AI_IMAGE_MIME_EXTENSIONS,
@@ -4480,6 +4482,173 @@ def _mascot_draft_chunks(text):
     return [body[i:i + step] for i in range(0, len(body), step) if body[i:i + step]]
 
 
+# ---------------- v0.18 账小幽 Agent（function calling 操作应用） ----------------
+
+_MASCOT_AGENT_MAX_ROUNDS = 3
+
+
+def _mascot_agent_uid(user):
+    """当前登录用户 id → int（工具层数据库函数需要整数 uid）；取不到返回 None。"""
+    raw = user.get("id") if isinstance(user, dict) else None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _mascot_agent_tool_result_text(outcome):
+    """工具执行结果 → 给模型看的 JSON 文本（截断，防止把长列表灌回上下文）。"""
+    payload = mascot_actions.result_for_model(outcome)
+    try:
+        text = json.dumps(payload, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        text = str(payload)
+    return text[:1800]
+
+
+_MASCOT_ACTION_CLAIM_RE = re.compile(
+    r"^(?:好的[，,！!\s]*)?(?:已经|已)(?:帮你|给你|为你|帮您|给您)?"
+    r"(?:切换|打开|删除|删掉|修改|改成|设置|设好|记好|记下|创建|新建|添加|转账|结清|还款|调整|更新|改好|设为|设置为|调成|调为)"
+    r"|(?:^|[，。！？；：\s])(?:已经|已)(?:帮你|给你|为你|帮您|给您)"
+)
+
+
+def _mascot_looks_like_action_claim(text):
+    """模型回复是否在「没有调用工具的情况下声称已经完成了操作」（如"已切换为浅色模式"）。"""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    return bool(_MASCOT_ACTION_CLAIM_RE.search(text.strip()))
+
+
+def _mascot_run_agent(message, history, context, facts, extra, action_uid):
+    """账小幽 Agent：一轮对话内允许模型调用工具操作应用（最多 3 轮工具往返）。
+
+    返回 dict：
+      reply       str            最终口语回复（可能为空，由调用方按 draft/confirm 兜底）
+      draft       dict | None    记账草稿（add_record 产生，前端弹草稿确认卡）
+      confirms    list[dict]     待用户确认的破坏性操作（前端弹确认卡）
+      uis         list[dict]     前端界面动作（切页/主题）
+      refresh     bool           是否执行了数据变更（前端需刷新）
+      used_tool   bool           本轮是否调用过工具（True 时跳过纯聊天数字校验）
+      tool_notes  list[str]      各工具结果摘要（兜底话术用）
+
+    异常：第 1 轮就上游失败时原样抛 ai_service.AIServiceError（路由映射 502/err）；
+    后续轮失败则保留已执行结果，用工具结果拼兜底话术。
+    """
+    # 确定性快路径：主题切换 / 打开页面这类单一短指令不经过模型，0 延迟且绝不会"口头完成"
+    quick = mascot_actions.quick_command(message)
+    if quick:
+        return {
+            "reply": quick.get("reply") or "",
+            "draft": None,
+            "confirms": [],
+            "uis": [quick["ui"]] if quick.get("ui") else [],
+            "refresh": bool(quick.get("refresh")),
+            "used_tool": True,
+            "tool_notes": [quick.get("reply") or ""],
+        }
+
+    messages = ai_service._mascot_messages(message, history, context, facts, extra)
+    draft = None
+    confirms = []
+    uis = []
+    refresh = False
+    used_tool = False
+    tool_notes = []
+    reply = ""
+    allow_tools = True
+    retried_claim = False
+
+    for round_index in range(_MASCOT_AGENT_MAX_ROUNDS):
+        try:
+            result = ai_service.mascot_agent_chat(
+                messages, tools=(mascot_actions.TOOL_SPECS if allow_tools else None)
+            )
+        except ai_service.AIServiceError:
+            if round_index == 0:
+                raise
+            break
+
+        content = str(result.get("content") or "").strip()
+        calls = result.get("tool_calls") or []
+        if not calls:
+            # 模型没调工具却声称"已切换/已删除/已设置…"（历史里有类似操作时 glm-4.5-flash 会偷懒）：
+            # 追加一条系统纠正让它补调工具；仍不调则绝不把假完成话术透给用户。
+            if allow_tools and not used_tool and not retried_claim and _mascot_looks_like_action_claim(content):
+                retried_claim = True
+                messages.append({"role": "assistant", "content": content})
+                messages.append({
+                    "role": "system",
+                    "content": "【系统纠正】你刚才没有调用任何工具就声称已经完成操作，这是不允许的。"
+                               "现在必须调用对应工具重新完成用户这一轮的请求；如果确实不需要操作，就如实说明。",
+                })
+                continue
+            if retried_claim and (not content or _mascot_looks_like_action_claim(content)):
+                reply = "这个操作我没能执行成功，请再说一次，或到对应页面手动操作一下。"
+            else:
+                reply = content
+            break
+
+        used_tool = True
+        assistant_calls = []
+        for index, call in enumerate(calls):
+            assistant_calls.append({
+                "id": str(call.get("id") or ("call_%d_%d" % (round_index, index))),
+                "type": "function",
+                "function": {
+                    "name": str(call.get("name") or ""),
+                    "arguments": str(call.get("arguments") or "{}"),
+                },
+            })
+        messages.append({"role": "assistant", "content": content, "tool_calls": assistant_calls})
+
+        terminal = False
+        for index, call in enumerate(calls):
+            name = str(call.get("name") or "").strip()
+            raw_args = call.get("arguments") or "{}"
+            if action_uid is None:
+                outcome = {"ok": False, "message": "登录状态异常，没法操作账本", "refresh": False}
+            else:
+                outcome = mascot_actions.execute(action_uid, name, raw_args)
+            note = str(outcome.get("message") or "").strip()
+            if note:
+                tool_notes.append(note)
+            if outcome.get("draft") and draft is None:
+                draft = outcome["draft"]
+                terminal = True
+            if outcome.get("needs_confirm"):
+                confirms.append(outcome["needs_confirm"])
+                terminal = True
+            if outcome.get("ui"):
+                uis.append(outcome["ui"])
+            if outcome.get("refresh"):
+                refresh = True
+            messages.append({
+                "role": "tool",
+                "tool_call_id": assistant_calls[index]["id"],
+                "content": _mascot_agent_tool_result_text(outcome),
+            })
+
+        if terminal:
+            # 草稿/确认卡已经产生：不再继续让模型调工具，直接收尾（草稿话术由调用方固定生成）
+            reply = content
+            break
+        allow_tools = True
+
+    if not reply and tool_notes and not draft:
+        # 模型没给最终文本（工具轮用尽/后续上游抖动）：拿最后一条工具结果当兜底话术
+        reply = tool_notes[-1]
+    return {
+        "reply": reply,
+        "draft": draft,
+        "confirms": confirms,
+        "uis": uis,
+        "refresh": refresh,
+        "used_tool": used_tool,
+        "tool_notes": tool_notes,
+    }
+
+
 @app.route("/api/mascot/stream", methods=["POST"])
 def mascot_stream_api():
     """账小幽流式聊天（v0.16.9）。body: {"message","history","budget_hint"}
@@ -4508,6 +4677,8 @@ def mascot_stream_api():
     user = getattr(g, "current_user", None) or {}
     uid = user.get("id") if isinstance(user, dict) else None
     uid = str(uid) if uid is not None else "anon"
+    # v0.18：工具层数据库调用需要整数 uid，必须在请求上下文里取好再交给生成器
+    action_uid = _mascot_agent_uid(user)
 
     if not _mascot_rate_ok(uid):
         response = jsonify(error="说得有点快，歇一小会儿再聊？", code="rate_limited")
@@ -4564,6 +4735,7 @@ def mascot_stream_api():
         intent = "record" if candidate else "chat"
         ok = False
         full = ""
+        agent_refresh = False
         try:
             # 第一帧先冲缓冲：nginx/反代不 flush 的话，用户要等流结束才看到东西（线上等于白做）
             yield _mascot_sse("meta", {"intent": intent})
@@ -4605,23 +4777,61 @@ def mascot_stream_api():
                     drafted = True
 
             if not drafted:
-                # 聊天：Z3（v0.16.31）起先**整段收齐再下发**。
-                # 为什么不再边生成边推：delta 一旦发出去就撤不回来，而编造数字必须 100% 拦住，
-                # 所以硬校验只能发生在「发出去之前」。meta 帧已经先冲出去了，前端"在思考"
-                # 的状态照旧；收齐后按 9 字一片切开发，SSE 事件序列与老行为完全一致。
-                intent = "chat"
-                full = ""
-                for piece in ai_service.mascot_chat_stream(message, history, context, facts, followup):
-                    full += piece
-                full = _mascot_finalize_reply(
-                    full, message, history, context, facts, followup
-                )
+                # v0.18：先走账小幽 Agent（function calling）。模型判断需要操作应用时
+                # 直接调工具执行/生成确认卡；不需要工具时就是普通聊天。
+                agent = _mascot_run_agent(message, history, context, facts, followup, action_uid)
+                used_tool = bool(agent.get("used_tool"))
+                intent = "action" if used_tool else "chat"
+                agent_draft = agent.get("draft")
+                if agent_draft:
+                    # 记账草稿：复用现有 draft 事件与固定话术（不交给模型，0 幻觉）
+                    _mascot_attach_currency(agent_draft, message)
+                    yield _mascot_sse(
+                        "draft",
+                        {
+                            "intent": "record",
+                            "amount": agent_draft.get("amount"),
+                            "category": agent_draft.get("category"),
+                            "note": agent_draft.get("note"),
+                            "date": agent_draft.get("date"),
+                            "type": agent_draft.get("type"),
+                            "confidence": agent_draft.get("confidence"),
+                            "currency": agent_draft.get("currency"),
+                        },
+                    )
+                    full = _mascot_draft_text(agent_draft)
+                else:
+                    full = str(agent.get("reply") or "").strip()
+                    if not used_tool:
+                        # 纯聊天：沿用原有数字/归属硬校验，编造数字 100% 拦住
+                        full = _mascot_finalize_reply(
+                            full, message, history, context, facts, followup
+                        )
+                    elif not full:
+                        if agent.get("confirms"):
+                            full = "我列好了，点确认后才会执行。"
+                        elif agent.get("uis"):
+                            full = "好的，已经帮你处理了～"
+                        elif agent.get("refresh"):
+                            full = "好的，已经帮你处理好了～"
+                        else:
+                            full = "我没太听明白，可以再说一遍吗？"
+                for item in agent.get("confirms") or []:
+                    yield _mascot_sse("confirm", item)
+                for item in agent.get("uis") or []:
+                    yield _mascot_sse("ui", item)
                 for piece in _mascot_draft_chunks(full):
                     yield _mascot_sse("delta", {"text": piece})
+                agent_refresh = bool(agent.get("refresh"))
 
             ok = True
             yield _mascot_sse(
-                "done", {"full": full, "ms": int((time.perf_counter() - started) * 1000)}
+                "done",
+                {
+                    "full": full,
+                    "ms": int((time.perf_counter() - started) * 1000),
+                    "refresh": agent_refresh,
+                },
             )
         except ai_service.AIServiceError:
             # 上游走神 / 参数异常：只给固定话术，绝不回显原始异常文本（可能含密钥片段/内网地址）
@@ -4687,6 +4897,8 @@ def mascot_chat_api():
     user = getattr(g, "current_user", None) or {}
     uid = user.get("id") if isinstance(user, dict) else None
     uid = str(uid) if uid is not None else "anon"
+    # v0.18：工具层数据库调用需要整数 uid
+    action_uid = _mascot_agent_uid(user)
 
     if not _mascot_rate_ok(uid):
         response = jsonify(error="说得有点快，歇一小会儿再聊？", code="rate_limited")
@@ -4730,13 +4942,42 @@ def mascot_chat_api():
     started = time.perf_counter()
     ok = False
     try:
-        reply = ai_service.mascot_chat(message, history, context, facts, followup)
-        # Z3（v0.16.31）：返回前端之前过一遍硬校验——回复里每个 ¥金额 / X% 都必须能在
-        # 当轮 facts 里找到，对不上就重试一次，仍对不上就换成确定性兜底回复。
-        # prompt 约束是软的，这一步是唯一能真正兜住 glm-4-flash 编造数字的硬手段。
-        reply = _mascot_finalize_reply(reply, message, history, context, facts, followup)
+        # v0.18：与流式接口共用同一套 Agent（支持工具调用/草稿/确认卡/界面动作）
+        agent = _mascot_run_agent(message, history, context, facts, followup, action_uid)
+        draft_payload = None
+        confirm_payload = None
+        ui_payload = []
+        used_tool = bool(agent.get("used_tool"))
+        if agent.get("draft"):
+            draft_payload = dict(agent["draft"])
+            _mascot_attach_currency(draft_payload, message)
+            reply = _mascot_draft_text(draft_payload)
+        else:
+            reply = str(agent.get("reply") or "").strip()
+            if not used_tool:
+                # 纯聊天：沿用原有数字/归属硬校验
+                reply = _mascot_finalize_reply(reply, message, history, context, facts, followup)
+            elif not reply:
+                if agent.get("confirms"):
+                    reply = "我列好了，点确认后才会执行。"
+                elif agent.get("uis"):
+                    reply = "好的，已经帮你处理了～"
+                elif agent.get("refresh"):
+                    reply = "好的，已经帮你处理好了～"
+                else:
+                    reply = "我没太听明白，可以再说一遍吗？"
+        confirms = agent.get("confirms") or []
+        if confirms:
+            confirm_payload = confirms[0]
+        ui_payload = list(agent.get("uis") or [])
         ok = True
-        return jsonify(reply=reply)
+        return jsonify(
+            reply=reply,
+            draft=draft_payload,
+            confirm=confirm_payload,
+            ui=ui_payload,
+            refresh=bool(agent.get("refresh")),
+        )
     except ai_service.AIServiceUpstreamError as exc:
         # 上游走神（网络/超时/鉴权/结构异常）→ 502：让前端提示「稍后再试」，
         # 不能回 400 假装是用户写错了，也不要回 500 装成我们的 bug
@@ -4758,6 +4999,56 @@ def mascot_chat_api():
             elapsed_ms,
             ok,
         )
+
+
+@app.route("/api/mascot/action", methods=["POST"])
+def mascot_action_api():
+    """v0.18：执行账小幽待确认操作。body {"tool": "...", "params": {...}}
+
+    只允许执行 mascot_actions.CONFIRM_TOOLS 里的破坏性/改已有数据操作；
+    身份沿用全局 JWT 守卫，所有数据访问都按当前登录用户过滤。
+    """
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify(ok=False, error="请求体必须是 JSON 对象"), 400
+
+    tool = str(data.get("tool") or "").strip()
+    params = data.get("params")
+    if params is None:
+        params = {}
+    if not isinstance(params, (dict, str)):
+        return jsonify(ok=False, error="params 必须是 JSON 对象"), 400
+    if tool not in mascot_actions.CONFIRM_TOOLS:
+        return jsonify(ok=False, error="不支持的操作"), 400
+
+    user = getattr(g, "current_user", None) or {}
+    uid = user.get("id") if isinstance(user, dict) else None
+    uid = str(uid) if uid is not None else "anon"
+    if not _mascot_rate_ok(uid):
+        response = jsonify(ok=False, error="操作太频繁，歇一小会儿再试", code="rate_limited")
+        response.status_code = 429
+        response.headers["Retry-After"] = "30"
+        return response
+
+    action_uid = _mascot_agent_uid(user)
+    if action_uid is None:
+        return jsonify(ok=False, error="登录状态异常，请重新登录后再试"), 401
+
+    started = time.perf_counter()
+    result = mascot_actions.execute(action_uid, tool, params, force=True)
+    elapsed_ms = int((time.perf_counter() - started) * 1000)
+    ok = bool(result.get("ok"))
+    (app.logger.info if ok else app.logger.warning)(
+        "[mascot-action] uid=%s tool=%s ms=%s ok=%s",
+        uid, tool, elapsed_ms, ok,
+    )
+    if not ok:
+        return jsonify(ok=False, error=str(result.get("message") or "操作失败")), 400
+    return jsonify(
+        ok=True,
+        message=str(result.get("message") or "已执行"),
+        refresh=bool(result.get("refresh", True)),
+    )
 
 
 @app.route("/api/mascot/parse-record", methods=["POST"])

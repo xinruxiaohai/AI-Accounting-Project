@@ -21293,6 +21293,154 @@ function mascotRenderPreviewCard(draft) {
   return card;
 }
 
+/**
+ * 渲染「待确认操作」卡片（SSE confirm 事件 / 旧接口 confirm 字段）。
+ * 卡片走独立 DOM，不进 chatHistory 正文；用户点「确认执行」才 POST /api/mascot/action。
+ */
+function mascotRenderConfirmCard(payload) {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+  const body = $("mascot-chat-body");
+  if (!body) {
+    return null;
+  }
+  const empty = $("mascot-chat-empty");
+  if (empty) {
+    empty.remove();
+  }
+  const row = document.createElement("div");
+  row.className = "mascot-msg is-bot";
+  const card = document.createElement("div");
+  card.className = "mascot-confirm";
+  card.setAttribute("role", "group");
+  card.setAttribute("aria-label", "待确认操作，确认后才会执行");
+
+  const head = document.createElement("div");
+  head.className = "mascot-confirm-head";
+  const headText = document.createElement("span");
+  headText.textContent = "小幽想帮你执行一个操作";
+  const badge = document.createElement("span");
+  badge.className = "mascot-confirm-badge";
+  badge.textContent = "待确认";
+  head.appendChild(headText);
+  head.appendChild(badge);
+
+  const title = document.createElement("div");
+  title.className = "mascot-confirm-title";
+  title.textContent = String(payload.title || "请确认操作");
+  const detailText = String(payload.detail || "");
+  const detail = document.createElement("div");
+  detail.className = "mascot-confirm-detail";
+  detail.textContent = detailText;
+
+  const actions = document.createElement("div");
+  actions.className = "mascot-confirm-actions";
+  const okBtn = document.createElement("button");
+  okBtn.type = "button";
+  okBtn.className = "mascot-confirm-ok";
+  okBtn.textContent = "确认执行";
+  const cancelBtn = document.createElement("button");
+  cancelBtn.type = "button";
+  cancelBtn.className = "mascot-confirm-cancel";
+  cancelBtn.textContent = "取消";
+  actions.appendChild(okBtn);
+  actions.appendChild(cancelBtn);
+
+  card.appendChild(head);
+  card.appendChild(title);
+  if (detailText) {
+    card.appendChild(detail);
+  }
+  card.appendChild(actions);
+  row.appendChild(card);
+  body.appendChild(row);
+  mascotScrollChat();
+
+  cancelBtn.addEventListener("click", function () {
+    if (card.dataset.busy === "1" || card.classList.contains("is-done")) {
+      return;
+    }
+    row.remove();
+  });
+
+  okBtn.addEventListener("click", async function () {
+    if (card.dataset.busy === "1" || card.classList.contains("is-done")) {
+      return;
+    }
+    card.dataset.busy = "1";
+    setButtonBusy(okBtn, true, "执行中…");
+    cancelBtn.disabled = true;
+    try {
+      const res = await api(
+        "/api/mascot/action",
+        jsonOptions("POST", { tool: String(payload.tool || ""), params: payload.params || {} }),
+        25000
+      );
+      const message = String((res && res.message) || "已执行");
+      card.dataset.busy = "";
+      card.classList.add("is-done");
+      badge.textContent = "已完成";
+      const result = document.createElement("div");
+      result.className = "mascot-confirm-result";
+      result.textContent = message;
+      card.appendChild(result);
+      toast(message, "success");
+      if (typeof refresh === "function") {
+        await refresh();
+      }
+    } catch (err) {
+      card.dataset.busy = "";
+      setButtonBusy(okBtn, false);
+      cancelBtn.disabled = false;
+      toast((err && err.message) || "操作没成功，稍后再试", "error", { exclusive: true });
+    }
+  });
+
+  return card;
+}
+
+/**
+ * 统一执行界面动作（SSE ui 事件 / 旧接口 ui 字段），在流结束后调用。
+ * 单个动作失败不影响其他动作，也不影响对话本身。
+ */
+async function mascotRunUiActions(uis) {
+  if (!Array.isArray(uis) || !uis.length) {
+    return;
+  }
+  for (let i = 0; i < uis.length; i += 1) {
+    const act = uis[i];
+    if (!act || typeof act !== "object") {
+      continue;
+    }
+    const type = String(act.type || "");
+    try {
+      if (type === "navigate") {
+        const page = String(act.page || "").trim();
+        if (page) {
+          if (typeof mascotCloseChat === "function") {
+            mascotCloseChat();
+          }
+          if (typeof switchPage === "function") {
+            switchPage(page);
+          }
+        }
+      } else if (type === "theme") {
+        const mode = String(act.mode || "").trim();
+        if ((mode === "light" || mode === "dark" || mode === "system") && typeof applyTheme === "function") {
+          applyTheme(mode);
+        }
+      } else if (type === "refresh") {
+        if (typeof refresh === "function") {
+          await refresh();
+        }
+      }
+    } catch (error) {
+      /* 界面动作失败不影响对话 */
+    }
+  }
+}
+
 /** 取消：移除草稿卡片 + 清内存草稿，绝不写库 */
 function mascotDismissDraft(card) {
   if (card && card.parentNode) {
@@ -21767,6 +21915,8 @@ async function mascotLegacyReply(text, history) {
         // E1：后端已下发币种；老后端兜底按用户原话确定性识别，不猜账户
         currency: String(parsed.currency || "").trim().toUpperCase() || mascotDetectCurrency(text),
       },
+      confirms: [],
+      uis: [],
     };
   }
   const budgetHint = await mascotBuildBudgetHint();
@@ -21781,9 +21931,15 @@ async function mascotLegacyReply(text, history) {
     }
     const data = await api("/api/mascot/chat", jsonOptions("POST", body), 25000);
     const reply = (data && typeof data.reply === "string" ? data.reply : "").trim();
-    return { reply: reply || MASCOT_CHAT_FALLBACK, draft: null };
+    // v0.18：旧接口可能带回待确认操作与界面动作（与 SSE confirm / ui 同构）
+    const confirms = data && data.confirm && typeof data.confirm === "object" && !Array.isArray(data.confirm)
+      ? [data.confirm] : [];
+    const uis = data && Array.isArray(data.ui)
+      ? data.ui.filter(function (item) { return item && typeof item === "object"; })
+      : [];
+    return { reply: reply || MASCOT_CHAT_FALLBACK, draft: null, confirms: confirms, uis: uis };
   } catch (error) {
-    return { reply: mascotChatErrorText(error), draft: null };
+    return { reply: mascotChatErrorText(error), draft: null, confirms: [], uis: [] };
   }
 }
 
@@ -21827,6 +21983,9 @@ async function mascotSendChat() {
   let gotFirst = false;
   let gotAny = false;
   let draft = null;
+  let confirms = [];
+  const uis = [];
+  let doneRefresh = false;
   let errInfo = null;
   let fellBack = false;
 
@@ -21879,6 +22038,19 @@ async function mascotSendChat() {
       if (!replyText && payload && typeof payload.full === "string") {
         replyText = payload.full;
       }
+      if (payload && payload.refresh) {
+        doneRefresh = true;
+      }
+    },
+    confirm: function (payload) {
+      if (payload && typeof payload === "object") {
+        confirms.push(payload);
+      }
+    },
+    ui: function (payload) {
+      if (payload && typeof payload === "object") {
+        uis.push(payload);
+      }
     },
     err: function (payload) {
       errInfo = payload && typeof payload === "object" ? payload : { code: "upstream" };
@@ -21917,6 +22089,12 @@ async function mascotSendChat() {
       const legacy = await mascotLegacyReply(text, history);
       if (legacy.draft) {
         draft = legacy.draft;
+      }
+      if (Array.isArray(legacy.confirms) && legacy.confirms.length) {
+        confirms = confirms.concat(legacy.confirms);
+      }
+      if (Array.isArray(legacy.uis) && legacy.uis.length) {
+        uis.push.apply(uis, legacy.uis);
       }
       replyText = legacy.reply || MASCOT_CHAT_FALLBACK;
     } catch (error) {
@@ -21963,6 +22141,11 @@ async function mascotSendChat() {
     mascotState.draft = draft;
     mascotRenderPreviewCard(draft); // 卡片走独立 DOM，不进 chatHistory 正文
   }
+  if (confirms.length) {
+    confirms.forEach(function (item) {
+      mascotRenderConfirmCard(item); // 确认卡走独立 DOM，不进 chatHistory 正文
+    });
+  }
   if (replyText && isCurrent()) {
     mascotState.chatHistory.push({ role: "assistant", content: replyText });
     if (mascotState.chatHistory.length > 16) {
@@ -21972,6 +22155,18 @@ async function mascotSendChat() {
     // v0.17（A1）/阶段2：面板已关时回复才到达，补一次未读（显式归 panelClosed 桶，仅开聊天清）
     if (!mascotIsChatOpen()) {
       mascotBumpChatUnread(1, "panelClosed");
+    }
+  }
+  if (isCurrent()) {
+    // v0.18：流结束后统一执行界面动作（navigate / theme / refresh），不阻塞流读取
+    if (uis.length) {
+      await mascotRunUiActions(uis);
+    }
+    const uiDidRefresh = uis.some(function (act) {
+      return act && typeof act === "object" && String(act.type || "") === "refresh";
+    });
+    if (doneRefresh && !uiDidRefresh && typeof refresh === "function") {
+      await refresh();
     }
   }
 }

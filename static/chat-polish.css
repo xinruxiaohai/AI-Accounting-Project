@@ -93,3 +93,75 @@
     --sf-h: 44px !important;
   }
 }
+
+/* v0.18：待确认操作卡片（SSE confirm / 旧接口 confirm 字段） */
+#mascot-chat .mascot-confirm {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 410px);
+  max-width: 100%;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+}
+#mascot-chat .mascot-confirm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 7px;
+  padding-block-end: 7px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+#mascot-chat .mascot-confirm-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--brand-blue);
+  color: var(--text-on-brand, #fff);
+  font-size: 10px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+#mascot-chat .mascot-confirm-title { font-weight: 600; overflow-wrap: anywhere; }
+#mascot-chat .mascot-confirm-detail { color: var(--text-muted, #6b7280); overflow-wrap: anywhere; }
+#mascot-chat .mascot-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}
+#mascot-chat .mascot-confirm-actions button {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-main);
+  font-size: 12px;
+  cursor: pointer;
+}
+#mascot-chat .mascot-confirm-actions .mascot-confirm-ok {
+  border-color: var(--brand-blue);
+  background: var(--brand-blue);
+  color: var(--text-on-brand, #fff);
+}
+#mascot-chat .mascot-confirm-actions button:disabled { opacity: 0.6; cursor: default; }
+#mascot-chat .mascot-confirm-actions button:focus-visible { outline: 2px solid var(--brand-blue); outline-offset: 2px; }
+#mascot-chat .mascot-confirm-result { color: var(--text-main); font-weight: 500; overflow-wrap: anywhere; }
+#mascot-chat .mascot-confirm.is-done { border-color: var(--brand-blue); }
+#mascot-chat .mascot-confirm.is-done .mascot-confirm-actions { display: none; }
+[data-theme="dark"] #mascot-chat .mascot-confirm {
+  background: #131c2b;
+  color: #e2e8f0;
+  border-color: #24334a;
+}
+@media (max-width: 768px) {
+  #mascot-chat.mascot-chat-page .mascot-confirm-actions button { min-height: 44px; }
+}

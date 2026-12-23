@@ -201,3 +201,18 @@
     white-space: normal;
   }
 }
+
+/* v0.17 修复：769-1023px 窗口（如 200% 缩放 / 窄桌面窗口）整页由 .main 滚动，
+   滚动时筛选栏会被吸顶的 .topbar 盖住上半截（#page-bills 的 overflow:hidden 还会
+   破坏 sticky）。这里放开裁剪并让筛选栏吸在顶栏下方，滚动表格时筛选条件始终完整可见。 */
+@media (min-width: 769px) and (max-width: 1023px) {
+  #page-bills.active {
+    overflow: visible;
+  }
+  #page-bills .bills-filter-panel {
+    position: sticky;
+    top: var(--zhz-topbar-h, var(--topbar-h, 64px));
+    z-index: 3;
+    background: var(--surface);
+  }
+}

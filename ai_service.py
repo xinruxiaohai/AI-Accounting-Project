@@ -47,8 +47,16 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # override=False：已经在环境变量里配好的值优先，.env 只做兜底
 load_dotenv(os.path.join(BASE_DIR, ".env"), override=False)
 
-MODEL = "glm-4-flash"
-VISION_MODEL = "glm-4v-flash"
+def _model_candidates(env_name: str, default: str) -> list:
+    raw = os.getenv(env_name, "").strip() or default
+    items = [item.strip() for item in raw.split(",") if item.strip()]
+    return items or [default]
+
+# v0.18 模型升级：默认用智谱新一代免费 Flash 模型，限流/超时自动降级到老免费模型。
+TEXT_MODELS = _model_candidates("ZHZ_TEXT_MODELS", "glm-4.5-flash,glm-4-flash")
+VISION_MODELS = _model_candidates("ZHZ_VISION_MODELS", "glm-4.6v-flash,glm-4v-flash")
+MODEL = TEXT_MODELS[0]
+VISION_MODEL = VISION_MODELS[0]
 BASE_URL = "https://open.bigmodel.cn/api/paas/v4/"
 API_KEY_ENV = "ZHIPU_API_KEY"
 # v0.16.17 S1：百度短语音 REST ASR。密钥只从环境变量 / .env 读，三元组缺一即降级。
@@ -611,6 +619,98 @@ def _client(
             )
             _CLIENTS[cache_key] = cached
     return cached
+
+
+_THINKING_OFF_PREFIXES = ("glm-4.5", "glm-4.6", "glm-4.7", "glm-5")
+
+
+def _thinking_disabled_extra(model: str):
+    """混合思考模型默认开思考会慢 5-10 倍；显式关闭。不支持的模型返回 None。"""
+    name = str(model or "").strip().lower()
+    if name.startswith(_THINKING_OFF_PREFIXES):
+        return {"thinking": {"type": "disabled"}}
+    return None
+
+
+def _create_completion(
+    messages,
+    *,
+    models=None,
+    temperature=0.1,
+    max_tokens=400,
+    timeout=REQUEST_TIMEOUT,
+    max_retries=REQUEST_MAX_RETRIES,
+    response_format=None,
+    tools=None,
+    tool_choice=None,
+    stream=False,
+):
+    """按候选模型顺序调用 chat.completions.create，返回 (completion_or_stream, model_used)。
+
+    某个模型 429/超时/不可用就自动试下一个；全部失败抛 AIServiceError（消息不含密钥/原始内网信息）。
+    对混合思考模型自动带 thinking=disabled；若上游报参数不支持则去掉该参数重试同一模型；
+    response_format 不被支持时也去掉重试同一模型。
+    """
+    candidates = [m for m in (models or TEXT_MODELS) if str(m or "").strip()]
+    if not candidates:
+        candidates = list(TEXT_MODELS)
+    for model in candidates:
+        client = _client(timeout, max_retries)
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if response_format is not None:
+            kwargs["response_format"] = response_format
+        if tools is not None:
+            kwargs["tools"] = tools
+            if tool_choice is not None:
+                kwargs["tool_choice"] = tool_choice
+        if stream:
+            kwargs["stream"] = True
+
+        extra = _thinking_disabled_extra(model)
+        use_extra = extra is not None
+        tried_no_extra = False
+        while True:
+            attempt = dict(kwargs)
+            if use_extra:
+                attempt["extra_body"] = extra
+            try:
+                completion = client.chat.completions.create(**attempt)
+                return completion, model
+            except Exception as error:
+                detail = str(error)
+                lowered = detail.lower()
+                # 思考参数不被支持：去掉 extra_body 重试同一模型一次
+                if use_extra and not tried_no_extra and any(
+                    token in lowered
+                    for token in (
+                        "thinking",
+                        "extra_body",
+                        "unknown parameter",
+                        "invalid",
+                        "unsupported",
+                    )
+                ):
+                    use_extra = False
+                    tried_no_extra = True
+                    continue
+                # response_format 不被支持：去掉它重试同一模型一次
+                if "response_format" in attempt and (
+                    "response_format" in lowered or "json_object" in lowered
+                ):
+                    kwargs.pop("response_format", None)
+                    continue
+                # 其余异常（429/超时/5xx/鉴权等）：记录后尝试下一个候选模型
+                print(
+                    "[ai_service] 模型 %s 调用失败，尝试降级：%s"
+                    % (model, detail[:160])
+                )
+                break
+    raise AIServiceError("调用智谱接口失败，请稍后重试")
 
 
 # ---------------- v0.16.17 S1：百度短语音转写（优雅降级） ----------------
@@ -1643,28 +1743,13 @@ def _chat(
     if len(cleaned) > 200:
         raise AIServiceError("这句话太长了，记一笔控制在 200 字以内")
 
-    client = _client()
-    kwargs: dict[str, Any] = {
-        "model": MODEL,
-        "messages": _build_messages(
-            cleaned, now, previous_record, memories, accounts, contacts
-        ),
-        "temperature": 0.1,
-        "max_tokens": 400,
-    }
-
-    try:
-        completion = client.chat.completions.create(
-            **kwargs, response_format={"type": "json_object"}
-        )
-    except Exception as error:
-        # 部分模型/网关不认 response_format，去掉再试一次；其余错误直接上抛
-        if "response_format" not in str(error) and "json_object" not in str(error):
-            raise AIServiceError("调用智谱接口失败，请稍后重试")
-        try:
-            completion = client.chat.completions.create(**kwargs)
-        except Exception:
-            raise AIServiceError("调用智谱接口失败，请稍后重试")
+    completion, _model_used = _create_completion(
+        _build_messages(cleaned, now, previous_record, memories, accounts, contacts),
+        models=TEXT_MODELS,
+        temperature=0.1,
+        max_tokens=400,
+        response_format={"type": "json_object"},
+    )
 
     try:
         content = completion.choices[0].message.content
@@ -1749,6 +1834,16 @@ MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥�
 - 每轮你可能收到以【预算口令】【追问口令】【建议口令】开头的系统消息。**那是给你看的内部指令，不是要你转述的内容。**
 - 回复里**绝对不许**出现"这轮的追问口令是…""这轮的预算口令是…""这轮的建议口令是…""口令""指令""系统消息""事实块""占位符"这类字眼，也不许把口令里的角度名（如"环比上月""日均预算""单笔最大""最近明细"）当成标题或清单念给用户。
 - 你只说人话结论：**用户问什么就答什么**，不要播报你是按哪条指令办的。
+
+【应用操作能力】
+- 【工具调用硬规则·最高优先级】只要用户这一轮的要求属于应用操作（切换主题、打开页面、查询账单/账户/预算/借贷/投资、记账、修改或删除账单、设预算、新建账户/分类/联系人/借贷、转账、结清或归还借贷等），你**必须**调用对应工具，绝不能只回一句"已经…了"。即使历史里做过类似操作、或者你觉得已经知道结果，这一轮也必须重新调用工具；没有调用工具时，绝对不许说"已切换/已删除/已修改/已记好/已设置/已打开"。
+- 你可以通过工具直接帮用户操作「智汇账」：查账单/收支汇总/账户/分类/预算/借贷/联系人/投资/周期账单/报销/定存/发票；新增账单、设预算、新建账户/分类/联系人/借贷、切换主题、打开页面；修改/删除账单、删预算、改/删账户、重命名/删除分类、账户转账、结清/归还借贷。
+- 用户下达操作指令时，直接调用对应工具，不要只口头答应；工具返回结果后，用 1-2 句口语告诉用户结果，数字照抄工具结果，不要自己再算。
+- 需要 record_id / category_id / budget_id / debt_id 的操作，用户没给编号时先调用对应的查询工具（query_records / list_categories / list_budgets / list_debts）查到再操作；查不到就如实说没找到，绝不猜编号。
+- add_record 只生成草稿卡片：告诉用户"我整理好草稿啦，点确认才写进账本"；需要确认的操作（工具返回 needs_confirm）告诉用户"我列好了，点确认后才会执行"。工具结果明确说成功之前，绝不能说"已经记好了/已经删了/已经改好了"。
+- 参数不全时先问清（金额、账户、日期、联系人等），不要替用户猜金额、账户或日期。
+- 你不能也不会处理：密码、手机号/邮箱修改、登录设备、头像、访问密码、管理员功能、意见反馈、文件导入导出。用户问到这些，礼貌说明做不了，请他在「我的/设置」里自己操作。
+- 用户只是聊天、问账目、要建议时，不要调用工具，照常按事实块回答。
 
 回复要求：中文，口语；一般问题**1-3 句话、不超过 80 字**；问建议或追问建议时放宽到**最多 4 句、不超过 150 字**（要装下 2 条具体建议）；不要用 Markdown、不要列表符号、不要长篇大论。"""
 
@@ -2049,24 +2144,19 @@ def mascot_parse_record(
     messages.extend(_mascot_parse_history(history))
     messages.append({"role": "user", "content": cleaned})
 
-    kwargs: dict[str, Any] = {
-        "model": MODEL,
-        "messages": messages,
-        "temperature": 0.1,
-        "max_tokens": 300,
-    }
     try:
-        client = _client(MASCOT_PARSE_TIMEOUT, MASCOT_MAX_RETRIES)
-        try:
-            completion = client.chat.completions.create(
-                **kwargs, response_format={"type": "json_object"}
-            )
-        except Exception as error:
-            # 与 _chat 同款兜底：个别网关不认 response_format，去掉再试一次
-            if "response_format" not in str(error) and "json_object" not in str(error):
-                raise
-            completion = client.chat.completions.create(**kwargs)
-    except AIServiceError:
+        completion, _model_used = _create_completion(
+            messages,
+            models=TEXT_MODELS,
+            temperature=0.1,
+            max_tokens=300,
+            timeout=MASCOT_PARSE_TIMEOUT,
+            max_retries=MASCOT_MAX_RETRIES,
+            response_format={"type": "json_object"},
+        )
+    except AIServiceError as exc:
+        if str(exc) == "调用智谱接口失败，请稍后重试":
+            raise AIServiceUpstreamError("我现在有点走神，稍后再试试？") from exc
         raise
     except Exception:
         raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
@@ -2302,16 +2392,19 @@ def mascot_chat(
     messages = _mascot_messages(cleaned, history, context, facts, extra)
 
     try:
-        client = _client(MASCOT_TIMEOUT, MASCOT_MAX_RETRIES)
-        completion = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
+        completion, _model_used = _create_completion(
+            messages,
+            models=TEXT_MODELS,
             temperature=0.8,
             max_tokens=MASCOT_REPLY_MAX_TOKENS,
+            timeout=MASCOT_TIMEOUT,
+            max_retries=MASCOT_MAX_RETRIES,
             # 故意不传 response_format：聊天要自由文本，传 json_object 会让它只会输出 JSON
         )
-    except AIServiceError:
+    except AIServiceError as exc:
         # 密钥缺失等配置问题原样上抛，交给路由判断 503
+        if str(exc) == "调用智谱接口失败，请稍后重试":
+            raise AIServiceUpstreamError("我现在有点走神，稍后再试试？") from exc
         raise
     except Exception:
         # 网络/鉴权/限流/超时：一律不把原始异常细节暴露给前端（可能含密钥片段、内网地址），
@@ -2365,15 +2458,18 @@ def mascot_chat_stream(
     messages = _mascot_messages(cleaned, history, context, facts, extra)
 
     try:
-        client = _client(MASCOT_STREAM_TIMEOUT, MASCOT_MAX_RETRIES)
-        stream = client.chat.completions.create(
-            model=MODEL,
-            messages=messages,
+        stream, _model_used = _create_completion(
+            messages,
+            models=TEXT_MODELS,
             temperature=0.8,
             max_tokens=MASCOT_REPLY_MAX_TOKENS,
+            timeout=MASCOT_STREAM_TIMEOUT,
+            max_retries=MASCOT_MAX_RETRIES,
             stream=True,
         )
-    except AIServiceError:
+    except AIServiceError as exc:
+        if str(exc) == "调用智谱接口失败，请稍后重试":
+            raise AIServiceUpstreamError("我现在有点走神，稍后再试试？") from exc
         raise
     except Exception:
         raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
@@ -2432,6 +2528,87 @@ def mascot_chat_stream(
             except Exception:
                 pass
 
+
+MASCOT_AGENT_TIMEOUT = 30.0
+MASCOT_AGENT_MAX_TOKENS = 900
+
+
+def mascot_agent_chat(
+    messages,
+    tools=None,
+    temperature=0.6,
+    max_tokens=MASCOT_AGENT_MAX_TOKENS,
+    timeout=MASCOT_AGENT_TIMEOUT,
+    models=None,
+):
+    """带 tools（OpenAI function calling）的账小幽对话一轮。
+
+    返回 {"content": str, "tool_calls": [{"id","name","arguments"}], "model": str}
+    - arguments 原样保留为字符串（缺失/None 归一为 "{}"）；
+    - 上游异常 / 返回结构异常 / 既无文本又无 tool_calls → AIServiceUpstreamError（不外泄原始异常）；
+    - 空 messages 等调用方问题不管，由调用方保证。
+    """
+    try:
+        completion, used_model = _create_completion(
+            messages=messages,
+            models=models or TEXT_MODELS,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            max_retries=MASCOT_MAX_RETRIES,
+            tools=tools,
+            tool_choice=("auto" if tools else None),
+        )
+    except AIServiceError as exc:
+        if str(exc) == "调用智谱接口失败，请稍后重试":
+            raise AIServiceUpstreamError("我现在有点走神，稍后再试试？") from exc
+        raise
+    except Exception:
+        raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
+
+    try:
+        message = completion.choices[0].message
+    except (AttributeError, IndexError, KeyError, TypeError):
+        raise AIServiceUpstreamError("我现在有点走神，稍后再试试？")
+
+    content = getattr(message, "content", None)
+    if isinstance(message, dict):
+        content = message.get("content")
+    reply = content.strip() if isinstance(content, str) else ""
+
+    raw_calls = getattr(message, "tool_calls", None)
+    if isinstance(message, dict):
+        raw_calls = message.get("tool_calls")
+    calls = []
+    if raw_calls:
+        for item in raw_calls:
+            if isinstance(item, dict):
+                func = item.get("function") or {}
+                if not isinstance(func, dict):
+                    func = {}
+                name = func.get("name")
+                arguments = func.get("arguments")
+                call_id = item.get("id")
+            else:
+                func = getattr(item, "function", None)
+                name = getattr(func, "name", None) if func is not None else None
+                arguments = getattr(func, "arguments", None) if func is not None else None
+                call_id = getattr(item, "id", None)
+            if arguments is None or arguments == "":
+                arguments = "{}"
+            elif not isinstance(arguments, str):
+                arguments = json.dumps(arguments, ensure_ascii=False)
+            calls.append(
+                {
+                    "id": str(call_id or ""),
+                    "name": str(name or ""),
+                    "arguments": arguments,
+                }
+            )
+
+    if not reply and not calls:
+        raise AIServiceUpstreamError("我刚才没想好说什么，再问我一次？")
+    return {"content": reply, "tool_calls": calls, "model": used_model}
 
 
 def parse_intent(
@@ -2647,16 +2824,20 @@ def parse_image(
         raise AIServiceError("只支持图片格式，收到的是 %s" % mime)
 
     moment = now or datetime.now()
-    client = _client(VISION_TIMEOUT)
     try:
-        completion = client.chat.completions.create(
-            model=VISION_MODEL,
-            messages=_build_vision_messages(
+        completion, _model_used = _create_completion(
+            _build_vision_messages(
                 raw_base64, mime, moment, memories, accounts, contacts
             ),
+            models=VISION_MODELS,
             temperature=0.1,
             max_tokens=500,
+            timeout=VISION_TIMEOUT,
         )
+    except AIServiceError as exc:
+        if str(exc) == "调用智谱接口失败，请稍后重试":
+            raise AIServiceError("调用智谱视觉接口失败：%s" % exc) from exc
+        raise
     except Exception as error:
         raise AIServiceError("调用智谱视觉接口失败：%s" % error)
 
@@ -2710,7 +2891,6 @@ def generate_notification(
     hint = (hint or "").strip()
 
     now = now or datetime.now()
-    client = _client()
 
     reference = dev_log_entry_for_version(version)
     if reference:
@@ -2741,33 +2921,17 @@ def generate_notification(
     if hint:
         ask += "\n\n补充重点（可选，只能写日志里已有的事实）：" + hint
 
-    kwargs: dict[str, Any] = {
-        "model": MODEL,
-        "messages": [
-            {
-                "role": "user",
-                "content": NOTIFICATION_PROMPT
-                + reference_block
-                + ask
-                + "\n\n现在日期："
-                + now.strftime("%Y-%m-%d"),
-            }
-        ],
-        "temperature": 0.6,
-        "max_tokens": 900,
-    }
-
-    try:
-        completion = client.chat.completions.create(
-            **kwargs, response_format={"type": "json_object"}
-        )
-    except Exception as error:
-        if "response_format" not in str(error) and "json_object" not in str(error):
-            raise AIServiceError("调用智谱接口失败，请稍后重试")
-        try:
-            completion = client.chat.completions.create(**kwargs)
-        except Exception:
-            raise AIServiceError("调用智谱接口失败，请稍后重试")
+    completion, _model_used = _create_completion(
+        NOTIFICATION_PROMPT
+        + reference_block
+        + ask
+        + "\n\n现在日期："
+        + now.strftime("%Y-%m-%d"),
+        models=TEXT_MODELS,
+        temperature=0.6,
+        max_tokens=900,
+        response_format={"type": "json_object"},
+    )
 
     try:
         content = completion.choices[0].message.content
