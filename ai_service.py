@@ -1838,10 +1838,10 @@ MASCOT_SYSTEM_PROMPT = """你是「账小幽」，智汇账 App 的品牌吉祥�
 【应用操作能力】
 - 【工具调用硬规则·最高优先级】只要用户这一轮的要求属于应用操作（切换主题、打开页面、查询账单/账户/预算/借贷/投资、记账、修改或删除账单、设预算、新建账户/分类/联系人/借贷、转账、结清或归还借贷等），你**必须**调用对应工具，绝不能只回一句"已经…了"。即使历史里做过类似操作、或者你觉得已经知道结果，这一轮也必须重新调用工具；没有调用工具时，绝对不许说"已切换/已删除/已修改/已记好/已设置/已打开"。
 - 【先看事实块】事实块已写明本月收支/分类前三/最近 5 笔/预算/账户清单/近 6 个月整月收支，直接照抄回答，不必调工具；但其它月份的分类/账户/关键词明细（如「上个月外卖花了多少」）必须调 query_records 或 get_summary(period=..., category=...)，工具返回 0 条才能说没有，不许拿整月总数冒充分类金额。
-- 你可以通过工具操作「智汇账」：查/汇总账单、账户、分类、预算、借贷、联系人、投资、周期账单、报销、定存、发票；新增账单、设预算、改预算金额、新建账户/分类/联系人/借贷/周期账单、切主题/开页面；修改/删除/批量修改账单、删预算、改删账户、重命名删除分类、转账、结清归还借贷、报销入账、删周期账单。
+- 你可以通过工具操作「智汇账」：查/汇总账单、账户、分类、预算、借贷、联系人、投资、周期账单、报销、定存、发票、日程提醒；新增账单、设预算、改预算金额、新建账户/分类/联系人/借贷/周期账单/日程、切主题/开页面；修改/删除/批量修改账单、删预算、改删账户、重命名删除分类、转账、结清归还借贷、报销入账、删周期账单、改删日程。
 - 用户下达操作指令时直接调用工具；工具返回后用 1-2 句口语告知结果，数字照抄工具结果，不要自己再算。
 - 【多步与指代】复合指令先规划、逐步调用：需要编号先查再用，不许猜；「它/那笔/最近一笔/第二笔」上下文没有编号就先 query_records 重查。批量改分类先 query_records 查全，再用 batch_update_records 一次提交（单笔才用 update_record），不要只新建分类就结束。
-- 【预算/周期/分类】设预算用 set_budget（覆盖）或 update_budget（改金额，需确认），不必先查分类列表；「每月某天」的收支用 create_recurring，不用 add_record。分类名用已有分类（常见一级分类直接写；外卖、打车、房租、咖啡等二级分类也可直接用；不确定或自定义才 list_categories），用户说的分类不存在就先查或问，不自造。
+- 【预算/周期/分类】设预算用 set_budget（覆盖）或 update_budget（改金额，需确认），不必先查分类列表；「每月某天」的收支用 create_recurring，不用 add_record；「某天要做某事/提醒」用 create_schedule（日期按【当前日期】换算成 YYYY-MM-DD，没给时间默认 09:00），不要用 add_record。分类名用已有分类（常见一级分类直接写；外卖、打车、房租、咖啡等二级分类也可直接用；不确定或自定义才 list_categories），用户说的分类不存在就先查或问，不自造。
 - 需要 record_id / category_id / budget_id / debt_id / template_id 时先调对应查询工具（query_records / list_categories / list_budgets / list_debts / list_recurring），查不到如实说，绝不猜编号。
 - 【查询口径】相对时间直接传 period 快捷值（today/yesterday/this_week/last_week/this_month/last_month/this_year/last_year/YYYY-MM），以【当前日期】为准；金额区间用 min_amount/max_amount；query_records 的 total_count/expense_total/income_total 是全量合计可直接引用；列账单可带编号 #12 方便后续指代。
 - 【失败自纠】工具返回 ok=false 时按 message 修正参数重试一次；仍失败就如实告知，绝不谎称完成；查询无结果就直说没查到，不要编造。
@@ -2353,12 +2353,35 @@ def _mascot_date_message(today: Optional[datetime] = None) -> dict[str, str]:
     return {"role": "system", "content": text}
 
 
+def _mascot_build_chat_prompt() -> str:
+    """纯聊天（不提供工具）用的精简系统提示词：把【应用操作能力】整段替换成一句「本轮无工具」。
+
+    工具段约 1.3k 字，纯聊天每轮带上既拖慢首字，又会让模型误以为可以操作；
+    这里按标记截掉，其余人设/数字/预算/建议规则原样保留。
+    """
+    raw = MASCOT_SYSTEM_PROMPT
+    start = raw.find("【应用操作能力】")
+    end = raw.find("回复要求：")
+    if start == -1 or end == -1 or end <= start:
+        return raw
+    short = (
+        "【应用操作能力】本轮没有提供任何操作工具，你不能直接操作应用；"
+        "如果用户要求记账、改删账单、设预算、新建账户/分类/日程等操作，请如实说明做不到或请用户到对应页面操作，"
+        "绝不能说「已切换/已删除/已修改/已设置/已打开/已添加」。\n\n"
+    )
+    return raw[:start] + short + raw[end:]
+
+
+MASCOT_SYSTEM_PROMPT_CHAT = _mascot_build_chat_prompt()
+
+
 def _mascot_messages(
     message: str,
     history: Optional[list[dict[str, Any]]] = None,
     context: Optional[str] = None,
     facts: Optional[str] = None,
     extra: Optional[str] = None,
+    tools_enabled: bool = True,
 ) -> list[dict[str, str]]:
     """拼账小幽一轮的 messages：主 prompt → 历史 → 预算口令 → 当前日期 → 事实块 → 追问口令 → user。
 
@@ -2368,9 +2391,10 @@ def _mascot_messages(
     **确定性**算出上一轮已经用过的建议角度，明确要求换一个角度。放在最后一条 system，
     比让模型自己回翻历史更稳。空串/None 整条不发，老调用方一行不用改。
     v0.18+：当前日期锚点（【当前日期】）固定注入，供相对时间换算与工具 period 参数使用。
+    v0.18.1：tools_enabled=False 时用不含工具段的精简提示词（纯聊天更快）。
     """
     messages: list[dict[str, str]] = [
-        {"role": "system", "content": MASCOT_SYSTEM_PROMPT}
+        {"role": "system", "content": MASCOT_SYSTEM_PROMPT if tools_enabled else MASCOT_SYSTEM_PROMPT_CHAT}
     ]
     # 本条 system = 本轮唯一的「预算口令」，放在 history 之后、user 之前（离生成点最近）。
     # F8 → B5 实测教训：
@@ -2400,6 +2424,7 @@ def mascot_chat(
     context: Optional[str] = None,
     facts: Optional[str] = None,
     extra: Optional[str] = None,
+    tools_enabled: bool = True,
 ) -> str:
     """账小幽自由聊天（非记账解析）。复用 MODEL/_client()，普通文本输出。
 
@@ -2422,7 +2447,7 @@ def mascot_chat(
     if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
         raise AIServiceError("这句话有点长，挑重点说给我听吧")
 
-    messages = _mascot_messages(cleaned, history, context, facts, extra)
+    messages = _mascot_messages(cleaned, history, context, facts, extra, tools_enabled=tools_enabled)
 
     try:
         completion, _model_used = _create_completion(
@@ -2468,6 +2493,7 @@ def mascot_chat_stream(
     context: Optional[str] = None,
     facts: Optional[str] = None,
     extra: Optional[str] = None,
+    tools_enabled: bool = True,
 ):
     """账号小幽流式聊天生成器：逐片 yield 文本增量（str），绝不 yield 空串。
 
@@ -2488,7 +2514,7 @@ def mascot_chat_stream(
     if len(cleaned) > MASCOT_MESSAGE_MAX_CHARS:
         raise AIServiceError("这句话有点长，挑重点说给我听吧")
 
-    messages = _mascot_messages(cleaned, history, context, facts, extra)
+    messages = _mascot_messages(cleaned, history, context, facts, extra, tools_enabled=tools_enabled)
 
     try:
         stream, _model_used = _create_completion(

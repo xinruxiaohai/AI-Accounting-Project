@@ -18774,6 +18774,7 @@ const mascotState = {
   chatDimTimer: 0, // 面板移出后自动降透明的定时器
   chatHideTimer: 0, // 面板延迟隐藏句柄：关/开都先 clear，防止旧 timer 追杀新面板
   lastTouchAt: 0, // 最近一次触摸时间：抑制触摸后浏览器合成的 mouseenter 预开菜单
+  clickSwallowUntil: 0, // v0.18.1：刚打开聊天时吞掉同一次点击后续合成的 click，防止点穿到发送按钮
   // v0.16.6 新增状态
   gestureHintTimer: 0, // 手势提示条 8s 软隐藏定时器
   lastAnnounce: null, // 读屏播报节流：{key, at}
@@ -20765,6 +20766,21 @@ function mascotInitGesture() {
     },
     true
   );
+  // v0.18.1：刚打开聊天后的短暂窗口内，在捕获阶段吞掉 click（含发送按钮/纸飞机视觉按钮），
+  // 防止 pointerup 开聊后浏览器补发的 click 落到刚出现的「发送」上。
+  document.addEventListener(
+    "click",
+    function (event) {
+      if (Date.now() < mascotState.clickSwallowUntil) {
+        event.preventDefault();
+        event.stopPropagation();
+        if (event.stopImmediatePropagation) {
+          event.stopImmediatePropagation();
+        }
+      }
+    },
+    true
+  );
   // 交给本模块仲裁后，旧的 click → toggleFab 通道要关掉（见 bindEvents 里的守卫）
   window.__zhzMascotGesture = true;
 
@@ -21715,6 +21731,9 @@ function mascotOpenChat() {
   void panel.offsetWidth;
   panel.classList.add("is-open");
   mascotState.chatOpenedAt = Date.now();
+  // v0.18.1：手机端点吉祥物是在 pointerup 时开聊，浏览器随后还会在同一坐标补发一次 click；
+  // 此时面板已盖住屏幕、该坐标正好是「发送」按钮 —— 不吞掉就会误触发发送。450ms 内一律拦截。
+  mascotState.clickSwallowUntil = Date.now() + 450;
   // v0.16.21：打开面板不再播放「说话」动画——只有助手真的在输出文字时才播放。
   // 原来的 fab.classList.add("is-talking") 一开面板就加，空聊也会一直动，已移除。
   const input = $("mascot-chat-input");
@@ -21740,8 +21759,8 @@ function mascotCloseChat() {
   // 先清掉可能残留的隐藏定时器（防御：关→开→关 连续操作时旧 timer 不得追杀新面板）
   window.clearTimeout(mascotState.chatHideTimer);
   mascotState.chatHideTimer = 0;
-  // v0.16.9（B1）：关面板 = 中断正在跑的流式回复 / 截图识别，气泡里已收到的文字保留
-  mascotAbortChat();
+  // v0.18.1：关闭面板不再中断正在生成的回复（原 mascotAbortChat 会让用户退出后回复直接停住）。
+  // 流继续在后台写进隐藏的气泡里，重新打开就能看到完整回复；只有主动「再次发送」才中断上一轮。
   if (fab) {
     fab.classList.remove("is-talking");
   }
@@ -21935,6 +21954,17 @@ async function mascotOpenStream(body, controller) {
 }
 
 /** 插入一条 bot 消息空壳：头像 + 空气泡（可选三点 typing）；流式渲染先占位再追加 */
+function mascotStopThinking(shell) {
+  if (!shell || !shell.bubble) {
+    return;
+  }
+  const timer = shell.bubble.__mascotThinkingTimer;
+  if (timer) {
+    window.clearInterval(timer);
+    shell.bubble.__mascotThinkingTimer = 0;
+  }
+}
+
 function mascotAppendBotBubble(withTyping, extraClass) {
   const body = $("mascot-chat-body");
   if (!body) {
@@ -21953,7 +21983,22 @@ function mascotAppendBotBubble(withTyping, extraClass) {
   const bubble = document.createElement("div");
   bubble.className = "mascot-msg-bubble";
   if (withTyping) {
-    bubble.innerHTML = '<span class="mascot-typing"><i></i><i></i><i></i></span>';
+    // v0.18.1：等待模型时显示「正在思考 + 已用时」，让用户知道它在干活、等了多久
+    bubble.innerHTML =
+      '<span class="mascot-typing-wrap">' +
+      '<span class="mascot-typing"><i></i><i></i><i></i></span>' +
+      '<span class="mascot-typing-label">正在思考 0.0s</span>' +
+      "</span>";
+    const label = bubble.querySelector(".mascot-typing-label");
+    const startedAt = Date.now();
+    bubble.__mascotThinkingTimer = window.setInterval(function () {
+      if (!label || !label.isConnected) {
+        window.clearInterval(bubble.__mascotThinkingTimer);
+        bubble.__mascotThinkingTimer = 0;
+        return;
+      }
+      label.textContent = "正在思考 " + ((Date.now() - startedAt) / 1000).toFixed(1) + "s";
+    }, 100);
   }
   row.appendChild(avatar);
   row.appendChild(bubble);
@@ -22133,6 +22178,7 @@ async function mascotSendChat() {
       return;
     }
     gotFirst = true;
+    mascotStopThinking(shell);
     shell.bubble.textContent = "";
     if (shell.avatar) {
       shell.avatar.classList.add("is-speaking");
@@ -22220,6 +22266,9 @@ async function mascotSendChat() {
       errInfo = { code: "upstream" };
     }
   }
+
+  // v0.18.1：无论首字是否到达，收尾前都停掉「正在思考」计时器
+  mascotStopThinking(shell);
 
   // 回退：老接口一次返回全文，同样落进这条气泡（保留 401/429/503 映射）
   if (fellBack && isCurrent()) {

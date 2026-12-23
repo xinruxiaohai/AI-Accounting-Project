@@ -7,11 +7,9 @@
   "use strict";
 
   const KEY = "eff-chat-v036-seeded";
-  // 记账场景示例文案：先对方问候，再我方回一句
-  const SEED = [
-    { role: "assistant", text: "今天记了几笔呀？", typing: 700, hold: 1500 },
-    { role: "user", text: "记了一笔午餐", typing: 600, hold: 0 },
-  ];
+  // 记账场景示例文案：v0.18.1 起停用（原来点开吉祥物会先自动「发出」一条「记了一笔午餐」，
+  // 用户会以为点开吉祥物就误触了发送按钮；现在打开聊天只显示空态提示，不再注入假消息）
+  const SEED = [];
 
   function ready() {
     const body = document.getElementById("mascot-chat-body");

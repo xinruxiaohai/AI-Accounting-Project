@@ -165,3 +165,17 @@
 @media (max-width: 768px) {
   #mascot-chat.mascot-chat-page .mascot-confirm-actions button { min-height: 44px; }
 }
+
+/* v0.18.1：等待回复时显示「正在思考 + 已用时」，避免用户以为卡住 */
+#mascot-chat .mascot-typing-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+#mascot-chat .mascot-typing-label {
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -4350,7 +4350,30 @@ _MASCOT_RECORD_VERB = re.compile(
 # 不能走记账解析快路径（否则「新建周期账单每月15号交房租2500」会被误解析成单笔草稿）。
 _MASCOT_RECORD_EXCLUDE = re.compile(
     r"改成|改为|修改|删掉|删除|查一下|查询|列出|列一下|所有|每笔|哪类|哪些|"
-    r"新建|创建|预算|账户|分类|周期|定期|每月|每个月|每周|每年|提醒|转账|标签"
+    r"新建|创建|预算|账户|分类|周期|定期|每月|每个月|每周|每年|提醒|转账|标签|"
+    r"日程|考试|会议|约会|安排|计划|提醒我"
+)
+# v0.18.1：把「操作应用 / 需要查明细」的句子交给 Agent（带工具），其余走纯聊天（不传工具、真实流式，首字快）。
+_MASCOT_AGENT_ACTION_RE = re.compile(
+    r"记一笔|记账|记一下|记个|记下|帮我记|添加|新增|新建|创建|建一个|建个|"
+    r"删|移除|修改|改成|改为|更新|设置|设为|设个|设一下|设成|调成|调到|"
+    r"切换|换成|打开|跳到|跳转|进入|返回|转账|结清|归还|还款|报销|"
+    r"重命名|改名|取消|恢复|撤销|主题|深色|浅色|夜间|暗色|亮色|跟随系统|"
+    r"日程|提醒|预算|周期|标签|分期|分账|退款|导入|导出|密码|头像|手机号|邮箱|安排|计划"
+)
+_MASCOT_AGENT_QUERY_RE = re.compile(
+    r"上个月|上月|去年|上周|上星期|昨天|前天|本周|这周|几月|哪天|哪一天|"
+    r"列出|列一下|查一下|查查|查询|搜索|搜一下|找一下|明细|统计|排行|汇总|"
+    r"分类|外卖|餐饮|交通|购物|工资|花了多少|花费|收支|账单|流水|余额|"
+    r"欠款|借出|借入|投资|持仓|基金|股票|定存|发票|周期账单"
+)
+# 纯寒暄/闲聊：这类消息没有任何数字/操作风险，可以边生成边推字（真实流式）
+_MASCOT_SMALLTALK_RE = re.compile(
+    r"^(?:你好|您好|嗨|哈喽|hi|hello|hey|在吗|在不在|在么|谢谢|谢啦|感谢|多谢|"
+    r"好的|好哒|好滴|嗯|嗯嗯|哦|哈哈|嘿嘿|早安|早上好|上午好|中午好|下午好|晚上好|"
+    r"晚安|午安|你是谁|你叫什么|你叫啥|你能做什么|你会什么|你会干嘛|介绍一下你自己|"
+    r"辛苦了|真棒|厉害|可爱|拜拜|再见|睡了吗|陪我聊|讲个笑话|无聊)[呀啊吗呢吧嘛哦~！!。.，,？?\s]*$",
+    re.IGNORECASE,
 )
 # 只在这句话确实问预算时，才把「甲令（必须复述预算结论）」发下去。
 # 不加这道闸，用户问「我这个月花了多少」也会被甲令拽去答预算（实测答成
@@ -4370,6 +4393,56 @@ def _mascot_record_candidate(text):
     if _MASCOT_RECORD_EXCLUDE.search(body):
         return False
     return bool(_MASCOT_AMOUNT_HINT.search(body) and _MASCOT_RECORD_VERB.search(body))
+
+
+def _mascot_needs_agent(text):
+    """是否需要 Agent（带工具）：命中操作词或需查库的明细词就走工具；否则纯聊天。"""
+    if not isinstance(text, str):
+        return False
+    body = text.strip()
+    if not body:
+        return False
+    return bool(_MASCOT_AGENT_ACTION_RE.search(body) or _MASCOT_AGENT_QUERY_RE.search(body))
+
+
+def _mascot_is_smalltalk(text):
+    """是否纯寒暄/闲聊：可安全地边生成边推字（不经过数字硬校验，避免编造金额）。"""
+    if not isinstance(text, str):
+        return False
+    body = text.strip()
+    if not body or len(body) > 24:
+        return False
+    if _MASCOT_SMALLTALK_RE.match(body):
+        return True
+    return len(body) <= 10 and not _mascot_needs_agent(body)
+
+
+# v0.18.1：最高频寒暄的确定性回复（0 延迟，不依赖免费模型；模型慢的时候「你好」也不会等十几秒）
+_MASCOT_QUICK_SMALLTALK = (
+    (re.compile(r"^(?:你好|您好|嗨|哈喽|hi|hello|hey|在吗|在不在|在么)[呀啊吗呢~！!。.？?\s]*$", re.IGNORECASE),
+     "你好呀！我是账小幽，记账、查账、设预算、加日程都可以找我～"),
+    (re.compile(r"^(?:谢谢|谢啦|感谢|多谢|辛苦了)[呀啊啦~！!。.？?\s]*$"),
+     "不客气～有账要记随时叫我。"),
+    (re.compile(r"^(?:你是谁|你叫什么|你叫啥|介绍一下你自己)[呀啊呢~！!。.？?\s]*$"),
+     "我是账小幽，智汇账的小幽灵助手，可以帮你记账、查账、管预算、设日程～"),
+    (re.compile(r"^(?:晚安|拜拜|再见)[呀啦~！!。.？?\s]*$"),
+     "晚安，记账别忘了～"),
+    (re.compile(r"^(?:早上好|上午好|早安|中午好|下午好|晚上好)[呀啊~！!。.？?\s]*$"),
+     "你好呀！今天也记一笔吧～"),
+)
+
+
+def _mascot_quick_smalltalk(text):
+    """精确命中常见寒暄 → 固定回复；没命中返回 None 走模型。"""
+    if not isinstance(text, str):
+        return None
+    body = text.strip()
+    if not body or len(body) > 20:
+        return None
+    for pattern, reply in _MASCOT_QUICK_SMALLTALK:
+        if pattern.match(body):
+            return reply
+    return None
 
 
 def _mascot_sse(event, payload):
@@ -4573,6 +4646,9 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
         }
 
     messages = ai_service._mascot_messages(message, history, context, facts, extra)
+    # v0.18.1：按这句话只发相关工具（典型 8~10 个而不是 39 个），显著缩短输入、加快首包；
+    # 不命中任何业务组时 select_tools 返回全量，保证能力不缩水。
+    tools = mascot_actions.select_tools(message)
     draft = None
     confirms = []
     uis = []
@@ -4586,7 +4662,7 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
     for round_index in range(_MASCOT_AGENT_MAX_ROUNDS):
         try:
             result = ai_service.mascot_agent_chat(
-                messages, tools=(mascot_actions.TOOL_SPECS if allow_tools else None)
+                messages, tools=(tools if allow_tools else None)
             )
         except ai_service.AIServiceError:
             if round_index == 0:
@@ -4655,7 +4731,8 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
 
         if terminal:
             # 草稿/确认卡已经产生：不再继续让模型调工具，直接收尾（草稿话术由调用方固定生成）
-            if confirms and (not content or _mascot_looks_like_action_claim(content)):
+            # v0.18.1：确认卡已出现时，回复必须明确「点确认后才执行」，避免模型说成「现在帮你删掉」
+            if confirms and (not content or "确认" not in content):
                 reply = "我列好了，点确认后才会执行。"
             else:
                 reply = content
@@ -4806,52 +4883,82 @@ def mascot_stream_api():
                     drafted = True
 
             if not drafted:
-                # v0.18：先走账小幽 Agent（function calling）。模型判断需要操作应用时
-                # 直接调工具执行/生成确认卡；不需要工具时就是普通聊天。
-                agent = _mascot_run_agent(message, history, context, facts, followup, action_uid)
-                used_tool = bool(agent.get("used_tool"))
-                intent = "action" if used_tool else "chat"
-                agent_draft = agent.get("draft")
-                if agent_draft:
-                    # 记账草稿：复用现有 draft 事件与固定话术（不交给模型，0 幻觉）
-                    _mascot_attach_currency(agent_draft, message)
-                    yield _mascot_sse(
-                        "draft",
-                        {
-                            "intent": "record",
-                            "amount": agent_draft.get("amount"),
-                            "category": agent_draft.get("category"),
-                            "note": agent_draft.get("note"),
-                            "date": agent_draft.get("date"),
-                            "type": agent_draft.get("type"),
-                            "confidence": agent_draft.get("confidence"),
-                            "currency": agent_draft.get("currency"),
-                        },
-                    )
-                    full = _mascot_draft_text(agent_draft)
-                else:
-                    full = str(agent.get("reply") or "").strip()
-                    if not used_tool:
-                        # 纯聊天：沿用原有数字/归属硬校验，编造数字 100% 拦住
+                # v0.18.1：先按本地规则分流——
+                #   · 常见寒暄：确定性固定回复（0 延迟）；
+                #   · 纯聊天（闲聊/事实块可直接回答）：不传工具，走真实流式，首字最快；
+                #   · 操作/需查库明细：走 Agent（按意图裁剪工具集）。
+                quick_chat = _mascot_quick_smalltalk(message)
+                if quick_chat is not None:
+                    intent = "chat"
+                    full = quick_chat
+                    for piece in _mascot_draft_chunks(full):
+                        yield _mascot_sse("delta", {"text": piece})
+                elif not _mascot_needs_agent(message):
+                    intent = "chat"
+                    full = ""
+                    if _mascot_is_smalltalk(message):
+                        # 纯寒暄：边生成边下发（无数字/归属风险）
+                        for piece in ai_service.mascot_chat_stream(
+                            message, history, context, facts, followup, tools_enabled=False
+                        ):
+                            full += piece
+                            yield _mascot_sse("delta", {"text": piece})
+                    else:
+                        # 事实块相关闲聊/建议：仍先收齐做数字硬校验，再切片下发
+                        for piece in ai_service.mascot_chat_stream(
+                            message, history, context, facts, followup, tools_enabled=False
+                        ):
+                            full += piece
                         full = _mascot_finalize_reply(
                             full, message, history, context, facts, followup
                         )
-                    elif not full:
-                        if agent.get("confirms"):
-                            full = "我列好了，点确认后才会执行。"
-                        elif agent.get("uis"):
-                            full = "好的，已经帮你处理了～"
-                        elif agent.get("refresh"):
-                            full = "好的，已经帮你处理好了～"
-                        else:
-                            full = "我没太听明白，可以再说一遍吗？"
-                for item in agent.get("confirms") or []:
-                    yield _mascot_sse("confirm", item)
-                for item in agent.get("uis") or []:
-                    yield _mascot_sse("ui", item)
-                for piece in _mascot_draft_chunks(full):
-                    yield _mascot_sse("delta", {"text": piece})
-                agent_refresh = bool(agent.get("refresh"))
+                        for piece in _mascot_draft_chunks(full):
+                            yield _mascot_sse("delta", {"text": piece})
+                else:
+                    agent = _mascot_run_agent(message, history, context, facts, followup, action_uid)
+                    used_tool = bool(agent.get("used_tool"))
+                    intent = "action" if used_tool else "chat"
+                    agent_draft = agent.get("draft")
+                    if agent_draft:
+                        # 记账草稿：复用现有 draft 事件与固定话术（不交给模型，0 幻觉）
+                        _mascot_attach_currency(agent_draft, message)
+                        yield _mascot_sse(
+                            "draft",
+                            {
+                                "intent": "record",
+                                "amount": agent_draft.get("amount"),
+                                "category": agent_draft.get("category"),
+                                "note": agent_draft.get("note"),
+                                "date": agent_draft.get("date"),
+                                "type": agent_draft.get("type"),
+                                "confidence": agent_draft.get("confidence"),
+                                "currency": agent_draft.get("currency"),
+                            },
+                        )
+                        full = _mascot_draft_text(agent_draft)
+                    else:
+                        full = str(agent.get("reply") or "").strip()
+                        if not used_tool:
+                            # 纯聊天：沿用原有数字/归属硬校验，编造数字 100% 拦住
+                            full = _mascot_finalize_reply(
+                                full, message, history, context, facts, followup
+                            )
+                        elif not full:
+                            if agent.get("confirms"):
+                                full = "我列好了，点确认后才会执行。"
+                            elif agent.get("uis"):
+                                full = "好的，已经帮你处理了～"
+                            elif agent.get("refresh"):
+                                full = "好的，已经帮你处理好了～"
+                            else:
+                                full = "我没太听明白，可以再说一遍吗？"
+                    for item in agent.get("confirms") or []:
+                        yield _mascot_sse("confirm", item)
+                    for item in agent.get("uis") or []:
+                        yield _mascot_sse("ui", item)
+                    for piece in _mascot_draft_chunks(full):
+                        yield _mascot_sse("delta", {"text": piece})
+                    agent_refresh = bool(agent.get("refresh"))
 
             ok = True
             yield _mascot_sse(

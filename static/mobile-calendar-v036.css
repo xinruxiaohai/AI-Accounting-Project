@@ -23,7 +23,8 @@
    * ==================================================================== */
   html #page-calendar.page.active {
     /* 顶栏贴顶、内容自然滚动；底部仍给底栏留安全区 */
-    padding: 0 12px calc(84px + env(safe-area-inset-bottom, 0px)) !important;
+    /* v0.18.1：两侧留白收紧（原 12px + 外层 6px = 18px 空隙过大），日历卡更贴近屏幕两侧 */
+    padding: 0 2px calc(84px + env(safe-area-inset-bottom, 0px)) !important;
   }
 
   /* 原页面级标题（日历 / 点日期查看当天账单）由新顶栏取代 */
@@ -215,7 +216,7 @@
   #page-calendar #home-calendar-panel {
     display: block !important;
     margin: 0 0 12px;
-    padding: 12px 10px 6px;
+    padding: 12px 8px 6px;
     border: 1px solid var(--line, rgba(148, 163, 184, 0.24));
     border-radius: 18px;
     background: var(--surface, #ffffff);

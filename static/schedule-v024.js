@@ -685,6 +685,9 @@
     nodes.repeat.value = item && REPEATS[item.repeat] ? item.repeat : "none";
     nodes.note.value = item ? item.note : "";
     nodes.date.value = item ? item.date : todayKey();
+    try {
+      nodes.date.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch (e) { /* 忽略 */ }
 
     var info = null;
     if (item && item.calendar_type === "lunar") {
@@ -745,7 +748,7 @@
     nodes.list.innerHTML = html;
   }
 
-  function openModal() {
+  function openModal(prefillDate) {
     buildModal();
     state.lastFocus = document.activeElement;
     state.modalOpen = true;
@@ -754,6 +757,14 @@
     nodes.root.hidden = false;
     nodes.root.classList.remove("is-hidden");
     resetForm();
+    // v0.18.1：从日历「+ 添加日程」进入时，预填所选日期
+    if (typeof prefillDate === "string" && validDate(prefillDate)) {
+      nodes.date.value = prefillDate;
+    }
+    // v0.18.1：日期输入被 fix-dates 包装成只读展示框，程序改 value 后要派发 change 才会同步显示
+    try {
+      nodes.date.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch (e) { /* 老浏览器不支持 Event 构造时忽略 */ }
     renderList();
     nodes.title.focus();
     load({ silentToast: true, toast: false });
@@ -932,10 +943,19 @@
         "</li>";
     }).join("");
     box.innerHTML =
-      '<div class="' + TAG + '-dayhead">' + (selected ? esc(key) + " 日程" : "今日日程") +
-      '<span>' + list.length + " 条</span></div>" +
+      '<div class="' + TAG + '-dayhead">' +
+      '<span class="' + TAG + '-dayhead-main">' + (selected ? esc(key) + " 日程" : "今日日程") +
+      '<span class="' + TAG + '-daycount">' + list.length + " 条</span></span>" +
+      '<button type="button" class="' + TAG + '-dayadd" data-' + TAG + '-add-day="' + esc(key) + '">+ 添加日程</button>' +
+      "</div>" +
       (labels ? '<ul class="' + TAG + '-daylist">' + labels + "</ul>" :
         '<p class="' + TAG + '-dayempty">' + (state.loading ? "日程加载中…" : "这一天没有日程") + "</p>");
+    var addBtn = box.querySelector("[data-" + TAG + "-add-day]");
+    if (addBtn) {
+      addBtn.addEventListener("click", function () {
+        openModal(addBtn.getAttribute("data-" + TAG + "-add-day") || key);
+      });
+    }
     decorateDaySub(list);
   }
 

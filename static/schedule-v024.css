@@ -657,3 +657,42 @@
     transition: none;
   }
 }
+
+/* v0.18.1：当日日程标题行 + 「+ 添加日程」按钮（日历页/首页当日明细均可直接添加） */
+.zhz-sched-dayhead .zhz-sched-dayhead-main {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.zhz-sched-dayhead .zhz-sched-daycount {
+  margin-left: 4px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.zhz-sched-dayadd {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 3px 11px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 999px;
+  background: var(--surface-2, var(--surface));
+  color: var(--brand-blue-ink, var(--brand-blue));
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.zhz-sched-dayadd:hover,
+.zhz-sched-dayadd:active {
+  background: var(--surface-3, var(--surface-2));
+}
+@media (max-width: 768px) {
+  .zhz-sched-dayadd {
+    min-height: 34px;
+    padding: 4px 12px;
+  }
+}

@@ -382,3 +382,102 @@ def test_stream_agent_tool_error_fed_back_to_model(client):
     events = _sse_events(raw)
     assert "confirm" not in [e[0] for e in events]
     assert "99999" in dict(events)["done"]["full"]
+
+
+# ---------------- v0.18.1：日程工具 / 工具裁剪 / 分流 / 寒暄快回 ----------------
+
+def test_schedule_tools_crud(client):
+    user, _ = _setup(client, "mascot_smart_sched@test.local")
+    res = mascot_actions.execute(user["id"], "create_schedule", {"title": "高数期末考试", "date": "2026-12-27"})
+    assert res["ok"] is True and res["refresh"] is True
+    sched = res["data"]["schedule"]
+    sid = sched["id"]
+    assert sched["time"] == "09:00" and sched["date"] == "2026-12-27"
+
+    res = mascot_actions.execute(user["id"], "list_schedules", {"date": "2026-12-27"})
+    assert res["ok"] is True
+    assert "高数期末考试" in [x["title"] for x in res["data"]["schedules"]]
+
+    res = mascot_actions.execute(user["id"], "update_schedule", {"schedule_id": sid, "time": "14:30"})
+    assert res["ok"] is True and res["needs_confirm"]["tool"] == "update_schedule"
+    res = mascot_actions.execute(user["id"], "update_schedule", {"schedule_id": sid, "time": "14:30"}, force=True)
+    assert res["ok"] is True and res["data"]["schedule"]["time"] == "14:30"
+
+    res = mascot_actions.execute(user["id"], "delete_schedule", {"schedule_id": sid})
+    assert res["ok"] is True and res["needs_confirm"]["tool"] == "delete_schedule"
+    res = mascot_actions.execute(user["id"], "delete_schedule", {"schedule_id": sid}, force=True)
+    assert res["ok"] is True
+    left = mascot_actions.execute(user["id"], "list_schedules", {"date": "2026-12-27"})
+    assert "高数期末考试" not in [x["title"] for x in left["data"]["schedules"]]
+
+
+def test_create_schedule_validation(client):
+    user, _ = _setup(client, "mascot_smart_sched2@test.local")
+    assert mascot_actions.execute(user["id"], "create_schedule", {"title": "x", "date": "2026-13-99"})["ok"] is False
+    assert mascot_actions.execute(user["id"], "create_schedule", {"title": "x", "date": "2026-12-27", "time": "25:00"})["ok"] is False
+    assert mascot_actions.execute(user["id"], "create_schedule", {"title": "", "date": "2026-12-27"})["ok"] is False
+
+
+def test_select_tools_narrows_and_falls_back():
+    sched = [t["function"]["name"] for t in mascot_actions.select_tools("帮我添加12月27日高数期末考的日程")]
+    assert "create_schedule" in sched and "set_budget" not in sched
+    budget = [t["function"]["name"] for t in mascot_actions.select_tools("把本月餐饮预算设为1500")]
+    assert "set_budget" in budget and "create_schedule" not in budget
+    delete = [t["function"]["name"] for t in mascot_actions.select_tools("把最近一笔删掉")]
+    assert "delete_record" in delete and "create_schedule" not in delete
+    # 没有命中任何业务组 → 返回全量，保证能力不缩水
+    assert len(mascot_actions.select_tools("随便聊聊")) == len(mascot_actions.TOOL_SPECS)
+
+
+def test_agent_routing_and_quick_smalltalk():
+    import app as app_module
+
+    assert app_module._mascot_needs_agent("帮我添加12月27日高数期末考的日程")
+    assert app_module._mascot_needs_agent("把最近一笔删掉")
+    assert not app_module._mascot_needs_agent("本月支出多少")
+    assert app_module._mascot_quick_smalltalk("你好") and "账小幽" in app_module._mascot_quick_smalltalk("你好？")
+    assert app_module._mascot_quick_smalltalk("谢谢") is not None
+    assert app_module._mascot_quick_smalltalk("在吗？") is not None
+    assert app_module._mascot_quick_smalltalk("本月支出多少") is None
+
+
+def test_stream_smalltalk_fast_path_skips_model(client):
+    user, token = _setup(client, "mascot_smart_hello@test.local")
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", side_effect=AssertionError("should not call model")
+    ), patch(
+        "app.ai_service.mascot_chat_stream", side_effect=AssertionError("should not call model")
+    ):
+        resp = client.post("/api/mascot/stream", json={"message": "你好"}, headers=auth(token))
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    events = _sse_events(raw)
+    assert dict(events)["done"]["full"].startswith("你好呀")
+    assert "".join(p.get("text", "") for n, p in events if n == "delta").startswith("你好呀")
+
+
+def test_stream_schedule_request_uses_narrowed_tools(client):
+    user, token = _setup(client, "mascot_smart_sched3@test.local")
+    reply = {"content": "", "tool_calls": [{
+        "id": "c1", "name": "create_schedule",
+        "arguments": json.dumps({"title": "高数期末考试", "date": "2026-12-27"}),
+    }], "model": "glm-4.5-flash"}
+    second = {"content": "已添加12月27日高数期末考试日程。", "tool_calls": [], "model": "glm-4.5-flash"}
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", side_effect=[reply, second]
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "帮我添加12月27日高数期末考的日程"},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    tools_sent = mocked.call_args_list[0][1].get("tools") or mocked.call_args_list[0][0][1]
+    names = [t["function"]["name"] for t in tools_sent]
+    assert "create_schedule" in names and "set_budget" not in names
+    assert len(names) < len(mascot_actions.TOOL_SPECS)
+    events = _sse_events(raw)
+    assert dict(events)["done"]["refresh"] is True
+    found = mascot_actions.execute(user["id"], "list_schedules", {"date": "2026-12-27"})
+    assert "高数期末考试" in [x["title"] for x in found["data"]["schedules"]]

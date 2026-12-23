@@ -11,7 +11,7 @@
  * 样式与 auth/charts/invest 三个脚本全部落空、只剩一个空壳页面。
  * 现在按模板真实 URL 精确预缓存，并同步 bump CACHE_NAME 与模板 ?v=。
  */
-const CACHE_NAME = "ai-accounting-v0.17-perf1";
+const CACHE_NAME = "ai-accounting-v0.17-perf2";
 const CACHE_PREFIX = "ai-accounting-";
 const ASSET_VERSION = "0.17";
 const PRECACHE_URLS = [
@@ -50,9 +50,9 @@ const PRECACHE_URLS = [
   "/static/home-assets-refresh.css?v=4",
   "/static/ledger-review.css?v=7",
   "/static/surface-refinement.css?v=1",
-  "/static/chat-polish.css?v=3",
+  "/static/chat-polish.css?v=4",
   "/static/onboarding-v036.js?v=" + ASSET_VERSION + "-notice1",
-  "/static/script.js?v=" + ASSET_VERSION + "-perf1&ui=release-01658",
+  "/static/script.js?v=" + ASSET_VERSION + "-perf2&ui=release-01658",
   "/static/settings-layout-preview.css?v=3",
   "/static/profile-launcher.css?v=1",
   "/static/about-version.js?v=2",
@@ -98,8 +98,8 @@ const PRECACHE_URLS = [
   "/static/subscription-v024.css?v=" + ASSET_VERSION,
   "/static/subscription-v024.js?v=" + ASSET_VERSION,
   // v0.16.31（C2）：日程提醒 + 农历换算库（只加预缓存路径，不 bump 版本号）
-  "/static/schedule-v024.css?v=" + ASSET_VERSION,
-  "/static/schedule-v024.js?v=" + ASSET_VERSION,
+  "/static/schedule-v024.css?v=" + ASSET_VERSION + "-perf2",
+  "/static/schedule-v024.js?v=" + ASSET_VERSION + "-perf2",
   "/static/vendor/lunar-calendar.min.js?v=" + ASSET_VERSION,
   // v0.16.31（E1）：账户管理 / 三类型账户表单（只加预缓存路径，不 bump 版本号）
   "/static/account-manager-v024.css?v=" + ASSET_VERSION,

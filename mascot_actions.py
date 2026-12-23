@@ -928,6 +928,186 @@ def _tool_create_recurring(uid: int, args: dict) -> dict:
     }
 
 
+_SCHEDULE_REPEATS = ("none", "yearly", "monthly")
+_SCHEDULE_REPEAT_LABEL = {"none": "不重复", "yearly": "每年", "monthly": "每月"}
+
+
+def _valid_day(value: str) -> bool:
+    try:
+        datetime.date.fromisoformat(value)
+        return True
+    except (TypeError, ValueError):
+        return False
+
+
+def _schedule_brief(item: dict) -> str:
+    date = str(item.get("date") or "")
+    time_text = str(item.get("time") or "") or "全天"
+    repeat = _SCHEDULE_REPEAT_LABEL.get(str(item.get("repeat") or "none"), "不重复")
+    return "%s %s %s%s" % (
+        date, time_text, str(item.get("title") or ""),
+        ("（%s）" % repeat) if repeat != "不重复" else "",
+    )
+
+
+def _find_schedule(uid: int, schedule_id: int) -> Optional[dict]:
+    item = database.get_schedule(schedule_id)
+    if not item:
+        return None
+    try:
+        if int(item.get("user_id") or 0) not in (0, int(uid)):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return item
+
+
+def _tool_list_schedules(uid: int, args: dict) -> dict:
+    date = _text(args.get("date"), "date", max_len=10)
+    month = _text(args.get("month"), "month", max_len=7)
+    if date and not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+        raise ActionError("date 格式应为 YYYY-MM-DD")
+    if month and not re.match(r"^\d{4}-\d{2}$", month):
+        raise ActionError("month 格式应为 YYYY-MM")
+    rows = database.list_schedules(date=date or None, month=month or None, include_holidays=True) or []
+    items = []
+    for row in rows[:40]:
+        items.append({
+            "id": row.get("id"),
+            "title": str(row.get("title") or "")[:60],
+            "date": str(row.get("date") or "")[:10],
+            "time": str(row.get("time") or ""),
+            "repeat": str(row.get("repeat") or "none"),
+            "note": str(row.get("note") or "")[:60],
+            "is_holiday": bool(row.get("is_holiday")),
+        })
+    if not items:
+        return {"ok": True, "message": "没有找到符合条件的日程", "data": {"count": 0, "schedules": []}, "refresh": False}
+    return {
+        "ok": True,
+        "message": "找到 %d 条日程" % len(items),
+        "data": {"count": len(items), "schedules": items},
+        "refresh": False,
+    }
+
+
+def _tool_create_schedule(uid: int, args: dict) -> dict:
+    title = _text(args.get("title"), "日程标题", required=True, max_len=60)
+    date = _text(args.get("date"), "日期", required=True, max_len=10)
+    if not _valid_day(date):
+        raise ActionError("日期格式应为 YYYY-MM-DD，例如 2026-12-27")
+    time_text = _text(args.get("time"), "时间", max_len=5) or "09:00"
+    if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", time_text):
+        raise ActionError("time 必须是 HH:MM 格式，例如 09:00")
+    repeat = _text(args.get("repeat"), "repeat", max_len=10) or "none"
+    if repeat not in _SCHEDULE_REPEATS:
+        raise ActionError("repeat 只能是 none / yearly / monthly")
+    note = _text(args.get("note"), "备注", max_len=200)
+    item = database.create_schedule({
+        "title": title,
+        "date": date,
+        "calendar_type": "solar",
+        "time": time_text,
+        "repeat": repeat,
+        "note": note,
+        "is_holiday": False,
+    })
+    if not item:
+        raise ActionError("日程保存失败")
+    label = "已添加日程「%s」：%s %s" % (title, date, time_text)
+    if repeat != "none":
+        label += "，%s重复" % _SCHEDULE_REPEAT_LABEL[repeat]
+    return {
+        "ok": True,
+        "message": label,
+        "data": {"schedule": item},
+        "refresh": True,
+    }
+
+
+def _confirm_update_schedule(uid: int, args: dict) -> tuple[dict, str, str]:
+    sid = _int(args.get("schedule_id"), "schedule_id")
+    item = _find_schedule(uid, sid)
+    if not item:
+        raise ActionError("找不到编号 %d 的日程" % sid)
+    params: dict = {"schedule_id": sid}
+    changes = []
+    if args.get("title") not in (None, ""):
+        title = _text(args.get("title"), "日程标题", max_len=60)
+        params["title"] = title
+        changes.append("标题改为「%s」" % title)
+    if args.get("date") not in (None, ""):
+        date = _text(args.get("date"), "日期", max_len=10)
+        if not _valid_day(date):
+            raise ActionError("日期格式应为 YYYY-MM-DD")
+        params["date"] = date
+        changes.append("日期改为 %s" % date)
+    if args.get("time") not in (None, ""):
+        time_text = _text(args.get("time"), "时间", max_len=5)
+        if not re.match(r"^([01]\d|2[0-3]):[0-5]\d$", time_text):
+            raise ActionError("time 必须是 HH:MM 格式")
+        params["time"] = time_text
+        changes.append("时间改为 %s" % time_text)
+    if args.get("repeat") not in (None, ""):
+        repeat = _text(args.get("repeat"), "repeat", max_len=10)
+        if repeat not in _SCHEDULE_REPEATS:
+            raise ActionError("repeat 只能是 none / yearly / monthly")
+        params["repeat"] = repeat
+        changes.append("重复改为%s" % _SCHEDULE_REPEAT_LABEL[repeat])
+    if args.get("note") is not None and "note" in args:
+        note = _text(args.get("note"), "备注", max_len=200)
+        params["note"] = note
+        changes.append("备注改为「%s」" % note[:20] if note else "清空备注")
+    if not changes:
+        raise ActionError("没有说要修改哪一项（标题/日期/时间/重复/备注）")
+    detail = "原日程：%s；%s" % (_schedule_brief(item), "，".join(changes))
+    return params, "修改日程「%s」" % (item.get("title") or ""), detail
+
+
+def _tool_update_schedule(uid: int, args: dict) -> dict:
+    sid = int(args["schedule_id"])
+    item = _find_schedule(uid, sid)
+    if not item:
+        raise ActionError("找不到编号 %d 的日程" % sid)
+    payload = {}
+    for key in ("title", "date", "time", "repeat", "note"):
+        if key in args and args.get(key) is not None:
+            payload[key] = args[key]
+    updated = database.update_schedule(sid, payload)
+    if not updated:
+        raise ActionError("日程修改失败")
+    return {
+        "ok": True,
+        "message": "已修改日程「%s」" % (updated.get("title") or ""),
+        "data": {"schedule": updated},
+        "refresh": True,
+    }
+
+
+def _confirm_delete_schedule(uid: int, args: dict) -> tuple[dict, str, str]:
+    sid = _int(args.get("schedule_id"), "schedule_id")
+    item = _find_schedule(uid, sid)
+    if not item:
+        raise ActionError("找不到编号 %d 的日程" % sid)
+    return {"schedule_id": sid}, "删除日程「%s」" % (item.get("title") or ""), "将删除：" + _schedule_brief(item)
+
+
+def _tool_delete_schedule(uid: int, args: dict) -> dict:
+    sid = int(args["schedule_id"])
+    item = _find_schedule(uid, sid)
+    if not item:
+        raise ActionError("找不到编号 %d 的日程" % sid)
+    ok = database.delete_schedule(sid)
+    if not ok:
+        raise ActionError("删除日程失败")
+    return {
+        "ok": True,
+        "message": "已删除日程「%s」" % (item.get("title") or ""),
+        "data": {"schedule_id": sid},
+        "refresh": True,
+    }
+
+
 def _tool_set_theme(uid: int, args: dict) -> dict:
     mode = _text(args.get("mode"), "mode", max_len=10).lower() or "light"
     if mode not in ("light", "dark", "system"):
@@ -1587,6 +1767,14 @@ TOOL_SPECS = [
     _tool("list_reimbursements", "查看报销相关账单与进度。", {"status": dict(_S, enum=["all", "pending", "partial", "done"])}),
     _tool("list_fixed_deposits", "查看定期存款。", {"status": dict(_S)}),
     _tool("list_invoices", "查看发票记录。", {"status": dict(_S)}),
+    _tool(
+        "list_schedules",
+        "查看日程/提醒列表（含日程 id、标题、日期、时间、重复规则）。用户问「我有哪些日程/12月27日有什么安排/查一下日程」时用；修改或删除日程前先用它查 id。",
+        {
+            "date": dict(_S, description="只查某天 YYYY-MM-DD"),
+            "month": dict(_S, description="只查某月 YYYY-MM"),
+        },
+    ),
     # ---- 安全新增 / UI ----
     _tool(
         "add_record",
@@ -1683,6 +1871,18 @@ TOOL_SPECS = [
         ["name", "amount"],
     ),
     _tool(
+        "create_schedule",
+        "新建日程/提醒（直接生效）：如「12月27日高数期末考试」「每月15号交房租」。日期用公历 YYYY-MM-DD（相对日期按【当前日期】换算）；用户没说具体时间默认 09:00。",
+        {
+            "title": dict(_S, description="日程标题，如 高数期末考试"),
+            "date": dict(_S, description="公历日期 YYYY-MM-DD"),
+            "time": dict(_S, description="时间 HH:MM，默认 09:00"),
+            "repeat": dict(_S, enum=["none", "yearly", "monthly"], description="不重复/每年/每月，默认 none"),
+            "note": dict(_S, description="备注，可空"),
+        },
+        ["title", "date"],
+    ),
+    _tool(
         "set_theme",
         "切换应用主题（前端立即生效）。",
         {"mode": dict(_S, enum=["light", "dark", "system"], description="浅色/深色/跟随系统")},
@@ -1747,6 +1947,25 @@ TOOL_SPECS = [
         "删除周期账单模板（需用户确认后执行，只删模板不碰账目）。template_id 从 list_recurring 获取。",
         {"template_id": dict(_I, description="周期账单模板 id")},
         ["template_id"],
+    ),
+    _tool(
+        "update_schedule",
+        "修改已有日程的标题/日期/时间/重复/备注（需用户确认后执行）。schedule_id 从 list_schedules 获取，只传要改的字段。",
+        {
+            "schedule_id": dict(_I, description="日程 id"),
+            "title": dict(_S),
+            "date": dict(_S, description="YYYY-MM-DD"),
+            "time": dict(_S, description="HH:MM"),
+            "repeat": dict(_S, enum=["none", "yearly", "monthly"]),
+            "note": dict(_S),
+        },
+        ["schedule_id"],
+    ),
+    _tool(
+        "delete_schedule",
+        "删除一条日程（需用户确认后执行）。schedule_id 从 list_schedules 获取。",
+        {"schedule_id": dict(_I, description="日程 id")},
+        ["schedule_id"],
     ),
     _tool(
         "reimburse_record",
@@ -1845,6 +2064,10 @@ _HANDLERS = {
     "repay_debt": _tool_repay_debt,
     "delete_recurring": _tool_delete_recurring,
     "reimburse_record": _tool_reimburse_record,
+    "list_schedules": _tool_list_schedules,
+    "create_schedule": _tool_create_schedule,
+    "update_schedule": _tool_update_schedule,
+    "delete_schedule": _tool_delete_schedule,
 }
 
 _CONFIRM_BUILDERS = {
@@ -1862,6 +2085,8 @@ _CONFIRM_BUILDERS = {
     "repay_debt": _confirm_repay_debt,
     "delete_recurring": _confirm_delete_recurring,
     "reimburse_record": _confirm_reimburse_record,
+    "update_schedule": _confirm_update_schedule,
+    "delete_schedule": _confirm_delete_schedule,
 }
 
 # 需要用户二次确认的工具：/api/mascot/action 只允许执行这个集合里的工具
@@ -2017,3 +2242,48 @@ def quick_command(message: Any) -> Optional[dict]:
             "refresh": False,
         }
     return None
+
+
+# ---------------------------------------------------------------------------
+# 按指令裁剪工具集：只把这一轮用得到的工具发给模型（降输入 token、提速）
+# ---------------------------------------------------------------------------
+
+_CORE_TOOL_NAMES = ("query_records", "get_summary", "list_accounts", "list_categories")
+
+_TOOL_GROUPS: list[tuple[re.Pattern, tuple[str, ...]]] = [
+    (re.compile(r"预算|超支|额度|还剩多少|剩多少"), ("list_budgets", "set_budget", "update_budget", "delete_budget")),
+    (re.compile(r"记一笔|记账|记一下|记个|记下|添加一笔|新增一笔|花了|消费了|收入了|买了|吃了|喝了|加油|打车"), ("add_record",)),
+    (re.compile(r"删|修改|改成|改为|更新|批量|重命名|改一下|改掉|回收站|编辑"), ("update_record", "delete_record", "batch_update_records")),
+    (re.compile(r"转账"), ("add_transfer",)),
+    (re.compile(r"报销"), ("list_reimbursements", "reimburse_record")),
+    (re.compile(r"账户|余额|银行卡|信用卡|现金"), ("create_account", "update_account", "delete_account")),
+    (re.compile(r"分类"), ("create_category", "rename_category", "delete_category")),
+    (re.compile(r"借|欠|还款|归还|结清|联系人|通讯录"), ("list_contacts", "create_contact", "list_debts", "create_debt", "settle_debt", "repay_debt")),
+    (re.compile(r"周期|定期账单|每月|每个月|自动扣款"), ("list_recurring", "create_recurring", "delete_recurring")),
+    (re.compile(r"日程|提醒|日历|安排|计划|生日|纪念日|考试|会议|约会"), ("list_schedules", "create_schedule", "update_schedule", "delete_schedule")),
+    (re.compile(r"投资|持仓|基金|股票|市值|盈亏|收益"), ("list_investments",)),
+    (re.compile(r"定存|定期存款"), ("list_fixed_deposits",)),
+    (re.compile(r"发票"), ("list_invoices",)),
+    (re.compile(r"主题|深色|浅色|夜间|暗色|亮色|打开|跳转|跳到|切换到|切换成|页面|首页|账单页|图表页|资产页|日历页"), ("set_theme", "navigate")),
+]
+
+
+def select_tools(message: Any) -> list[dict]:
+    """按用户这句话裁剪工具列表：核心查询工具 + 命中的业务组；全不命中则给全量。
+
+    只影响「发给模型的工具定义体积」，不影响 execute() 能执行的工具集合；
+    宁可多给一组（避免漏工具），也不让模型拿不到需要的能力。
+    """
+    text = str(message or "").strip()
+    names: list[str] = list(_CORE_TOOL_NAMES)
+    matched = False
+    if text:
+        for pattern, group in _TOOL_GROUPS:
+            if pattern.search(text):
+                matched = True
+                for name in group:
+                    if name not in names:
+                        names.append(name)
+    if not matched:
+        return list(TOOL_SPECS)
+    return [spec for spec in TOOL_SPECS if spec["function"]["name"] in names]
