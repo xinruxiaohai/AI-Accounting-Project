@@ -940,6 +940,45 @@ def _valid_day(value: str) -> bool:
         return False
 
 
+_DAY_LOOSE_RE = re.compile(r"^(\d{4})-(\d{1,2})-(\d{1,2})$")
+_SCHEDULE_YEAR_HINT_RE = re.compile(
+    r"(?:19|20)\d{2}\s*年?|去年|前年|大前年|明年|后年|补记|补一个|补个|历史|以前|过去"
+)
+
+
+def _normalize_day(value: Any) -> Any:
+    """把 2027-1-8 / 2027/1/8 这类写法补零成 2027-01-08；不像日期就原样返回。"""
+    if not isinstance(value, str):
+        return value
+    text = value.strip().replace("/", "-").replace(".", "-")
+    match = _DAY_LOOSE_RE.match(text)
+    if not match:
+        return value
+    return "%04d-%02d-%02d" % (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+
+
+def _infer_future_schedule_date(date_text: Any, user_text: Any) -> Any:
+    """用户只说「1月8日」没说年份、模型却写成今年已过去的日期时，自动顺延到明年。
+
+    例：今天 2026-12-23 说「1月8日」应落到 2027-01-08；
+    若用户原话带了年份或「去年/补记」等词，则尊重原样不纠正。
+    """
+    text = _normalize_day(date_text)
+    if not isinstance(text, str) or not _valid_day(text):
+        return text
+    day = datetime.date.fromisoformat(text)
+    today = datetime.date.today()
+    if day >= today:
+        return text
+    if user_text and _SCHEDULE_YEAR_HINT_RE.search(str(user_text)):
+        return text
+    try:
+        nxt = day.replace(year=day.year + 1)
+    except ValueError:
+        nxt = day.replace(year=day.year + 1, day=28)
+    return nxt.isoformat() if nxt >= today else text
+
+
 def _schedule_brief(item: dict) -> str:
     date = str(item.get("date") or "")
     time_text = str(item.get("time") or "") or "全天"
@@ -1872,7 +1911,7 @@ TOOL_SPECS = [
     ),
     _tool(
         "create_schedule",
-        "新建日程/提醒（直接生效）：如「12月27日高数期末考试」「每月15号交房租」。日期用公历 YYYY-MM-DD（相对日期按【当前日期】换算）；用户没说具体时间默认 09:00。",
+        "新建日程/提醒（直接生效）：如「12月27日高数期末考试」「每月15号交房租」。日期用公历 YYYY-MM-DD（相对日期按【当前日期】换算；只说月日没说年份时：今年没过就今年，已过就明年）；用户没说具体时间默认 09:00。",
         {
             "title": dict(_S, description="日程标题，如 高数期末考试"),
             "date": dict(_S, description="公历日期 YYYY-MM-DD"),
@@ -2110,14 +2149,21 @@ def _parse_args(args: Any) -> dict:
     return {}
 
 
-def execute(uid: int, name: str, args: Any = None, force: bool = False) -> dict:
-    """统一入口。永不抛异常（除极端编程错误），失败以 {"ok": False, "message": ...} 返回。"""
+def execute(uid: int, name: str, args: Any = None, force: bool = False, user_text: Any = None) -> dict:
+    """统一入口。永不抛异常（除极端编程错误），失败以 {"ok": False, "message": ...} 返回。
+
+    user_text：用户这一轮的原话（可选）。用于日程日期兜底：只说「1月8日」没说年份、
+    模型却写成今年已过去的日期时，自动顺延到明年；带年份/「去年」等表述时保持原样。
+    """
     name = str(name or "").strip()
     handler = _HANDLERS.get(name)
     if handler is None:
         return {"ok": False, "message": "不支持的操作：%s" % name, "refresh": False}
     try:
         parsed = _parse_args(args)
+        if isinstance(parsed, dict) and name in ("create_schedule", "update_schedule") and parsed.get("date"):
+            parsed = dict(parsed)
+            parsed["date"] = _infer_future_schedule_date(parsed.get("date"), user_text)
         if name in _CONFIRM_BUILDERS and not force:
             params, title, detail = _CONFIRM_BUILDERS[name](uid, parsed)
             return {

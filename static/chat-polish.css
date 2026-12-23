@@ -179,3 +179,12 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* v0.18.2：移动端聊天输入框文字垂直居中，多行不被裁切（原 4px 上下内边距 + 18px 行高，16px 中文字会偏上、第二行贴底被切） */
+@media (max-width: 768px) {
+  #mascot-chat.mascot-chat-page .mascot-chat-input {
+    min-height: 44px;
+    padding: 10px 12px;
+    line-height: 22px;
+  }
+}

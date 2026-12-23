@@ -2342,10 +2342,11 @@ def _mascot_date_message(today: Optional[datetime] = None) -> dict[str, str]:
     yesterday = today - timedelta(days=1)
     day_before = today - timedelta(days=2)
     text = (
-        "【当前日期】%s %s；昨天 %s；前天 %s；本周一 %s；本月 %s；上月 %s。"
+        "【当前日期】%s %s（今年 %d 年，明年 %d 年）；昨天 %s；前天 %s；本周一 %s；本月 %s；上月 %s。"
         "相对时间按此换算，查询工具可直接传 period 快捷值；问某月某分类/账户明细必须调 query_records 或 get_summary。"
+        "用户只说「X月X日」没说年份时：默认按今年理解；若今年这个日期已经过去，就算明年（如 12 月说「1月8日」是明年 1 月 8 日）；写工具日期一律用完整 YYYY-MM-DD。"
         % (
-            today.isoformat(), _MASCOT_WEEKDAYS[today.weekday()],
+            today.isoformat(), _MASCOT_WEEKDAYS[today.weekday()], today.year, today.year + 1,
             yesterday.isoformat(), day_before.isoformat(), monday.isoformat(),
             today.strftime("%Y-%m"), prev_last.strftime("%Y-%m"),
         )

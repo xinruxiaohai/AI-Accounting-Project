@@ -481,3 +481,114 @@ def test_stream_schedule_request_uses_narrowed_tools(client):
     assert dict(events)["done"]["refresh"] is True
     found = mascot_actions.execute(user["id"], "list_schedules", {"date": "2026-12-27"})
     assert "高数期末考试" in [x["title"] for x in found["data"]["schedules"]]
+
+
+# ---------------- v0.18.2：日程日期年份推断与兜底 ----------------
+
+def test_date_anchor_has_year_inference_rule():
+    msg = ai_service._mascot_date_message(datetime.date(2026, 12, 23))
+    text = msg["content"]
+    assert "2026-12-23" in text
+    assert "今年 2026 年，明年 2027 年" in text
+    assert "没说年份" in text and "明年" in text
+
+
+def test_infer_future_schedule_date_shifts_past_month_day_to_next_year():
+    today = datetime.date.today()
+    past = today - datetime.timedelta(days=45)
+    wrong_year = "%04d-%02d-%02d" % (today.year, past.month, past.day)
+    fixed = mascot_actions._infer_future_schedule_date(wrong_year, "帮我设置%d月%d日放假的日程" % (past.month, past.day))
+    expect_year = today.year + (1 if past < today.replace(month=1, day=1) or wrong_year < today.isoformat() else 0)
+    assert fixed == "%04d-%02d-%02d" % (expect_year, past.month, past.day)
+    assert fixed >= today.isoformat()
+
+
+def test_infer_future_schedule_date_respects_explicit_year_and_future():
+    today = datetime.date.today()
+    future = (today + datetime.timedelta(days=10)).isoformat()
+    assert mascot_actions._infer_future_schedule_date(future, "下个月十号开会") == future
+    # 用户明确说了年份 / 去年，不能擅自改
+    past_explicit = "2025-01-08"
+    assert mascot_actions._infer_future_schedule_date(past_explicit, "帮我补一个2025年1月8日的日程") == past_explicit
+    assert mascot_actions._infer_future_schedule_date(past_explicit, "补记去年1月8日的日程") == past_explicit
+    # 非日期原样返回，交给正常校验报错
+    assert mascot_actions._infer_future_schedule_date("明天", "明天开会") == "明天"
+
+
+def test_create_schedule_tool_with_past_month_day_user_text_lands_next_year(client):
+    user, _ = _setup(client, "mascot_sched_year@test.local")
+    today = datetime.date.today()
+    past = today - datetime.timedelta(days=45)
+    wrong = "%04d-%02d-%02d" % (today.year, past.month, past.day)
+    if wrong >= today.isoformat():
+        return  # 极端边界（1 月初）跳过
+    res = mascot_actions.execute(
+        user["id"], "create_schedule",
+        {"title": "放假", "date": wrong},
+        user_text="帮我设置%d月%d日放假的日程" % (past.month, past.day),
+    )
+    assert res["ok"] is True
+    sched = res["data"]["schedule"]
+    assert sched["date"] == "%04d-%02d-%02d" % (today.year + 1, past.month, past.day)
+    assert sched["date"] >= today.isoformat()
+    # 明确写了年份时不纠正
+    res2 = mascot_actions.execute(
+        user["id"], "create_schedule",
+        {"title": "去年的事", "date": wrong},
+        user_text="补一个%d年%d月%d日的日程" % (today.year, past.month, past.day),
+    )
+    assert res2["ok"] is True and res2["data"]["schedule"]["date"] == wrong
+
+
+def test_stream_schedule_create_short_circuits_second_model_round(client):
+    user, token = _setup(client, "mascot_sched_fast@test.local")
+    future = datetime.date.today() + datetime.timedelta(days=30)
+    reply = {"content": "", "tool_calls": [{
+        "id": "c1", "name": "create_schedule",
+        "arguments": json.dumps({"title": "放假", "date": future.isoformat()}),
+    }], "model": "glm-4.5-flash"}
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", return_value=reply
+    ) as mocked:
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "帮我设置%d月%d日放假的日程" % (future.month, future.day)},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    # 写操作成功 → 工具结果直接收尾，只调一次模型（不再等第二轮生成）
+    assert mocked.call_count == 1
+    done = dict(_sse_events(raw))["done"]
+    assert "放假" in done["full"] and future.isoformat() in done["full"]
+    assert done["refresh"] is True
+    found = mascot_actions.execute(user["id"], "list_schedules", {"date": future.isoformat()})
+    assert "放假" in [x["title"] for x in found["data"]["schedules"]]
+
+
+def test_stream_schedule_past_date_without_year_lands_next_year(client):
+    user, token = _setup(client, "mascot_sched_year2@test.local")
+    today = datetime.date.today()
+    past = today - datetime.timedelta(days=45)
+    wrong = "%04d-%02d-%02d" % (today.year, past.month, past.day)
+    if wrong >= today.isoformat():
+        return
+    reply = {"content": "", "tool_calls": [{
+        "id": "c1", "name": "create_schedule",
+        "arguments": json.dumps({"title": "放假", "date": wrong}),
+    }], "model": "glm-4.5-flash"}
+    with patch("app.ai_service.is_configured", return_value=True), patch(
+        "app.ai_service.mascot_agent_chat", return_value=reply
+    ):
+        resp = client.post(
+            "/api/mascot/stream",
+            json={"message": "帮我设置%d月%d日放假的日程" % (past.month, past.day)},
+            headers=auth(token),
+        )
+        raw = resp.data.decode("utf-8")
+    assert resp.status_code == 200
+    expect = "%04d-%02d-%02d" % (today.year + 1, past.month, past.day)
+    done = dict(_sse_events(raw))["done"]
+    assert expect in done["full"]
+    found = mascot_actions.execute(user["id"], "list_schedules", {"date": expect})
+    assert "放假" in [x["title"] for x in found["data"]["schedules"]]

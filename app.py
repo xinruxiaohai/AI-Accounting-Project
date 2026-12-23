@@ -4603,10 +4603,19 @@ def _mascot_agent_tool_result_text(outcome):
     return text[:1800]
 
 
+# v0.18.2：写操作工具成功且无草稿/确认卡时，工具 message 本身就是完整口语回复，
+# 直接作为最终回复（跳过第二轮模型生成，省 10~30s，也避免模型二次转述把日期/金额说错）
+_MASCOT_DIRECT_REPLY_TOOLS = frozenset({
+    "create_schedule", "create_account", "create_category", "create_contact",
+    "create_debt", "set_budget", "create_recurring", "set_theme", "navigate",
+})
+
+
 _MASCOT_ACTION_CLAIM_RE = re.compile(
     r"^(?:好的[，,！!\s]*)?(?:已经|已)(?:帮你|给你|为你|帮您|给您)?"
     r"(?:切换|打开|删除|删掉|修改|改成|设置|设好|记好|记下|创建|新建|添加|转账|结清|还款|调整|更新|改好|设为|设置为|调成|调为)"
     r"|(?:^|[，。！？；：\s])(?:已经|已)(?:帮你|给你|为你|帮您|给您)"
+    r"|(?:设置|添加|创建|新建|安排|记好|改好|删掉|删除|修改|切换|打开)好了"
 )
 
 
@@ -4703,16 +4712,23 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
         messages.append({"role": "assistant", "content": content, "tool_calls": assistant_calls})
 
         terminal = False
+        round_names = []
+        round_notes = []
+        round_all_ok = True
         for index, call in enumerate(calls):
             name = str(call.get("name") or "").strip()
+            round_names.append(name)
             raw_args = call.get("arguments") or "{}"
             if action_uid is None:
                 outcome = {"ok": False, "message": "登录状态异常，没法操作账本", "refresh": False}
             else:
-                outcome = mascot_actions.execute(action_uid, name, raw_args)
+                outcome = mascot_actions.execute(action_uid, name, raw_args, user_text=message)
+            if not outcome.get("ok", True):
+                round_all_ok = False
             note = str(outcome.get("message") or "").strip()
             if note:
                 tool_notes.append(note)
+                round_notes.append(note)
             if outcome.get("draft") and draft is None:
                 draft = outcome["draft"]
                 terminal = True
@@ -4736,6 +4752,18 @@ def _mascot_run_agent(message, history, context, facts, extra, action_uid):
                 reply = "我列好了，点确认后才会执行。"
             else:
                 reply = content
+            break
+
+        # 写操作已真正落库（日程/账户/分类/联系人/借贷/预算/周期账单/主题/跳页）：
+        # 工具结果文案就是准确回复，直接收尾，不再让模型二次转述（快 10~30s，且日期/金额不会被说错）
+        if (
+            round_all_ok
+            and round_notes
+            and not draft
+            and not confirms
+            and all(n in _MASCOT_DIRECT_REPLY_TOOLS for n in round_names)
+        ):
+            reply = "；".join(round_notes)
             break
         allow_tools = True
 
