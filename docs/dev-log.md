@@ -1161,3 +1161,12 @@ v0.12-DEV 2026-10-30 多用户账号系统、JWT 鉴权与账单导入
 - **测试**：新增 `test_quick_record_intent_hits_simple_bookkeeping` / `_rejects_complex_sentences` / `test_parse_intent_uses_quick_path_without_model` / `test_free_model_chain_prefers_newest_flash` / `test_create_completion_caps_primary_timeout_and_falls_back`（`tests/test_mascot_smart.py`）与 `test_xunfei_request_uses_punctuation_numeric_and_fast_pacing`（`tests/test_voice_asr.py`）；口语金额补 `30块5`/`30块五` 混写用例；全量 `pytest` **165 passed**（22 个测试文件），`node --check static/voice-v017.js` 通过，`tools/selfcheck.py` 9 项 FAIL 0。
 - **上线**：备份 `/opt/backups/ai_service_v0183_*.py` 与 `voice-v017_v0183_*.js` 后覆盖 `ai_service.py`、`static/voice-v017.js`，重启 `zhihuizhang.service` active、`/health=good`、`/api/version=v0.17`；线上核验 ASR 1.02s 返回正确文字、快路径 0~25ms、`TEXT_MODELS=['glm-4.7-flash','glm-4-flash','glm-4.5-flash']`。
 - **文档**：`README.md`（模型/语音/降级表/165 项/快路径）、`docs/tech-report.md` §4.5 扩为 v0.17–v0.18.4 并重生成 `docs/tech-report.pdf`、`docs/architecture.md`、`docs/提交材料对照.md`、`docs/video-script.md`（v0.18.4 版）、`docs/公开文档说明.md`、`docs/语音API配置指引.md`（补充当前部署已配置并实测）。
+
+---
+
+## v0.18.5（2026-12-24 · 收入分类拆「奖金津贴」、账小幽金额排序默认只看支出、补 4 条回归）
+
+- **收入分类拆细**：`ai_service.quick_record_intent()` 原先 `_QUICK_INCOME_SALARY_RE` 把「奖金/绩效/提成/补贴/津贴」也归入「工资薪酬」；拆为 `_QUICK_INCOME_SALARY_RE`（工资|薪水|薪资|月薪|薪酬 → 工资薪酬）与 `_QUICK_INCOME_BONUS_RE`（奖金|绩效|提成|补贴|津贴 → 奖金津贴），其余收入仍「其他收入」；`is_income` 判定同时看两个正则。实测：`奖金5000元` → income/5000.0/奖金津贴；`绩效2000元` → 奖金津贴；`这个月工资收入8000元` → 工资薪酬。
+- **账小幽查账不再混入转账**：`mascot_actions._tool_query_records()` 在 `sort` 为 `amount_desc/amount_asc` 且未传 `type` 时默认按 `expense` 过滤；显式传 `type=income/transfer` 按传入查询；`TOOL_SPECS.query_records` 与 `sort` 说明补充该默认行为。起因：录屏 C08 原句「帮我查一下上个月支出最高的三笔」模型未传 type，结果把转账排进了支出。
+- **测试**：新增 `test_quick_record_intent_evening_takeout`、`test_quick_record_intent_rejects_debt_and_repay`、`test_quick_record_intent_bonus_category`（`tests/test_mascot_smart.py`，39→42）与 `test_query_records_amount_sort_defaults_to_expense`（`tests/test_mascot_actions.py`，17→18）；全量 `pytest` **169 passed**（22 个测试文件）。
+- **文档**：`README.md`、`docs/tech-report.md`（§4.5 增 v0.18.5 行并重生成 `docs/tech-report.pdf`）、`docs/architecture.md`、`docs/video-script.md`、`docs/提交材料对照.md` 口径 165→169。

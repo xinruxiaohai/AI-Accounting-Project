@@ -853,3 +853,39 @@ def test_create_completion_caps_primary_timeout_and_falls_back(monkeypatch):
     assert completion == "completion-ok" and model == "glm-4-flash"
     assert seen[0] == ("glm-4.7-flash", 10.0)
     assert seen[1] == ("glm-4-flash", 20.0)
+
+
+def test_quick_record_intent_evening_takeout():
+    """v0.18.5：「晚上」归一为 19:00，外卖归餐饮，摘要只留「外卖」。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    r = ai_service.quick_record_intent("晚上外卖30块", now, ["现金"])
+    assert r is not None
+    assert r["type"] == "expense" and r["amount"] == 30.0
+    assert r["category"] == "餐饮"
+    assert r["date"] == "2026-12-23 19:00"
+    assert r["note"] == "外卖"
+
+
+def test_quick_record_intent_rejects_debt_and_repay():
+    """v0.18.5：借贷/还款句走快路径必须返回 None，交回模型按借贷/还款处理。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    assert ai_service.quick_record_intent("还信用卡1000元", now, ["现金"]) is None
+    assert ai_service.quick_record_intent("向小李借了100元", now, ["现金"]) is None
+
+
+def test_quick_record_intent_bonus_category():
+    """v0.18.5：收入分类拆细——奖金类归「奖金津贴」，工资类仍「工资薪酬」。"""
+    import ai_service
+
+    now = datetime.datetime(2026, 12, 23, 20, 15)
+    r = ai_service.quick_record_intent("奖金5000元", now, ["现金"])
+    assert r is not None
+    assert r["type"] == "income" and r["amount"] == 5000.0
+    assert r["category"] == "奖金津贴"
+
+    r = ai_service.quick_record_intent("这个月工资收入8000元", now, ["现金"])
+    assert r["type"] == "income" and r["category"] == "工资薪酬"

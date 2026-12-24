@@ -356,3 +356,26 @@ def test_stream_claim_without_tool_twice_never_lies(client):
     full = dict(events)["done"]["full"]
     assert "已经帮你删除" not in full
     assert "没能执行" in full
+
+
+def test_query_records_amount_sort_defaults_to_expense(client):
+    """v0.18.5：按金额排序且未传 type 时默认只看支出，转账/收入不混入。"""
+    user, _ = _setup(client, "mascot_sort@test.local")
+    today = datetime.date.today().isoformat() + " 12:00"
+    rid, err = db.add_record(1000.0, "工资", "工资到账", today, account="现金", record_type="income")
+    assert err is None, err
+    rid, err = db.add_record(500.0, "转账", "转存", today, account="现金", record_type="transfer", to_account="微信")
+    assert err is None, err
+    _add_expense(25.0, "午饭", "餐饮")
+    _add_expense(10.0, "地铁", "交通")
+
+    res = mascot_actions.execute(user["id"], "query_records", {"sort": "amount_desc", "limit": 10})
+    assert res["ok"] is True
+    records = res["data"]["records"]
+    assert [r["type"] for r in records] == ["expense", "expense"]
+    assert [r["amount"] for r in records] == [25.0, 10.0]
+
+    res = mascot_actions.execute(user["id"], "query_records", {"sort": "amount_desc", "type": "transfer"})
+    assert res["ok"] is True
+    assert [r["type"] for r in res["data"]["records"]] == ["transfer"]
+    assert res["data"]["records"][0]["amount"] == 500.0

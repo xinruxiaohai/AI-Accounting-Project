@@ -312,6 +312,10 @@ def _tool_query_records(uid: int, args: dict) -> dict:
     if not order_by:
         raise ActionError("sort 只能是 date_desc / date_asc / amount_desc / amount_asc")
 
+    # 「金额最高/最低」通常是支出问题，未指定类型时默认只看支出，避免转账混入
+    if not rtype and sort in ("amount_desc", "amount_asc"):
+        rtype = "expense"
+
     conn = database.get_conn()
     try:
         where = ["user_id = ?", "deleted_at IS NULL"]
@@ -1764,7 +1768,8 @@ TOOL_SPECS = [
         "query_records",
         "查询账单明细，可按关键词、收支类型、分类、账户、日期/时间段、金额区间筛选并排序；"
         "返回 records 明细，以及按全部命中记录统计的 total_count/expense_total/income_total（不受 limit 截断）。"
-        "用户问「最近记了什么/上个月某类花了多少/有没有超过100的某笔账」时用。",
+        "用户问「最近记了什么/上个月某类花了多少/有没有超过100的某笔账」时用。"
+        "按金额排序（amount_desc/amount_asc）且没传 type 时默认只查支出，避免转账混入；要查转账请显式传 type=transfer。",
         {
             "keyword": dict(_S, description="关键词，匹配备注/分类/账户"),
             "type": dict(_S, enum=["expense", "income", "transfer"]),
@@ -1775,7 +1780,7 @@ TOOL_SPECS = [
             "end_date": dict(_S, description="结束日期 YYYY-MM-DD（含当天）"),
             "min_amount": dict(_N, description="最小金额（含）"),
             "max_amount": dict(_N, description="最大金额（含）"),
-            "sort": dict(_S, enum=["date_desc", "date_asc", "amount_desc", "amount_asc"], description="排序，默认 date_desc（最近优先）"),
+            "sort": dict(_S, enum=["date_desc", "date_asc", "amount_desc", "amount_asc"], description="排序，默认 date_desc（最近优先）；按金额排序且未传 type 时默认只查支出"),
             "limit": dict(_I, description="返回明细条数，默认 10，最多 50"),
         },
     ),

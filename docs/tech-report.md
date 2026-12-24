@@ -24,7 +24,7 @@
 | 语音链路 | 真实讯飞 IAT 闭环 **11/11 PASS**（非 mock）；**无 CER/WER 字错率评测** | `dev-log.md` v0.16.19 |
 | 后端回归 | 迁移 39/39、API 109/109、AI SSE 48/48、隔离 49/49、T05 67/67 | `dev-log.md` v0.13.3 |
 | 工程优化收口（v0.16.31） | 核心 E2E **22/22**、全链路 **17/17**、selfcheck 0 FAIL | `dev-log.md` v0.16.31 / v0.16.34.3 |
-| 自动化回归（当前） | `python -m pytest tests -q` → **165 passed**（22 个测试文件） | `tests/` |
+| 自动化回归（当前） | `python -m pytest tests -q` → **169 passed**（22 个测试文件） | `tests/` |
 | 账小幽 Agent 与快路径（v0.17–v0.18.4） | 39 个工具（按意图裁剪）、写操作直接收尾、确定性快路径（账小幽：切主题/开页面/加日程/简单收支查询/寒暄；AI 快记：简单句）**不调模型**：线上复测账小幽 11~40 ms、AI 快记整条接口含写库 38~49 ms；文本模型升级 GLM-4.7-Flash，模型路径 8~27 s → 2.4~5.1 s；讯飞语音 5.55 s 音频转写约 1.0 s | `dev-log.md` v0.18.3–v0.18.4；`tests/test_mascot_smart.py` |
 | 前端性能优化（v0.18.0） | 渲染进程内存 **253→227 MB**、JS 堆 **15.6→9.3 MB**、DOM 节点 **7004→4636**、事件监听 **2353→911**、首屏 JS **3.6→2.6 MB**、空闲 GPU/CPU≈0 | `dev-log.md` v0.18.0 |
 | 安全 | `.env` / `.jwt_secret` / `*.db` 经 `.gitignore` 排除，密钥仅在运行时由 `os.getenv` 读取 | `.gitignore`、`ai_service.py` 的 `is_configured()` / `_client()`、`git ls-files` 核验 |
@@ -148,17 +148,18 @@ flowchart TD
 | 图表页二次进入长任务 | 131 ms → 无 | `renderSignature()` 命中后只 `resizeChartsAll()`，不重建 ECharts |
 | 设置页切页 LayoutCount | 212 → 26 | 消除隐藏态强制布局 |
 | 手机端视觉回归 | 4 视口 × 4 记账类型 + 2 视口 × 浅/深搜索浮层全 PASS | 转账四段间距均匀（gap≈4px）；搜索浮层 `border-radius:0`、`blur(22px) saturate(160%)` 整屏生效 |
-| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 165 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
+| 后端 | SQLite WAL + `synchronous=NORMAL` （每请求独立连接；测试期连接池已回退，未进入正式版）+ `idx_records_user_date`；`/api/records/meta` 批量 120 条/次替代逐条 3 请求；`/api/records?limit=N` 透传 SQL LIMIT；写后缓存失效白名单 | 169 项 pytest 全通过；`tools/reproduce.py` 4 步 0 FAIL |
 | Windows 原生封装 | PyInstaller 单目录 exe + pywebview(WebView2) 加载同一套 `templates/static`；自动收集全部根模块（28 个 `.py`） | 界面与桌面网页一致；用户数据写 `%APPDATA%\ZhiHuiZhang`，包内不含 `.env`/`.jwt_secret` |
 
-### 4.5 账小幽 Agent 与 AI 记账提速（v0.17–v0.18.4）
+### 4.5 账小幽 Agent 与 AI 记账提速（v0.17–v0.18.5）
 
-v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent，v0.18.3 针对「加日程要等 30 秒」做了系统提速，v0.18.4 继续把提速扩到 AI 快记、语音与截图三条链路。方法仍是**把能确定性完成的事交还给代码，只在必须理解自然语言时才调模型**：
+v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent，v0.18.3 针对「加日程要等 30 秒」做了系统提速，v0.18.4 继续把提速扩到 AI 快记、语音与截图三条链路，v0.18.5 收口两处边界：收入分类拆出「奖金津贴」、账小幽按金额排序默认只看支出。方法仍是**把能确定性完成的事交还给代码，只在必须理解自然语言时才调模型**：
 
 | 手段 | 做法 | 实测 |
 | --- | --- | --- |
 | 确定性快路径（账小幽） | `mascot_actions.quick_command`（切主题/开页面）、`quick_schedule`（加日程：正则解析标题/日期/时间，只说月日没说年份时今年已过自动算明年）、`quick_query`（「上个月外卖花了多少」等时间段收支查询）、寒暄固定回复；不调模型、直接走 `execute()` 落库或查库 | 加日程 / 查账 / 寒暄 **11~40 ms**（线上复测 0~25 ms）；同一批指令走模型时 2.2~54 s |
 | 确定性快路径（AI 快记） | `ai_service.quick_record_intent()`：金额带 块/元/¥ 或「花了/到账…」后的唯一数字 + 单一分类关键词（餐饮/交通/居住/医疗/教育/娱乐/购物/工资薪酬/其他收入）+ 账户名匹配 + 相对/绝对日期；借贷、转账、投资、报销、联系人、多金额、问句一律交回模型；命中后仍走同一套 `_normalize_intent` 校验 | 整条 `/api/records/ai` 含写库 **38~49 ms**（此前调模型 5~27 s）；未配置模型 Key 时简单句也可用 |
+| 收入分类与查询边界（v0.18.5） | `quick_record_intent` 收入分类拆细：工资/薪水/薪资/月薪/薪酬 → 「工资薪酬」，奖金/绩效/提成/补贴/津贴 → 「奖金津贴」，其余仍「其他收入」；`query_records` 按金额排序且未传 `type` 时默认只查支出（显式传 `type=income/transfer` 按传入查），避免「支出最高三笔」混入转账 | 新增 4 条回归用例，全量 165 → **169 passed** |
 | 按意图裁剪工具 | `select_tools()`：核心 4 个查询工具 + 命中业务组；全不命中才回退全量 39 个（全量约 15.2k 字符，日程类约 4.1k） | 单轮输入显著缩短 |
 | 写操作直接收尾 | `_MASCOT_DIRECT_REPLY_TOOLS`：日程/账户/分类/联系人/借贷/预算/周期/主题/跳页成功且无草稿/确认卡时，工具 `message` 即最终回复，跳过第二轮模型 | 每轮少 1 次模型调用（省 10~30 s），日期/金额不被二次转述说错 |
 | 快路径跳过事实块 | 命中快路径时 `facts=None`，不聚合近 6 月/分类前三/最近 5 笔 | 省 DB 聚合与 prompt 体积 |
@@ -170,7 +171,7 @@ v0.17 把账小幽从「只会聊天」升级为「能操作应用」的 Agent�
 | 日期锚点与年份推断 | 每轮注入【当前日期】+ 今年/明年；工具层 `_infer_future_schedule_date()` 兜底：只说「X月X日」且已过 → 顺延明年 | 12 月说「1月8日」稳定落到明年 1 月 8 日 |
 | 安全边界 | 改/删/批量/转账/结清等破坏性工具只返回 `needs_confirm`，前端弹确认卡，点确认才执行；模型未调工具却声称「已完成」会被系统纠正并拦截 | 测试覆盖：口头完成检测、确认卡、写操作短路 |
 
-回归：`tests/test_mascot_smart.py` 39 项（快路径解析/拒绝用例、年份边界、写操作短路只调 1 次模型、口语金额、视觉缩图、记账快路径命中/拒绝、首选模型超时封顶）、`tests/test_voice_asr.py` 3 项（含讯飞首帧参数与帧间隔），全量 `pytest` 165 passed。
+回归：`tests/test_mascot_smart.py` 42 项（快路径解析/拒绝用例、年份边界、写操作短路只调 1 次模型、口语金额、视觉缩图、记账快路径命中/拒绝、首选模型超时封顶、晚间时段归一/借贷还款拒绝/奖金津贴分类）、`tests/test_mascot_actions.py` 18 项（含金额排序默认只看支出）、`tests/test_voice_asr.py` 3 项（含讯飞首帧参数与帧间隔），全量 `pytest` 169 passed。
 
 ---
 

@@ -226,7 +226,7 @@ sequenceDiagram
 
 | 阶段 | 动作 | 边界收益 |
 | --- | --- | --- |
-| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已推进**：v0.16.40–54 抽出 `ai_media.py`/`auth_guard.py`/`admin_guard.py`/`mail_helpers.py` 与 12 个业务蓝图——`invoice_api` 4、`debts_api` 7、`fixed_deposits_api` 4、`icons_api` 6、`contacts_api` 4、`phase2_api` 25、`life_api` 24、`data_ops_api` 16、`invest_api` 20、`ledger_api` 17、`admin_api` 35、`notify_api` 12；蓝图路由 184 条（总路由 244 条：app.py 60 + 蓝图 184）、13 个蓝图迁出（另有 `insight_api` 5 路由为早期蓝图），`app.py` 由 9820 行降到约 5830 行（含 v0.17–v0.18.4 新增的账小幽 Agent 入口、快路径接入与截图/记账路由）；行为逐行等价，鉴权仍由 `before_request` 单点处理，165 项回归护航） | 路由可读，组合根变薄 |
+| 1 | 把 `app.py` 按域拆成薄控制器：auth / records / import-export / ai / stats / admin（**已推进**：v0.16.40–54 抽出 `ai_media.py`/`auth_guard.py`/`admin_guard.py`/`mail_helpers.py` 与 12 个业务蓝图——`invoice_api` 4、`debts_api` 7、`fixed_deposits_api` 4、`icons_api` 6、`contacts_api` 4、`phase2_api` 25、`life_api` 24、`data_ops_api` 16、`invest_api` 20、`ledger_api` 17、`admin_api` 35、`notify_api` 12；蓝图路由 184 条（总路由 244 条：app.py 60 + 蓝图 184）、13 个蓝图迁出（另有 `insight_api` 5 路由为早期蓝图），`app.py` 由 9820 行降到约 5830 行（含 v0.17–v0.18.4 新增的账小幽 Agent 入口、快路径接入与截图/记账路由）；行为逐行等价，鉴权仍由 `before_request` 单点处理，169 项回归护航） | 路由可读，组合根变薄 |
 | 2 | 在 `database.py` 外提 `UnitOfWork` / Repository 接口，保留现有 SQL 兼容层 | 事务边界显式化，便于测试 |
 | 3 | 把 Prompt、归一化、ASR/视觉适配拆成独立 AI 子域，补契约测试 | 模型输出与写库解耦 |
 | 4 | 引入 Redis 缓存 + 共享代际号，再放开多 worker | 消除单进程部署约束 |
@@ -260,7 +260,7 @@ sequenceDiagram
 | `ledger_api.py` | 17 个视图（回收站/分类/账户） | 台账蓝图：账户余额有限性校验，亲情账户额度口径由 database 层统一 |
 | `admin_api.py` | 35 个视图（Tips/帮助反馈/RBAC/工单/快捷语录/兼容别名） | 后台蓝图：别名接口与规范接口同样要求操作者密码二次验证 |
 | `notify_api.py` | 12 个视图（通知/滚动通知/配图上传） | 通知蓝图：危险标签清洗，上传辅助由 ai_media 提供 |
-| `tests/` | `conftest.py` + 22 个测试文件（含 `test_refactor_blueprints.py`、`test_ai_closed_loop.py`、`test_life_phase2.py`、`test_data_ops.py`、`test_admin_notify.py`、`test_invest_ledger.py`、`test_security_fixes.py`、`test_archive.py`、`test_voice_asr.py`、`test_mascot_actions.py`、`test_mascot_smart.py`） | 165 项回归：蓝图契约、AI 闭环、鉴权边界、CSV/同步/周期业务、安全修复、借贷/报销归档、语音转写降级契约与讯飞首帧参数、账小幽工具/快路径/日期推断、AI 快记快路径、模型降级与超时封顶 |
+| `tests/` | `conftest.py` + 22 个测试文件（含 `test_refactor_blueprints.py`、`test_ai_closed_loop.py`、`test_life_phase2.py`、`test_data_ops.py`、`test_admin_notify.py`、`test_invest_ledger.py`、`test_security_fixes.py`、`test_archive.py`、`test_voice_asr.py`、`test_mascot_actions.py`、`test_mascot_smart.py`） | 169 项回归：蓝图契约、AI 闭环、鉴权边界、CSV/同步/周期业务、安全修复、借贷/报销归档、语音转写降级契约与讯飞首帧参数、账小幽工具/快路径/日期推断、AI 快记快路径、收入分类与转账过滤、模型降级与超时封顶 |
 | `static/auth-v012.js` | `window.fetch` 包装与 401 守卫 | fetch 包装注入 Bearer JWT 与 401 守卫 |
 | `static/script.js` | `api`、`renderCharts`、`exportCsv`、`runAiStream` | API 封装、图表渲染、CSV 导出、AI SSE 消费 |
 | `Dockerfile` / `requirements.txt` | `CMD`（`gunicorn -w 1 --threads 4`）/ 依赖清单 | 单 worker gthread 约束与依赖清单 |

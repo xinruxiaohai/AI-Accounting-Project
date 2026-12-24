@@ -1894,9 +1894,9 @@ _QUICK_EXPENSE_CATEGORIES = (
     ("娱乐", r"电影|游戏|KTV|ktv|演出|门票|娱乐|演唱会"),
     ("购物", r"超市|买菜|购物|淘宝|京东|拼多多|日用品|衣服|裤子|鞋|包|水果|化妆品|屈臣氏|商场|商店|百货"),
 )
-_QUICK_INCOME_SALARY_RE = re.compile(
-    r"工资|薪水|薪资|月薪|薪酬|奖金|绩效|提成|补贴|津贴"
-)
+# 奖金类单独归类到「奖金津贴」（database.py 收入分类里有这一类）
+_QUICK_INCOME_SALARY_RE = re.compile(r"工资|薪水|薪资|月薪|薪酬")
+_QUICK_INCOME_BONUS_RE = re.compile(r"奖金|绩效|提成|补贴|津贴")
 _QUICK_INCOME_RE = re.compile(r"收入|到账|进账|收到|收了|利息|分红|中奖|退税")
 
 
@@ -1995,13 +1995,18 @@ def quick_record_intent(
     if date_text is None:
         return None
 
-    is_income = bool(_QUICK_INCOME_RE.search(normalized)) or bool(
-        _QUICK_INCOME_SALARY_RE.search(normalized)
+    is_income = (
+        bool(_QUICK_INCOME_RE.search(normalized))
+        or bool(_QUICK_INCOME_SALARY_RE.search(normalized))
+        or bool(_QUICK_INCOME_BONUS_RE.search(normalized))
     )
     if is_income:
-        category = (
-            "工资薪酬" if _QUICK_INCOME_SALARY_RE.search(normalized) else "其他收入"
-        )
+        if _QUICK_INCOME_SALARY_RE.search(normalized):
+            category = "工资薪酬"
+        elif _QUICK_INCOME_BONUS_RE.search(normalized):
+            category = "奖金津贴"
+        else:
+            category = "其他收入"
     else:
         category = "其他"
         for name, pattern in _QUICK_EXPENSE_CATEGORIES:

@@ -12,7 +12,7 @@
 
 | 核验项 | 结果 |
 | --- | --- |
-| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、165 项回归、账小幽 Agent 39 工具与确定性快路径（加日程/简单收支查询/切主题/跳页/寒暄不调模型）、AI 快记简单句确定性快路径（不调模型）、文本模型升级 GLM-4.7-Flash、讯飞语音真实可用（20ms 帧间隔 + 抗混叠降采样）、写操作直接收尾、口语金额归一、截图识别前自动缩图、首页迷你图表与 ECharts 懒加载、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、交互性能优化、图表页滚动联动导航、首屏重资源按需加载、Windows 单文件 exe / 便携包 / 安卓预览版） |
+| 线上版本 | 线上 `/api/version` 返回 `v0.17`，与本仓库一致（含 13 个蓝图、169 项回归、账小幽 Agent 39 工具与确定性快路径（加日程/简单收支查询/切主题/跳页/寒暄不调模型）、AI 快记简单句确定性快路径（不调模型）、收入分类拆「奖金津贴」与账小幽金额排序默认只看支出、文本模型升级 GLM-4.7-Flash、讯飞语音真实可用（20ms 帧间隔 + 抗混叠降采样）、写操作直接收尾、口语金额归一、截图识别前自动缩图、首页迷你图表与 ECharts 懒加载、借贷/报销归档、安全修复、首屏与切页性能优化、SQLite WAL 与批量 meta 聚合、桌面弹窗统一等比定尺、转账卡片账户图标、账户页内记账默认带入当前账户、空闲态 60fps 自触发循环根除、交互性能优化、图表页滚动联动导航、首屏重资源按需加载、Windows 单文件 exe / 便携包 / 安卓预览版） |
 | 可用性与响应 | `https://8.148.195.195` HTTP 200，约 0.07 s |
 | 真实账本 | 2045 条在账账单 · 6 位用户 · 数据完整性 `integrity=ok` |
 | 桌面端 | Windows 原生应用 `ZhiHuiZhang.exe`（pywebview + 系统 WebView2 加载同一套 `templates/static`，界面与桌面网页一致；下载页主按钮提供单文件 `.exe`，另附绿色便携压缩包），构建说明见 `Release/Windows/docs/依赖说明.md` |
@@ -123,7 +123,7 @@ static/charts-v013.js   图表看板
 static/voice-v017.js    语音输入与降级状态条
 static/auth-v012.js     JWT 注入与 401 登录守卫
 static/service-worker.js PWA 缓存
-tests/                  pytest 回归（165 项，临时空库隔离运行，不碰 records.db）
+tests/                  pytest 回归（169 项，临时空库隔离运行，不碰 records.db）
 tools/quickstart.py     一键本地启动 + 自测（装依赖 / 生成 .env / 演示数据 / 自测 / 启动服务）
 tools/seed_demo.py      本地演示数据种子（演示账号 + 约 140 条示例账目，幂等）
 tools/selfcheck.py      项目自查（9 项检查：git/版本/隔离/产物/文档等）
@@ -210,7 +210,7 @@ XUNFEI_API_SECRET=your_api_secret
 | 1:00–2:00 | 一条命令启动（自动自测） | `python tools/quickstart.py --demo` | 准备 → 自测 `总计: 4 步, FAIL 0, SKIP 0` → 终端打印访问地址、演示账号与停止方式 |
 | 2:00–4:00 | 体验主线：AI 快记说一句、手动记一笔、看图表与月度结单 | <http://127.0.0.1:5000>（演示账号登录） | 首页余额与图表有数据；不配 Key 也能用简单句本地快记 |
 | 4:00–5:00 | 看纠错记忆与洞察 | 账单详情 → AI 纠错；图表页 / 月度结单 | 纠错记忆条目、趋势预测与分类占比 |
-| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，165 项回归通过（约 30–60 秒） |
+| 5:00–7:00 | 独立复核一键自测 | `python tools/reproduce.py` | `总计: 4 步, FAIL 0, SKIP 0`，169 项回归通过（约 30–60 秒） |
 | 7:00–8:00 | 核对材料 | [docs/提交材料对照.md](docs/提交材料对照.md) | 官方 5 项提交物与证据索引 |
 | 8:00–10:00 | 深挖过程 | [docs/architecture.md](docs/architecture.md)、[docs/tech-report.pdf](docs/tech-report.pdf)、[docs/commit-prompt-map.md](docs/commit-prompt-map.md) | 架构、方法、提交 ↔ Prompt 映射 |
 
@@ -259,7 +259,7 @@ node --check static/script.js
 # 3) 项目自查：9 项检查，0 FAIL（干净克隆输出 9 行，drivedisk/temp 为 SKIP；本机含 temp 两条提示输出 10 行）；出现 FAIL 时退出码为 1（reproduce.py 已包含此步）
 python tools/selfcheck.py
 
-# 4) 仓库内核心 API 回归（165 项；自动使用临时空库，不碰本机 records.db）
+# 4) 仓库内核心 API 回归（169 项；自动使用临时空库，不碰本机 records.db）
 pip install -r requirements.txt   # 已安装可跳过；含 pytest>=8
 python -m pytest tests -q
 
@@ -273,7 +273,7 @@ curl -s http://127.0.0.1:5000/api/version
 
 > 复现计时（Windows / Python 3.12 / 隔离目录，2026-12-20 实测）：复制源码 1.2 s + 建 venv 4.5 s + 装依赖 49.3 s + 首次启动到 `/health` 200 为 1.4 s + 五项接口校验 0.4 s ≈ **56.8 s**。其中依赖下载是大头；AI Key 与语音 Key 均为可选项，不配置也能跑通主流程。
 
-> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「165 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
+> 当前实测结果：`python tools/reproduce.py` 输出形如「`总计: 4 步, FAIL 0, SKIP 0, 用时 29.2s`」（干净克隆实测约 30–50 秒，随机器与测试量波动）；其中 `tools/selfcheck.py` 为「总计: 9 项, FAIL 0」（干净克隆，`drivedisk` / `temp` 为 SKIP；本机含 `temp` 两条提示为 10 项）、`python -m pytest tests -q` 为「169 passed」；未提交改动或临时目录不整洁时会出现 WARN，但不阻塞。本机账本在首次启动时自动创建，与线上账本相互独立，数据量以实际使用为准；线上快照见文首。
 
 ## 文档
 
