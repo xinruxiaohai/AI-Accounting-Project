@@ -94,7 +94,7 @@
 - **接口返回结构不同**：纠错接口返回 `{"memory","record"}`，`/api/ai-memory POST` 返回记忆本体，前端必须分开解析（`prompts/23`）。
 - **多轮只改两个字段、余额不回滚**（`prompts/24` 需求背景 + `bugs/02`）：气泡里「改成微信零钱，金额 50」只改了分类/金额，账户余额没有回滚、报销字段丢失。我要求 AI 把气泡输入框改调 `POST /api/records/<id>/ai-revise`，`_apply_ai_correction` 拿完整 JSON 后 `database.update_record` **全量 UPDATE**，余额由「先撤旧账 → 校验新账 → 落新账」自动回滚/重算，报销字段单独同步，改动写 `ai_memory` 与 `ai_correction_log`。
 - **账户名幻觉**（`prompts/24`）：AI 不知道用户库里有哪些账户，把「微信零钱」当新账户或把「威信零钱通」原样入库。引导用 `difflib.SequenceMatcher` 阈值 0.8，规则顺序「精确同名 → 子账户后缀（品牌写对就保留）→ 别名表（威信→微信）→ difflib 兜底」；被替换时返回 `auto_corrected` 列表与 `auto_corrected_msg`。**别名替换必须判断品牌本身是否写对**，否则「微信零钱通」会被吞成「微信」；accounts/contacts 参数要在四条 AI 路由都传，漏一处该链路就退化。
-- **记忆库是全局共享池的诚实边界**：`ai_memory` 表无 `user_id` 字段、`list_ai_memories()` 按 `id DESC` 取最近 N 条（`database.py` 的 `add_ai_memory()` / `list_ai_memories()`），因此它是**共享纠错池而非个人专属**；不能宣称「千人千面」。
+- **记忆库边界（当时为全局共享，现已按用户隔离）**：该版本 `ai_memory` 无 `user_id` 字段、`list_ai_memories()` 按 `id DESC` 取最近 N 条，属于共享纠错池；后续提交 `dd3b398` 起补齐 `user_id` 并按当前用户过滤，现为**按用户隔离的个人纠错记忆**（各用户经验不互通）。
 
 ### ④ 结果数据
 
