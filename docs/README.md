@@ -13,7 +13,7 @@
 | [技术报告](tech-report.md) | 过程与方法：意图控制、上下文裁剪、模型路由、账小幽 Agent 与提速、证据口径与诚实边界（PDF 版 9 页：[tech-report.pdf](tech-report.pdf)） |
 | [Prompt ↔ 模块 ↔ Commit 映射](commit-prompt-map.md) | 需求快照与真实 Git 提交的对应关系（过程溯源） |
 | [三段核心迭代](conversation-cases.md) | 三组真实的需求提问、AI 建议、修 Bug 引导与结果数据 |
-| [演示视频脚本](video-script.md) | 7 分 30 秒版分镜、旁白、拍摄前清单、成片自检与诚实口径（视频链接提交前替换） |
+| [演示视频脚本](video-script.md) | 7 分 30 秒版分镜、旁白、拍摄前清单、成片自检与诚实口径（成片已上传 B站：<https://www.bilibili.com/video/BV1FnSMzvESx>） |
 | [v0.17 更新公告](更新公告-v0.17.md) | 面向用户的版本更新说明（8 条分点，与线上公告一致） |
 | 录屏素材清单（归档） | 录制准备、分镜素材清单、AI 协同段规范、数字口径与上传前自检；该清单属录制过程材料，已随录制素材归档，不随仓库分发 |
 | [AI 成本估算](cost-analysis.md) | Token 消耗与成本口径、假设与敏感性分析（工程估算，非财务账单） |
